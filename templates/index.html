@@ -1,286 +1,675 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <meta name="theme-color" content="#080d1a" />
-  <title>VajraTrade AI - Universal Multi-Demat Cloud</title>
-  <style>
-    :root { --bg:#080d1a; --card:#11192c; --card2:#1a2540; --border:#2a3a5c; --text:#f8fafc; --muted:#94a3b8; --green:#10b981; --red:#ef4444; --blue:#3b82f6; --amber:#f59e0b; --cyan:#38bdf8; }
-    * { box-sizing:border-box; margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; }
-    body { background:var(--bg); color:var(--text); min-height:100vh; }
-    #authScreen { min-height:100vh; display:flex; justify-content:center; align-items:center; padding:20px; background:radial-gradient(circle at top,#132242 0%,#080d1a 70%); }
-    .auth-box { width:100%; max-width:400px; background:var(--card); border:1px solid var(--border); border-radius:20px; padding:24px 20px; }
-    .logo-wrap { text-align:center; margin-bottom:18px; }
-    .brand-title { font-size:24px; font-weight:800; margin-top:8px; }
-    .brand-title span { color:var(--amber); }
-    .auth-tabs { display:flex; background:var(--bg); border-radius:10px; padding:4px; margin-bottom:16px; }
-    .auth-tab { flex:1; padding:9px; border:none; border-radius:8px; background:transparent; color:var(--muted); font-weight:700; cursor:pointer; }
-    .auth-tab.active { background:var(--card2); color:var(--cyan); }
-    #appShell { display:none; padding-bottom:84px; }
-    .header { position:sticky; top:0; z-index:40; background:rgba(17,25,44,0.96); border-bottom:1px solid var(--border); padding:11px 14px; }
-    .header-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
-    .ticker-strip { display:flex; gap:8px; overflow-x:auto; font-size:12px; font-weight:600; }
-    .ticker { background:var(--card2); padding:5px 10px; border-radius:8px; white-space:nowrap; }
-    .container { max-width:960px; margin:0 auto; padding:14px; }
-    .master-card { background:linear-gradient(145deg,#101b36 0%,#1a2847 100%); border:1.5px solid var(--cyan); border-radius:16px; padding:16px; margin-bottom:14px; }
-    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:14px; }
-    .card h3 { font-size:13px; color:var(--muted); margin-bottom:9px; display:flex; justify-content:space-between; align-items:center; }
-    .stats-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:14px; }
-    .stat-val { font-size:22px; font-weight:800; }
-    .green { color:var(--green); } .red { color:var(--red); } .amber { color:var(--amber); } .muted { color:var(--muted); }
-    .btn { padding:10px 14px; border:none; border-radius:10px; font-weight:700; cursor:pointer; font-size:13px; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
-    .btn-full { width:100%; padding:13px; font-size:14px; }
-    .btn-green { background:var(--green); color:#052e16; } .btn-red { background:var(--red); color:#fff; } .btn-blue { background:var(--blue); color:#fff; } .btn-amber { background:var(--amber); color:#451a03; } .btn-outline { background:transparent; border:1px solid var(--border); color:var(--text); }
-    .badge { padding:3px 8px; border-radius:20px; font-size:10px; font-weight:700; }
-    .badge-paper { background:rgba(245,158,11,0.16); color:var(--amber); border:1px solid var(--amber); }
-    .badge-live { background:rgba(16,185,129,0.16); color:var(--green); border:1px solid var(--green); }
-    .perm-item { display:flex; justify-content:space-between; align-items:center; gap:8px; background:#0b1222; border:1px solid var(--border); padding:10px 12px; border-radius:10px; margin-bottom:8px; }
-    .pos-card { background:var(--card2); border:1px solid var(--border); border-radius:12px; padding:12px; margin-bottom:10px; }
-    .logs-box { max-height:190px; overflow-y:auto; background:#030712; border-radius:10px; padding:10px; font-family:monospace; font-size:11px; }
-    .field { margin-bottom:10px; }
-    .field label { display:block; font-size:11px; color:var(--muted); margin-bottom:5px; }
-    .field input, .field select { width:100%; padding:10px; border-radius:9px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:14px; }
-    .form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:10px; }
-    .section { display:none; } .section.active { display:block; }
-    .bottom-nav { position:fixed; bottom:0; left:0; right:0; background:var(--card); border-top:1px solid var(--border); display:flex; justify-content:space-around; padding:8px 4px 10px; }
-    .nav-item { background:none; border:none; color:var(--muted); font-size:11px; font-weight:600; display:flex; flex-direction:column; align-items:center; gap:3px; cursor:pointer; }
-    .nav-item.active { color:var(--cyan); }
-    .privacy-on .sensitive { filter:blur(6px); }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>VajraTrade Pro AI</title>
+<style>
+  :root {
+    --bg: #070b14;
+    --card: #111827;
+    --card2: #161f33;
+    --border: #1f2d47;
+    --text: #f3f4f6;
+    --muted: #94a3b8;
+    --green: #10b981;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --blue: #3b82f6;
+    --accent: #6366f1;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: var(--bg); color: var(--text); padding-bottom: 78px; -webkit-tap-highlight-color: transparent; }
+
+  /* Auth Screen */
+  #auth-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .auth-box { width: 100%; max-width: 380px; background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.5); }
+  .brand-title { font-size: 22px; font-weight: 800; text-align: center; margin-bottom: 6px; }
+  .brand-title span { color: var(--amber); }
+  .sub-txt { text-align: center; color: var(--muted); font-size: 12px; margin-bottom: 20px; }
+
+  /* Top Header */
+  .topbar { position: sticky; top: 0; z-index: 50; background: rgba(7,11,20,0.95); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); padding: 10px 14px; }
+  .top-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .logo { font-size: 17px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+  .logo span { color: var(--amber); }
+  .top-actions { display: flex; align-items: center; gap: 6px; }
+  .badge { font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); }
+  .badge-paper { background: rgba(245,158,11,0.15); color: var(--amber); border-color: rgba(245,158,11,0.4); }
+  .badge-live { background: rgba(16,185,129,0.15); color: var(--green); border-color: rgba(16,185,129,0.4); }
+  .btn-panic { background: var(--red); color: #fff; border: none; padding: 5px 11px; border-radius: 8px; font-size: 11px; font-weight: 800; cursor: pointer; }
+
+  /* Live Ticker */
+  .ticker-bar { display: flex; gap: 8px; overflow-x: auto; padding-top: 8px; scrollbar-width: none; }
+  .ticker-bar::-webkit-scrollbar { display: none; }
+  .tick-pill { flex: 0 0 auto; background: var(--card2); border: 1px solid var(--border); border-radius: 8px; padding: 4px 9px; font-size: 11px; font-weight: 600; color: #cbd5e1; }
+  .tick-pill b { color: #fff; }
+
+  /* Layout & Cards */
+  .container { padding: 12px; max-width: 720px; margin: 0 auto; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .card-title { font-size: 13px; font-weight: 700; color: #e2e8f0; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; }
+
+  /* Intel Banner */
+  .intel-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+  .intel-item { background: var(--card2); border-radius: 10px; padding: 8px; text-align: center; border: 1px solid var(--border); }
+  .intel-item small { display: block; font-size: 10px; color: var(--muted); }
+  .intel-item b { font-size: 13px; }
+  .headline { font-size: 11px; color: #cbd5e1; background: rgba(59,130,246,0.1); border-left: 3px solid var(--blue); padding: 7px 9px; border-radius: 6px; }
+
+  /* Buttons & Inputs */
+  .btn { width: 100%; padding: 12px; border: none; border-radius: 10px; font-size: 14px; font-weight: 700; cursor: pointer; transition: 0.15s; }
+  .btn:active { transform: scale(0.98); }
+  .btn-green { background: var(--green); color: #052e16; }
+  .btn-amber { background: var(--amber); color: #451a03; }
+  .btn-red { background: var(--red); color: #fff; }
+  .btn-blue { background: var(--blue); color: #fff; }
+  .btn-ghost { background: var(--card2); color: var(--text); border: 1px solid var(--border); }
+  .btn-sm { padding: 6px 10px; font-size: 11px; width: auto; border-radius: 8px; }
+  .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+
+  input, select { width: 100%; background: var(--bg); border: 1px solid var(--border); color: #fff; padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 10px; outline: none; }
+  input:focus, select:focus { border-color: var(--blue); }
+  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+
+  /* P&L Cards */
+  .pnl-big { font-size: 24px; font-weight: 800; }
+  .pos-green { color: var(--green); }
+  .pos-red { color: var(--red); }
+
+  /* Positions & Logs */
+  .pos-item { background: var(--card2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 8px; }
+  .pos-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .pos-meta { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+  .log-box { background: #05080f; border: 1px solid var(--border); border-radius: 10px; padding: 10px; max-height: 190px; overflow-y: auto; font-family: monospace; font-size: 11px; line-height: 1.5; }
+  .log-INFO { color: #93c5fd; }
+  .log-SUCCESS { color: #34d399; }
+  .log-WARN { color: #fbbf24; }
+  .log-ERROR { color: #f87171; }
+
+  /* Chart Controls */
+  .chart-pills { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 10px; scrollbar-width: none; }
+  .chart-pill { flex: 0 0 auto; background: var(--card2); color: #cbd5e1; border: 1px solid var(--border); padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .chart-pill.active { background: var(--blue); color: #fff; border-color: var(--blue); }
+  #tv_chart_container { width: 100%; height: 340px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: #000; }
+
+  /* Bottom Nav */
+  .bnav { position: fixed; bottom: 0; left: 0; right: 0; background: #0b1120; border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(4, 1fr); z-index: 60; }
+  .bnav button { background: none; border: none; color: var(--muted); padding: 10px 4px; font-size: 11px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  .bnav button.active { color: var(--blue); }
+  .bnav span { font-size: 18px; }
+
+  .hidden { display: none !important; }
+  .toast { position: fixed; top: 68px; left: 50%; transform: translateX(-50%); background: #1e293b; color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 12px; font-weight: 600; z-index: 999; border: 1px solid var(--blue); box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+</style>
 </head>
 <body>
-  <section id="authScreen">
-    <div class="auth-box">
-      <div class="logo-wrap">
-        <svg width="72" height="72" viewBox="0 0 512 512"><rect x="18" y="18" width="476" height="476" rx="108" fill="#0d1526" stroke="#38bdf8" stroke-width="14"/><polygon points="256,74 402,132 384,304 256,434 128,304 110,132" fill="#13223e" stroke="#38bdf8" stroke-width="10"/><polygon points="176,162 242,344 268,344 348,156 298,156 256,268 218,162" fill="#f59e0b"/></svg>
-        <div class="brand-title">Vajra<span>Trade</span> AI</div>
-        <div style="font-size:12px; color:var(--muted);">🏦 Universal Multi-Demat Cloud Auto-Trading</div>
-      </div>
-      <div class="auth-tabs">
-        <button id="tLogin" class="auth-tab active" onclick="swAuth('login')">🔐 Login</button>
-        <button id="tReg" class="auth-tab" onclick="swAuth('reg')">🆕 Register</button>
-      </div>
-      <div id="fLogin">
-        <div class="field"><label>Mobile Number / User ID</label><input id="l_id" placeholder="Enter Mobile or ID" /></div>
-        <div class="field"><label>Security PIN</label><input id="l_pin" type="password" placeholder="Enter PIN" /></div>
-        <div id="authErr" style="color:var(--red); font-size:12px; margin-bottom:8px;"></div>
-        <button class="btn btn-green btn-full" onclick="doLogin()">🔓 Cloud Login</button>
-      </div>
-      <div id="fReg" style="display:none;">
-        <div class="field"><label>Full Name</label><input id="r_name" placeholder="Your Name" /></div>
-        <div class="field"><label>Mobile Number / User ID</label><input id="r_id" placeholder="e.g. 9876543210" /></div>
-        <div class="field"><label>Set Security PIN (min 4)</label><input id="r_pin" type="password" placeholder="Set PIN" /></div>
-        <button class="btn btn-blue btn-full" onclick="doRegister()">✅ Create Account</button>
+
+<div id="toast" class="toast hidden"></div>
+
+<!-- AUTH SCREEN -->
+<div id="auth-screen">
+  <div class="auth-box">
+    <div class="brand-title">⚡ Vajra<span>Trade</span> Pro</div>
+    <div class="sub-txt" id="auth-sub">24/7 Cloud Auto & Manual Trading Terminal</div>
+    <div id="reg-name-wrap" class="hidden">
+      <label>Your Name</label>
+      <input type="text" id="auth-name" placeholder="e.g. Ashish">
+    </div>
+    <label>Mobile / User ID</label>
+    <input type="text" id="auth-id" placeholder="Enter Login ID">
+    <label>Security PIN</label>
+    <input type="password" id="auth-pin" inputmode="numeric" placeholder="4+ digit PIN">
+    <button class="btn btn-green" id="auth-submit-btn" onclick="submitAuth()">Unlock Terminal</button>
+    <p id="auth-err" style="color:var(--red); font-size:12px; text-align:center; margin-top:10px;"></p>
+  </div>
+</div>
+
+<!-- MAIN APP -->
+<div id="main-app" class="hidden">
+  <div class="topbar">
+    <div class="top-row">
+      <div class="logo">⚡ Vajra<span>Trade</span> Pro</div>
+      <div class="top-actions">
+        <span id="mode-badge" class="badge badge-paper">PAPER</span>
+        <button class="btn-panic" onclick="panicExit()">EXIT ALL</button>
       </div>
     </div>
-  </section>
-
-  <div id="appShell">
-    <header class="header">
-      <div class="header-top">
-        <strong style="font-size:16px;">⚡ Vajra<span style="color:var(--amber)">Trade</span> Universal</strong>
-        <div style="display:flex; gap:6px; align-items:center;">
-          <button class="btn btn-outline" style="padding:4px 8px;" onclick="document.body.classList.toggle('privacy-on')">👁️</button>
-          <span id="modeBadge" class="badge badge-paper">PAPER</span>
-          <button class="btn btn-red" style="padding:5px 9px; font-size:11px;" onclick="panicExit()">🛑 EXIT</button>
-        </div>
-      </div>
-      <div class="ticker-strip">
-        <div class="ticker">NIFTY: <span id="t_nifty">--</span></div>
-        <div class="ticker">BANKNIFTY: <span id="t_bnifty">--</span></div>
-        <div class="ticker">IST: <span id="sTime">--:--:--</span></div>
-      </div>
-    </header>
-
-    <main class="container">
-      <section id="tab-auto" class="section active">
-        <div class="master-card">
-          <div style="font-size:11px; color:var(--cyan); font-weight:700; margin-bottom:4px;">☁️ 24/7 UNIVERSAL CLOUD ENGINE</div>
-          <div id="mStatus" style="font-size:19px; font-weight:800; margin-bottom:6px;">STOPPED</div>
-          <div id="schedLine" style="font-size:12px; color:var(--muted); margin-bottom:12px;">--</div>
-          <button id="armBtn" class="btn btn-green btn-full" onclick="toggleAuto()">▶ ARM AUTO-MODE (ON)</button>
-          <div style="display:flex; gap:8px; margin-top:10px;">
-            <button class="btn btn-outline" style="flex:1; font-size:12px;" onclick="resetDay()">🔄 Reset Day</button>
-            <button class="btn btn-outline" style="flex:1; font-size:12px;" onclick="doLogout()">🔒 Lock</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <h3><span>🔐 Demat Trading Permissions</span><small style="color:var(--cyan); cursor:pointer;" onclick="showTab('tab-brokers')">+ Link Demat</small></h3>
-          <div id="permList"></div>
-        </div>
-
-        <div class="stats-grid">
-          <div class="card" style="margin-bottom:0;"><h3>Today's P&amp;L</h3><div id="totPnl" class="stat-val sensitive">₹0.00</div></div>
-          <div class="card" style="margin-bottom:0;"><h3>Target / Kill-Switch</h3><div id="tgtVal" class="stat-val green sensitive" style="font-size:18px;">₹5,000</div><small class="red">Limit: <span id="lossVal" class="sensitive">₹2,000</span></small></div>
-        </div>
-
-        <div class="card"><h3>📈 Open Positions</h3><div id="openBox"></div></div>
-        <div class="card"><h3>⚡ Live Execution Logs</h3><div id="logsBox" class="logs-box"></div></div>
-      </section>
-
-      <section id="tab-sched" class="section">
-        <div class="card">
-          <h3>⏰ Auto-Schedule &amp; Risk Rules</h3>
-          <div class="form-grid">
-            <div class="field"><label>Mode</label><select id="s_mode"><option value="PAPER">PAPER (Safe Test)</option><option value="LIVE">LIVE (Real Demat Orders)</option></select></div>
-            <div class="field"><label>24/7 Paper Test</label><select id="s_24x7"><option value="true">YES</option><option value="false">NO (Wait 09:15)</option></select></div>
-            <div class="field"><label>Market Open (IST)</label><input type="time" id="s_open" /></div>
-            <div class="field"><label>Squareoff (IST)</label><input type="time" id="s_close" /></div>
-            <div class="field"><label>Capital (₹)</label><input type="number" id="s_cap" /></div>
-            <div class="field"><label>Daily Target (₹)</label><input type="number" id="s_tgt" /></div>
-            <div class="field"><label>Max Loss (₹)</label><input type="number" id="s_loss" /></div>
-            <div class="field"><label>Trailing SL (%)</label><input type="number" step="0.5" id="s_tsl" /></div>
-          </div>
-          <button class="btn btn-blue btn-full" onclick="saveSettings()">💾 Save Cloud Rules</button>
-        </div>
-      </section>
-
-      <section id="tab-brokers" class="section">
-        <div class="card">
-          <h3>🏦 Connect ANY Indian Demat Account</h3>
-          <div class="field">
-            <label>Select Your Broker</label>
-            <select id="b_type" onchange="updateBrokerFields()">
-              <option value="ANGEL_ONE">Angel One (SmartAPI)</option>
-              <option value="KOTAK_NEO">Kotak Neo (Trade API)</option>
-              <option value="ZERODHA">Zerodha (Kite Connect)</option>
-              <option value="UPSTOX">Upstox (v2 API)</option>
-              <option value="DHAN">DhanHQ (v2 API)</option>
-              <option value="FYERS">Fyers (v3 API)</option>
-              <option value="CUSTOM">Other / Any Custom Broker (Webhook/API)</option>
-            </select>
-          </div>
-          <div class="form-grid">
-            <div class="field"><label>Account Label</label><input id="b_label" placeholder="e.g. My Personal Demat" /></div>
-            <div class="field" id="f_cid"><label>Client ID / User ID</label><input id="b_cid" placeholder="Broker Client ID" /></div>
-            <div class="field" id="f_key"><label>API Key / App ID</label><input id="b_key" placeholder="API Key" /></div>
-            <div class="field" id="f_sec"><label>API Secret (Optional)</label><input id="b_sec" type="password" placeholder="API Secret" /></div>
-            <div class="field" id="f_mpin"><label>MPIN / Password</label><input id="b_mpin" type="password" placeholder="Login MPIN" /></div>
-            <div class="field" id="f_totp"><label>TOTP Secret Key</label><input id="b_totp" type="password" placeholder="Authenticator TOTP Key" /></div>
-            <div class="field" id="f_tok" style="display:none;"><label>Access / Session Token</label><input id="b_tok" type="password" placeholder="Paste Broker Access Token" /></div>
-            <div class="field" id="f_web" style="display:none;"><label>Custom Broker Order URL</label><input id="b_web" placeholder="https://your-broker-api/order" /></div>
-          </div>
-          <button class="btn btn-green btn-full" onclick="addBroker()">➕ Link Demat Account</button>
-        </div>
-
-        <div class="card">
-          <h3>Linked Demat Accounts (Test Login &amp; Permissions)</h3>
-          <div id="brokersFull"></div>
-        </div>
-      </section>
-    </main>
-
-    <nav class="bottom-nav">
-      <button class="nav-item active" onclick="showTab('tab-auto',this)"><span>🤖</span>Auto</button>
-      <button class="nav-item" onclick="showTab('tab-sched',this)"><span>⏰</span>Schedule</button>
-      <button class="nav-item" onclick="showTab('tab-brokers',this)"><span>🏦</span>All Demat</button>
-    </nav>
+    <div class="ticker-bar">
+      <div class="tick-pill">NIFTY <b id="tk-nifty">--</b></div>
+      <div class="tick-pill">BANKNIFTY <b id="tk-bnifty">--</b></div>
+      <div class="tick-pill">FINNIFTY <b id="tk-fnifty">--</b></div>
+      <div class="tick-pill">SENSEX <b id="tk-sensex">--</b></div>
+      <div class="tick-pill">IST <b id="tk-time">--:--:--</b></div>
+    </div>
   </div>
 
-  <script>
-    let isArmed = false, settingsLoaded = false;
+  <div class="container">
 
-    function updateBrokerFields() {
-      const t = document.getElementById('b_type').value;
-      document.getElementById('f_mpin').style.display = (t === 'ANGEL_ONE') ? 'block' : 'none';
-      document.getElementById('f_totp').style.display = (t === 'ANGEL_ONE') ? 'block' : 'none';
-      document.getElementById('f_tok').style.display = (t !== 'ANGEL_ONE') ? 'block' : 'none';
-      document.getElementById('f_web').style.display = (t === 'CUSTOM') ? 'block' : 'none';
-    }
+    <!-- TAB 1: AUTO DASHBOARD -->
+    <div id="tab-auto">
+      <!-- Global Market & News Intelligence -->
+      <div class="card">
+        <div class="card-title">
+          <span>🌐 Global & News AI Study</span>
+          <span id="intel-badge" class="badge badge-live">BULLISH</span>
+        </div>
+        <div class="intel-grid">
+          <div class="intel-item"><small>GIFT NIFTY</small><b id="mi-gift">--</b></div>
+          <div class="intel-item"><small>US NASDAQ</small><b id="mi-us">--</b></div>
+          <div class="intel-item"><small>INDIA VIX</small><b id="mi-vix">--</b></div>
+        </div>
+        <div class="headline" id="mi-headline">Scanning global markets & news...</div>
+      </div>
 
-    function swAuth(m){
-      fLogin.style.display = m==='login'?'block':'none'; fReg.style.display = m==='reg'?'block':'none';
-      tLogin.classList.toggle('active', m==='login'); tReg.classList.toggle('active', m==='reg');
-    }
-    async function checkAuth(){
-      const r = await fetch('/api/auth/state'); const d = await r.json();
-      if(d.authenticated) enterApp(); else swAuth(d.registered ? 'login' : 'reg');
-    }
-    async function doRegister(){
-      const r = await fetch('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:r_name.value,loginId:r_id.value,pin:r_pin.value})});
-      if(r.ok) enterApp(); else alert((await r.json()).error);
-    }
-    async function doLogin(){
-      const r = await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({loginId:l_id.value,pin:l_pin.value})});
-      if(r.ok) enterApp(); else authErr.innerText = (await r.json()).error;
-    }
-    async function doLogout(){ await fetch('/api/auth/logout',{method:'POST'}); location.reload(); }
-    function enterApp(){ authScreen.style.display='none'; appShell.style.display='block'; updateBrokerFields(); poll(); }
-    function showTab(id,btn){
-      document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));
-      document.getElementById(id).classList.add('active');
-      if(btn){ document.querySelectorAll('.nav-item').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); }
-    }
+      <!-- Auto Engine Control -->
+      <div class="card" style="border-color: rgba(59,130,246,0.5);">
+        <div class="card-title">
+          <span>🤖 24/7 Cloud Auto-Engine</span>
+          <span id="engine-status" style="color:var(--amber); font-size:12px;">STOPPED</span>
+        </div>
+        <button id="btn-auto-toggle" class="btn btn-green" onclick="toggleAuto()">▶ ARM AUTO-MODE (ON)</button>
+        <div class="row-2" style="margin-top:8px;">
+          <button class="btn btn-ghost" onclick="resetDay()">🔄 Reset Day</button>
+          <button class="btn btn-ghost" onclick="logout()">🔒 Lock App</button>
+        </div>
+      </div>
 
-    async function poll(){
-      if(appShell.style.display!=='block') return;
-      const r = await fetch('/api/status'); if(r.status===401) return location.reload();
-      const d = await r.json(); isArmed = d.auto_armed;
-      t_nifty.innerText=d.ticks.NIFTY; t_bnifty.innerText=d.ticks.BANKNIFTY; sTime.innerText=d.server_time;
-      modeBadge.innerText=d.settings.mode;
-      modeBadge.className = 'badge ' + (d.settings.mode==='LIVE'?'badge-live':'badge-paper');
-      mStatus.innerHTML = d.status_text==='AUTO_RUNNING'?'<span class="green">● CLOUD AUTO-RUNNING</span>':(d.status_text==='WAITING_FOR_MARKET_OPEN'?`<span class="amber">⏳ WAITING ${d.settings.market_open} IST</span>`:`<span class="muted">${d.status_text}</span>`);
-      armBtn.innerText = isArmed?'⏸ STOP AUTO-MODE (OFF)':'▶ ARM AUTO-MODE (ON)';
-      armBtn.className = 'btn btn-full ' + (isArmed?'btn-amber':'btn-green');
-      schedLine.innerText = `Open: ${d.settings.market_open} IST | Close: ${d.settings.market_close} IST`;
-      totPnl.innerText = '₹'+d.total_pnl.toFixed(2); totPnl.className='stat-val sensitive '+(d.total_pnl>=0?'green':'red');
-      tgtVal.innerText='₹'+d.settings.daily_profit_target; lossVal.innerText='₹'+d.settings.daily_max_loss;
+      <!-- P&L Summary -->
+      <div class="row-2" style="margin-bottom:12px;">
+        <div class="card" style="margin-bottom:0;">
+          <small style="color:var(--muted); font-size:11px;">Today's Net P&L</small>
+          <div id="pnl-total" class="pnl-big pos-green">₹0.00</div>
+          <small id="pnl-split" style="color:var(--muted); font-size:10px;">Realized: ₹0 | Open: ₹0</small>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <small style="color:var(--muted); font-size:11px;">Target / Kill-Switch</small>
+          <div style="font-size:16px; font-weight:800; color:var(--green);" id="disp-target">₹5000</div>
+          <div style="font-size:12px; font-weight:700; color:var(--red);" id="disp-loss">Max Loss: ₹2000</div>
+        </div>
+      </div>
 
-      permList.innerHTML = d.brokers.map(b=>`
-        <div class="perm-item">
-          <div><strong>${b.broker_name}</strong> ${b.verified?'<span class="green">✓</span>':''}<br/><small class="sensitive">${b.account_label} • ${b.client_id}</small></div>
-          <button class="btn ${b.trade_permission?'btn-green':'btn-outline'}" style="padding:6px 10px;font-size:11px;" onclick="togPerm('${b.id}')">${b.trade_permission?'✅ ON':'⛔ OFF'}</button>
-        </div>`).join('');
+      <!-- Open Positions -->
+      <div class="card">
+        <div class="card-title">
+          <span>📈 Open Positions (Step-Up Profit Lock)</span>
+          <span id="open-count" class="badge">0</span>
+        </div>
+        <div id="open-pos-list"><p style="color:var(--muted); font-size:12px;">No open trades.</p></div>
+      </div>
 
-      brokersFull.innerHTML = d.brokers.map(b=>`
-        <div class="perm-item">
-          <div><strong>${b.broker_name}</strong><br/><small class="sensitive">${b.client_id} • ${b.verified?'<span class="green">Verified</span>':'<span class="amber">Not Tested</span>'}</small></div>
-          <div style="display:flex;gap:5px;">
-            <button class="btn btn-blue" style="padding:5px 8px;font-size:11px;" onclick="testBroker('${b.id}')">Test</button>
-            <button class="btn btn-red" style="padding:5px 8px;font-size:11px;" onclick="delBroker('${b.id}')">Del</button>
+      <!-- Closed Trades -->
+      <div class="card">
+        <div class="card-title"><span>✅ Today's Closed Trades</span></div>
+        <div id="closed-pos-list"><p style="color:var(--muted); font-size:12px;">No closed trades yet.</p></div>
+      </div>
+
+      <!-- Live Logs -->
+      <div class="card">
+        <div class="card-title"><span>⚡ Live Execution Logs</span></div>
+        <div id="logs-box" class="log-box">Loading...</div>
+      </div>
+    </div>
+
+    <!-- TAB 2: 1-TAP LIVE CHARTS & MANUAL BUY/SELL -->
+    <div id="tab-chart" class="hidden">
+      <div class="card">
+        <div class="card-title"><span>📊 1-Tap Live Market Chart</span></div>
+        <div class="chart-pills">
+          <button class="chart-pill active" onclick="loadChart('NIFTY', this)">NIFTY</button>
+          <button class="chart-pill" onclick="loadChart('BANKNIFTY', this)">BANKNIFTY</button>
+          <button class="chart-pill" onclick="loadChart('FINNIFTY', this)">FINNIFTY</button>
+          <button class="chart-pill" onclick="loadChart('SENSEX', this)">SENSEX</button>
+        </div>
+        <div style="display:flex; gap:6px; margin-bottom:10px;">
+          <input type="text" id="custom-sym" placeholder="Other stock (e.g. RELIANCE, HDFCBANK, TATAMOTORS)" style="margin-bottom:0;">
+          <button class="btn btn-blue btn-sm" style="white-space:nowrap;" onclick="loadCustomChart()">Open Chart</button>
+        </div>
+        <div id="tv_chart_container"></div>
+      </div>
+
+      <!-- Direct Manual Scalping Panel -->
+      <div class="card" style="border-color: rgba(16,185,129,0.5);">
+        <div class="card-title">
+          <span>⚡ Direct Manual Buy / Scalp</span>
+          <span id="manual-inst-lbl" class="badge badge-live">NIFTY</span>
+        </div>
+        <div class="row-2" style="margin-bottom:10px;">
+          <div>
+            <label>Quantity (Lot Size)</label>
+            <input type="number" id="manual-qty" value="75" style="margin-bottom:0;">
           </div>
-        </div>`).join('') || '<small class="muted">No Demat linked yet.</small>';
+          <div>
+            <label>Auto Protection</label>
+            <input type="text" value="Step-Up Profit Lock ON" disabled style="margin-bottom:0; color:var(--green); font-weight:700;">
+          </div>
+        </div>
+        <div class="row-2">
+          <button class="btn btn-green" onclick="placeManual('CE')">🟢 BUY CALL (CE)</button>
+          <button class="btn btn-red" onclick="placeManual('PE')">🔴 BUY PUT (PE)</button>
+        </div>
+      </div>
 
-      openBox.innerHTML = d.open_positions.map(p=>`<div class="pos-card"><strong>${p.symbol}</strong> (${p.broker}) • Qty ${p.qty}<br/>Entry ₹${p.entry_price} | LTP ₹${p.ltp} | TSL <span class="amber">₹${p.sl_price}</span><br/><strong class="sensitive ${p.pnl>=0?'green':'red'}">P&L: ₹${p.pnl}</strong> <button class="btn btn-red" style="padding:3px 8px;font-size:11px;float:right;" onclick="exitPos('${p.id}')">Exit</button></div>`).join('') || '<small class="muted">No open trades.</small>';
-      logsBox.innerHTML = d.logs.map(l=>`<div style="margin-bottom:4px;">[${l.time}] ${l.msg}</div>`).join('');
+      <!-- Quick Open Positions View under Chart -->
+      <div class="card">
+        <div class="card-title"><span>📌 Active Trades (Quick Exit)</span></div>
+        <div id="chart-open-pos"><p style="color:var(--muted); font-size:12px;">No open trades.</p></div>
+      </div>
+    </div>
 
-      if(!settingsLoaded){
-        settingsLoaded=true; s_mode.value=d.settings.mode; s_24x7.value=String(d.settings.allow_24x7);
-        s_open.value=d.settings.market_open; s_close.value=d.settings.market_close;
-        s_cap.value=d.settings.daily_capital; s_tgt.value=d.settings.daily_profit_target;
-        s_loss.value=d.settings.daily_max_loss; s_tsl.value=d.settings.trailing_sl_pct;
-      }
+    <!-- TAB 3: SETTINGS & RISK -->
+    <div id="tab-settings" class="hidden">
+      <div class="card">
+        <div class="card-title"><span>⚙️ Trading Mode & Risk Rules</span></div>
+        <label>Execution Mode</label>
+        <select id="set-mode">
+          <option value="PAPER">PAPER MODE (Safe Practice)</option>
+          <option value="LIVE">LIVE MODE (Real Demat Orders)</option>
+        </select>
+        <div class="row-2">
+          <div><label>Daily Capital (₹)</label><input type="number" id="set-cap"></div>
+          <div><label>Daily Profit Target (₹)</label><input type="number" id="set-target"></div>
+        </div>
+        <div class="row-2">
+          <div><label>Daily Max Loss Kill-Switch (₹)</label><input type="number" id="set-maxloss"></div>
+          <div><label>Initial Stop-Loss (%)</label><input type="number" id="set-sl"></div>
+        </div>
+        <div class="row-2">
+          <div><label>Max Target (%)</label><input type="number" id="set-tgtpct"></div>
+          <div><label>Trailing SL (%)</label><input type="number" id="set-tsl"></div>
+        </div>
+        <div class="row-2">
+          <div><label>Market Open (IST)</label><input type="text" id="set-open"></div>
+          <div><label>Market Close (IST)</label><input type="text" id="set-close"></div>
+        </div>
+        <div class="row-2" style="margin-bottom:10px;">
+          <label style="display:flex; align-items:center; gap:6px; color:#fff;">
+            <input type="checkbox" id="set-24x7" style="width:auto; margin:0;"> 24x7 Paper Mode
+          </label>
+          <label style="display:flex; align-items:center; gap:6px; color:#fff;">
+            <input type="checkbox" id="set-newsguard" style="width:auto; margin:0;"> News / VIX Guard
+          </label>
+        </div>
+        <button class="btn btn-blue" onclick="saveSettings()">💾 Save Risk Settings</button>
+      </div>
+    </div>
+
+    <!-- TAB 4: DEMAT ACCOUNTS -->
+    <div id="tab-demat" class="hidden">
+      <div class="card">
+        <div class="card-title"><span>🏦 Connected Demat Accounts</span></div>
+        <div id="brokers-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>➕ Link New Demat Account</span></div>
+        <label>Select Broker</label>
+        <select id="brk-type">
+          <option value="ANGEL_ONE">Angel One (SmartAPI)</option>
+          <option value="KOTAK_NEO">Kotak Neo</option>
+          <option value="ZERODHA">Zerodha (Kite)</option>
+          <option value="DHAN">Dhan HQ</option>
+          <option value="UPSTOX">Upstox</option>
+        </select>
+        <label>Account Label</label>
+        <input type="text" id="brk-label" placeholder="e.g. My Angel One">
+        <label>Client ID</label>
+        <input type="text" id="brk-cid" placeholder="Enter Client ID">
+        <label>API Key</label>
+        <input type="text" id="brk-key" placeholder="Enter API Key">
+        <label>MPIN / Password</label>
+        <input type="password" id="brk-mpin" placeholder="Enter MPIN">
+        <label>TOTP Secret Key</label>
+        <input type="text" id="brk-totp" placeholder="Enter TOTP Secret">
+        <button class="btn btn-green" onclick="addBroker()">➕ Save Demat Account</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- BOTTOM NAVIGATION -->
+  <div class="bnav">
+    <button class="active" onclick="switchTab('auto', this)"><span>🤖</span>Auto</button>
+    <button onclick="switchTab('chart', this)"><span>📊</span>Chart</button>
+    <button onclick="switchTab('settings', this)"><span>⚙️</span>Risk</button>
+    <button onclick="switchTab('demat', this)"><span>🏦</span>Demat</button>
+  </div>
+</div>
+
+<script src="https://s3.tradingview.com/tv.js"></script>
+<script>
+  let isRegistered = true;
+  let autoArmed = false;
+  let currentChartInst = "NIFTY";
+  let chartLoadedOnce = false;
+  let settingsLoaded = false;
+
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.remove("hidden");
+    setTimeout(() => t.classList.add("hidden"), 2500);
+  }
+
+  async function api(url, method="GET", body=null) {
+    const opts = { method, headers: { "Content-Type": "application/json" } };
+    if (body) opts.body = JSON.stringify(body);
+    const r = await fetch(url, opts);
+    return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
+  }
+
+  async function initAuth() {
+    const res = await api("/api/auth/state");
+    if (res.data.authenticated) {
+      document.getElementById("auth-screen").classList.add("hidden");
+      document.getElementById("main-app").classList.remove("hidden");
+      startPolling();
+      return;
+    }
+    isRegistered = !!res.data.registered;
+    if (!isRegistered) {
+      document.getElementById("reg-name-wrap").classList.remove("hidden");
+      document.getElementById("auth-submit-btn").textContent = "Register & Unlock";
+    }
+  }
+
+  async function submitAuth() {
+    const loginId = document.getElementById("auth-id").value.trim();
+    const pin = document.getElementById("auth-pin").value.trim();
+    const name = document.getElementById("auth-name").value.trim();
+    const endpoint = isRegistered ? "/api/auth/login" : "/api/auth/register";
+    const res = await api(endpoint, "POST", { loginId, pin, name });
+    if (res.ok) {
+      document.getElementById("auth-screen").classList.add("hidden");
+      document.getElementById("main-app").classList.remove("hidden");
+      startPolling();
+    } else {
+      document.getElementById("auth-err").textContent = res.data.error || "Login failed";
+    }
+  }
+
+  async function logout() {
+    await api("/api/auth/logout", "POST");
+    location.reload();
+  }
+
+  function switchTab(tab, btn) {
+    ["auto", "chart", "settings", "demat"].forEach(t => {
+      document.getElementById("tab-" + t).classList.toggle("hidden", t !== tab);
+    });
+    document.querySelectorAll(".bnav button").forEach(b => b.classList.remove("active"));
+    if (btn) btn.classList.add("active");
+    if (tab === "chart" && !chartLoadedOnce) {
+      chartLoadedOnce = true;
+      renderTVChart("NSE:NIFTY");
+    }
+  }
+
+  function mapToTVSymbol(inst) {
+    const u = inst.toUpperCase().trim();
+    if (u === "NIFTY") return "NSE:NIFTY";
+    if (u === "BANKNIFTY") return "NSE:BANKNIFTY";
+    if (u === "FINNIFTY") return "NSE:CNXFINANCE";
+    if (u === "SENSEX") return "BSE:SENSEX";
+    return u.includes(":") ? u : "NSE:" + u;
+  }
+
+  function renderTVChart(tvSym) {
+    const box = document.getElementById("tv_chart_container");
+    box.innerHTML = "";
+    if (typeof TradingView === "undefined") {
+      box.innerHTML = "<p style='padding:20px;color:#94a3b8;'>Loading live chart...</p>";
+      return;
+    }
+    new TradingView.widget({
+      "autosize": true,
+      "symbol": tvSym,
+      "interval": "5",
+      "timezone": "Asia/Kolkata",
+      "theme": "dark",
+      "style": "1",
+      "locale": "en",
+      "toolbar_bg": "#111827",
+      "enable_publishing": false,
+      "hide_side_toolbar": true,
+      "allow_symbol_change": true,
+      "container_id": "tv_chart_container"
+    });
+  }
+
+  function loadChart(inst, el) {
+    currentChartInst = inst;
+    document.getElementById("manual-inst-lbl").textContent = inst;
+    const lotMap = { NIFTY: 75, BANKNIFTY: 30, FINNIFTY: 65, SENSEX: 20 };
+    if (lotMap[inst]) document.getElementById("manual-qty").value = lotMap[inst];
+    document.querySelectorAll(".chart-pill").forEach(p => p.classList.remove("active"));
+    if (el) el.classList.add("active");
+    renderTVChart(mapToTVSymbol(inst));
+  }
+
+  function loadCustomChart() {
+    const sym = document.getElementById("custom-sym").value.trim().toUpperCase();
+    if (!sym) return showToast("Enter stock/index symbol");
+    currentChartInst = sym;
+    document.getElementById("manual-inst-lbl").textContent = sym;
+    document.querySelectorAll(".chart-pill").forEach(p => p.classList.remove("active"));
+    renderTVChart(mapToTVSymbol(sym));
+  }
+
+  async function placeManual(side) {
+    const qty = parseInt(document.getElementById("manual-qty").value || "75", 10);
+    const res = await api("/api/manual/order", "POST", { instrument: currentChartInst, side, qty });
+    if (res.ok) {
+      showToast(`BUY ${res.data.symbol} @ ₹${res.data.entry}`);
+      pollStatus();
+    } else {
+      showToast(res.data.error || "Order failed");
+    }
+  }
+
+  async function toggleAuto() {
+    await api("/api/engine/auto-mode", "POST", { enable: !autoArmed });
+    pollStatus();
+  }
+
+  async function panicExit() {
+    if (!confirm("EXIT ALL open positions & stop Auto-Mode?")) return;
+    await api("/api/engine/panic-exit", "POST");
+    showToast("EMERGENCY EXIT ALL EXECUTED!");
+    pollStatus();
+  }
+
+  async function exitPos(id) {
+    await api("/api/engine/exit-pos", "POST", { id });
+    showToast("Position exited");
+    pollStatus();
+  }
+
+  async function resetDay() {
+    await api("/api/engine/reset", "POST");
+    showToast("Day P&L reset");
+    pollStatus();
+  }
+
+  async function saveSettings() {
+    const payload = {
+      mode: document.getElementById("set-mode").value,
+      daily_capital: parseFloat(document.getElementById("set-cap").value || 25000),
+      daily_profit_target: parseFloat(document.getElementById("set-target").value || 5000),
+      daily_max_loss: parseFloat(document.getElementById("set-maxloss").value || 2000),
+      stop_loss_pct: parseFloat(document.getElementById("set-sl").value || 6),
+      target_pct: parseFloat(document.getElementById("set-tgtpct").value || 25),
+      trailing_sl_pct: parseFloat(document.getElementById("set-tsl").value || 3),
+      market_open: document.getElementById("set-open").value || "09:15",
+      market_close: document.getElementById("set-close").value || "15:15",
+      allow_24x7: document.getElementById("set-24x7").checked,
+      news_guard: document.getElementById("set-newsguard").checked
+    };
+    const res = await api("/api/settings", "POST", payload);
+    if (res.ok) showToast("Settings saved to Firebase!");
+    pollStatus();
+  }
+
+  async function addBroker() {
+    const sel = document.getElementById("brk-type");
+    const payload = {
+      broker_type: sel.value,
+      broker_name: sel.options[sel.selectedIndex].text,
+      account_label: document.getElementById("brk-label").value || "My Demat",
+      client_id: document.getElementById("brk-cid").value,
+      api_key: document.getElementById("brk-key").value,
+      mpin: document.getElementById("brk-mpin").value,
+      totp_secret: document.getElementById("brk-totp").value
+    };
+    const res = await api("/api/brokers", "POST", payload);
+    if (res.ok) {
+      showToast("Demat account saved!");
+      pollStatus();
+    }
+  }
+
+  async function toggleBroker(id) {
+    await api("/api/brokers", "POST", { action: "TOGGLE", id });
+    pollStatus();
+  }
+
+  async function deleteBroker(id) {
+    if (!confirm("Remove this Demat account?")) return;
+    await api("/api/brokers?id=" + encodeURIComponent(id), "DELETE");
+    pollStatus();
+  }
+
+  async function testBroker(id) {
+    showToast("Testing Demat connection...");
+    const res = await api("/api/brokers/test", "POST", { id });
+    showToast(res.data.msg || (res.data.ok ? "Connected!" : "Failed"));
+    pollStatus();
+  }
+
+  function renderPositionsHTML(list) {
+    if (!list || !list.length) return "<p style='color:var(--muted);font-size:12px;'>No open trades.</p>";
+    return list.map(p => {
+      const cls = p.pnl >= 0 ? "pos-green" : "pos-red";
+      const lockTag = p.sl_price >= p.entry_price ? "🔒 PROFIT LOCK" : "SL";
+      return `
+        <div class="pos-item">
+          <div class="pos-top">
+            <div><b>${p.symbol}</b> <small style="color:var(--muted);">x${p.qty}</small></div>
+            <div class="${cls}" style="font-weight:800;">₹${p.pnl}</div>
+          </div>
+          <div class="pos-meta">
+            <span>Entry: ₹${p.entry_price} | LTP: ₹${p.ltp}</span>
+            <span>${lockTag}: ₹${p.sl_price}</span>
+            <button class="btn btn-red btn-sm" onclick="exitPos('${p.id}')">Exit</button>
+          </div>
+        </div>`;
+    }).join("");
+  }
+
+  async function pollStatus() {
+    const res = await api("/api/status");
+    if (!res.ok) return;
+    const d = res.data;
+
+    // Ticks
+    document.getElementById("tk-nifty").textContent = d.ticks.NIFTY;
+    document.getElementById("tk-bnifty").textContent = d.ticks.BANKNIFTY;
+    document.getElementById("tk-fnifty").textContent = d.ticks.FINNIFTY;
+    document.getElementById("tk-sensex").textContent = d.ticks.SENSEX || "--";
+    document.getElementById("tk-time").textContent = d.server_time;
+
+    // Mode Badge
+    const mb = document.getElementById("mode-badge");
+    const isLive = d.settings.mode === "LIVE";
+    mb.textContent = d.settings.mode;
+    mb.className = "badge " + (isLive ? "badge-live" : "badge-paper");
+
+    // Market Intel
+    if (d.market_intel) {
+      document.getElementById("mi-gift").textContent = d.market_intel.gift_nifty;
+      document.getElementById("mi-us").textContent = d.market_intel.us_nasdaq;
+      document.getElementById("mi-vix").textContent = d.market_intel.india_vix;
+      document.getElementById("mi-headline").textContent = d.market_intel.headline;
+      const ib = document.getElementById("intel-badge");
+      ib.textContent = d.market_intel.sentiment;
+      ib.className = "badge " + (d.market_intel.sentiment === "HIGH_RISK" ? "badge-paper" : "badge-live");
     }
 
-    async function toggleAuto(){ await fetch('/api/engine/auto-mode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enable:!isArmed})}); poll(); }
-    async function togPerm(id){ await fetch('/api/brokers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'TOGGLE',id})}); poll(); }
-    async function panicExit(){ if(confirm('EXIT ALL?')){ await fetch('/api/engine/panic-exit',{method:'POST'}); poll(); } }
-    async function exitPos(id){ await fetch('/api/engine/exit-pos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})}); poll(); }
-    async function resetDay(){ await fetch('/api/engine/reset',{method:'POST'}); poll(); }
-    async function saveSettings(){
-      await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:s_mode.value,allow_24x7:s_24x7.value==='true',market_open:s_open.value,market_close:s_close.value,daily_capital:Number(s_cap.value),daily_profit_target:Number(s_tgt.value),daily_max_loss:Number(s_loss.value),trailing_sl_pct:Number(s_tsl.value)})});
-      alert('Cloud Rules Saved!'); settingsLoaded=false; poll();
-    }
-    async function addBroker(){
-      const sel = document.getElementById('b_type');
-      await fetch('/api/brokers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
-        broker_type: sel.value, broker_name: sel.options[sel.selectedIndex].text,
-        account_label: b_label.value || 'My Demat', client_id: b_cid.value,
-        api_key: b_key.value, api_secret: b_sec.value, mpin: b_mpin.value,
-        totp_secret: b_totp.value, access_token: b_tok.value, webhook_url: b_web.value
-      })});
-      b_cid.value=''; b_key.value=''; b_sec.value=''; b_mpin.value=''; b_totp.value=''; b_tok.value=''; b_web.value='';
-      alert('Demat Account Linked! Tap "Test" to verify live login.'); poll();
-    }
-    async function testBroker(id){
-      const r = await fetch('/api/brokers/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id})});
-      const d = await r.json(); alert(d.msg); poll();
-    }
-    async function delBroker(id){ await fetch('/api/brokers?id='+id,{method:'DELETE'}); poll(); }
+    // Auto Button
+    autoArmed = d.auto_armed;
+    document.getElementById("engine-status").textContent = d.status_text;
+    const ab = document.getElementById("btn-auto-toggle");
+    ab.textContent = autoArmed ? "⏸ STOP AUTO-MODE (OFF)" : "▶ ARM AUTO-MODE (ON)";
+    ab.className = "btn " + (autoArmed ? "btn-amber" : "btn-green");
 
-    checkAuth(); setInterval(poll, 1500);
-  </script>
+    // P&L
+    const pt = document.getElementById("pnl-total");
+    pt.textContent = "₹" + d.total_pnl;
+    pt.className = "pnl-big " + (d.total_pnl >= 0 ? "pos-green" : "pos-red");
+    document.getElementById("pnl-split").textContent = `Realized: ₹${d.realized_pnl} | Open: ₹${d.unrealized_pnl}`;
+    document.getElementById("disp-target").textContent = "₹" + d.settings.daily_profit_target;
+    document.getElementById("disp-loss").textContent = "Max Loss: ₹" + d.settings.daily_max_loss;
+
+    // Positions
+    document.getElementById("open-count").textContent = d.open_positions.length;
+    const posHTML = renderPositionsHTML(d.open_positions);
+    document.getElementById("open-pos-list").innerHTML = posHTML;
+    document.getElementById("chart-open-pos").innerHTML = posHTML;
+
+    // Closed Trades
+    document.getElementById("closed-pos-list").innerHTML = d.closed_trades.length
+      ? d.closed_trades.slice(0, 8).map(c => `
+          <div class="pos-item" style="padding:8px;">
+            <div class="pos-top" style="margin-bottom:2px;">
+              <b style="font-size:12px;">${c.symbol}</b>
+              <span class="${c.pnl >= 0 ? 'pos-green' : 'pos-red'}" style="font-weight:700;font-size:12px;">₹${c.pnl}</span>
+            </div>
+            <div class="pos-meta"><span>${c.exit_reason}</span><span>${c.exit_time}</span></div>
+          </div>`).join("")
+      : "<p style='color:var(--muted);font-size:12px;'>No closed trades yet.</p>";
+
+    // Logs
+    document.getElementById("logs-box").innerHTML = d.logs.map(l =>
+      `<div class="log-${l.level}">[${l.time}] ${l.msg}</div>`
+    ).join("");
+
+    // Brokers
+    document.getElementById("brokers-list").innerHTML = d.brokers.map(b => `
+      <div class="pos-item">
+        <div class="pos-top">
+          <div><b>${b.broker_name}</b><br><small style="color:var(--muted);">${b.account_label} • ${b.client_id}</small></div>
+          <button class="btn btn-sm ${b.trade_permission ? 'btn-green' : 'btn-ghost'}" onclick="toggleBroker('${b.id}')">${b.trade_permission ? '✔ ON' : 'OFF'}</button>
+        </div>
+        <div style="display:flex; gap:6px; margin-top:6px;">
+          <button class="btn btn-blue btn-sm" onclick="testBroker('${b.id}')">Test Login</button>
+          <button class="btn btn-red btn-sm" onclick="deleteBroker('${b.id}')">Delete</button>
+        </div>
+      </div>`).join("");
+
+    // Fill Settings Once
+    if (!settingsLoaded) {
+      settingsLoaded = true;
+      document.getElementById("set-mode").value = d.settings.mode || "PAPER";
+      document.getElementById("set-cap").value = d.settings.daily_capital;
+      document.getElementById("set-target").value = d.settings.daily_profit_target;
+      document.getElementById("set-maxloss").value = d.settings.daily_max_loss;
+      document.getElementById("set-sl").value = d.settings.stop_loss_pct;
+      document.getElementById("set-tgtpct").value = d.settings.target_pct;
+      document.getElementById("set-tsl").value = d.settings.trailing_sl_pct;
+      document.getElementById("set-open").value = d.settings.market_open;
+      document.getElementById("set-close").value = d.settings.market_close;
+      document.getElementById("set-24x7").checked = !!d.settings.allow_24x7;
+      document.getElementById("set-newsguard").checked = d.settings.news_guard !== false;
+    }
+  }
+
+  function startPolling() {
+    pollStatus();
+    setInterval(pollStatus, 1500);
+  }
+
+  initAuth();
+</script>
 </body>
 </html>
