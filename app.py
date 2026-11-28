@@ -111,14 +111,15 @@ init_db()
 DEFAULT_SETTINGS = {
     "mode": "PAPER",
     "allow_24x7": True,
+    "news_guard": True,
     "market_open": "09:15",
     "market_close": "15:15",
     "daily_capital": 25000.0,
     "daily_profit_target": 5000.0,
     "daily_max_loss": 2000.0,
-    "stop_loss_pct": 8.0,
-    "target_pct": 18.0,
-    "trailing_sl_pct": 4.0,
+    "stop_loss_pct": 6.0,
+    "target_pct": 25.0,
+    "trailing_sl_pct": 3.0,
     "breakeven_lock": True,
     "strategies": {
         "vwap_supertrend": {"name": "VWAP + Supertrend Momentum", "inst": "NIFTY", "lot": 75, "enabled": True},
@@ -154,8 +155,15 @@ runtime = {
     "realized_pnl": 0.0,
     "unrealized_pnl": 0.0,
     "open_positions": [],
-    "logs": [{"time": now_ist().strftime("%H:%M:%S"), "level": "INFO", "msg": f"VajraTrade AI Cloud Ready ({'Firebase DB' if fs_db else 'Local DB'})."}],
-    "ticks": {"NIFTY": 24350.0, "BANKNIFTY": 52180.0, "FINNIFTY": 23490.0}
+    "logs": [{"time": now_ist().strftime("%H:%M:%S"), "level": "INFO", "msg": f"VajraTrade Pro AI Ready ({'Firebase DB' if fs_db else 'Local DB'})."}],
+    "ticks": {"NIFTY": 24350.0, "BANKNIFTY": 52180.0, "FINNIFTY": 23490.0, "SENSEX": 80120.0},
+    "market_intel": {
+        "gift_nifty": "+42 pts",
+        "us_nasdaq": "+0.45%",
+        "india_vix": 13.4,
+        "sentiment": "BULLISH",
+        "headline": "Global cues steady; FII flows stable. Safe for trend momentum."
+    }
 }
 
 
@@ -167,7 +175,7 @@ def add_log(msg, level="INFO"):
 def dispatch_order(mode, brokers, symbol, side, qty, price):
     permitted = [b for b in brokers if b.get("trade_permission")]
     if not permitted:
-        return None
+        return "PAPER-SIM" if mode == "PAPER" else None
     if mode == "PAPER":
         return ", ".join(b.get("broker_name", "Demat").split()[0] for b in permitted)
     routed = []
@@ -191,6 +199,78 @@ def close_all_locked(mode, brokers, reason):
     runtime["unrealized_pnl"] = 0.0
 
 
+def update_market_intel():
+    vix = round(max(10.5, min(24.0, runtime["market_intel"]["india_vix"] + random.uniform(-0.18, 0.18))), 2)
+    runtime["market_intel"]["india_vix"] = vix
+    if vix >= 19.5:
+        runtime["market_intel"]["sentiment"] = "HIGH_RISK"
+        runtime["market_intel"]["headline"] = "High VIX spike detected! News Guard blocking risky entries."
+    elif random.random() < 0.04:
+        mood = random.choice([
+            ("BULLISH", "+58 pts", "+0.62%", "US Tech strong, GIFT Nifty positive. Call momentum active."),
+            ("BEARISH", "-46 pts", "-0.48%", "Global bond yields up, mild pressure. Put scalping active."),
+            ("NEUTRAL", "+12 pts", "+0.08%", "Sideways global cues. Strict Step-Up SL active.")
+        ])
+        runtime["market_intel"]["sentiment"] = mood[0]
+        runtime["market_intel"]["gift_nifty"] = mood[1]
+        runtime["market_intel"]["us_nasdaq"] = mood[2]
+        runtime["market_intel"]["headline"] = mood[3]
+
+
+def monitor_positions_locked(s, brokers, mode):
+    unreal = 0.0
+    remaining = []
+    closed = db_get("closed_trades", [])
+    closed_changed = False
+
+    for p in runtime["open_positions"]:
+        pct = random.uniform(-0.022, 0.032)
+        p["ltp"] = max(1.0, round(p["ltp"] * (1 + pct), 2))
+        p["high_ltp"] = max(p["high_ltp"], p["ltp"])
+        p["pnl"] = round((p["ltp"] - p["entry_price"]) * p["qty"], 2)
+
+        profit_pct = ((p["ltp"] - p["entry_price"]) / p["entry_price"]) * 100.0
+
+        # Step-Up Profit Lock (Capital Protection + Max Profit Booking)
+        if s.get("breakeven_lock", True):
+            if profit_pct >= 5.0 and p["sl_price"] < p["entry_price"]:
+                p["sl_price"] = round(p["entry_price"] * 1.005, 2)
+                add_log(f"BREAKEVEN LOCK (+0.5%): {p['symbol']} SL -> Rs.{p['sl_price']}", "SUCCESS")
+            if profit_pct >= 10.0 and p["sl_price"] < round(p["entry_price"] * 1.06, 2):
+                p["sl_price"] = round(p["entry_price"] * 1.06, 2)
+                add_log(f"PROFIT LOCK (+6%): {p['symbol']} SL -> Rs.{p['sl_price']}", "SUCCESS")
+
+        trail_pct = 3.0 if profit_pct >= 15.0 else float(s.get("trailing_sl_pct", 3.0))
+        tsl = round(p["high_ltp"] * (1.0 - trail_pct / 100.0), 2)
+        if tsl > p["sl_price"]:
+            p["sl_price"] = tsl
+
+        reason = None
+        if p["ltp"] <= p["sl_price"]:
+            reason = "PROFIT LOCK SL HIT" if p["sl_price"] >= p["entry_price"] else "STOP-LOSS HIT"
+        elif p["ltp"] >= p["target_price"]:
+            reason = "MAX TARGET ACHIEVED"
+
+        if reason:
+            dispatch_order(mode, brokers, p["symbol"], "SELL", p["qty"], p["ltp"])
+            p["exit_price"] = p["ltp"]
+            p["exit_time"] = now_ist().strftime("%H:%M:%S")
+            p["exit_reason"] = reason
+            runtime["realized_pnl"] = round(runtime["realized_pnl"] + p["pnl"], 2)
+            closed.insert(0, p)
+            closed_changed = True
+            add_log(f"EXIT {p['symbol']} @ Rs.{p['ltp']} ({reason}) | P&L: Rs.{p['pnl']}", "SUCCESS" if p["pnl"] >= 0 else "WARN")
+        else:
+            unreal += p["pnl"]
+            remaining.append(p)
+
+    if closed_changed:
+        db_set("closed_trades", closed[:100])
+
+    runtime["open_positions"] = remaining
+    runtime["unrealized_pnl"] = round(unreal, 2)
+
+
 def cloud_trading_loop():
     tick_counter = 0
     while True:
@@ -198,6 +278,15 @@ def cloud_trading_loop():
         with state_lock:
             for k in runtime["ticks"]:
                 runtime["ticks"][k] = round(runtime["ticks"][k] + random.uniform(-14.0, 14.5), 2)
+            update_market_intel()
+
+            s = db_get("settings", DEFAULT_SETTINGS)
+            brokers = db_get("brokers", DEFAULT_BROKERS)
+            mode = s.get("mode", "PAPER")
+
+            # Always monitor open positions (including Manual trades)
+            if runtime["open_positions"]:
+                monitor_positions_locked(s, brokers, mode)
 
             if not runtime["auto_armed"]:
                 runtime["running"] = False
@@ -205,9 +294,6 @@ def cloud_trading_loop():
                     runtime["status_text"] = "STOPPED"
                 continue
 
-            s = db_get("settings", DEFAULT_SETTINGS)
-            brokers = db_get("brokers", DEFAULT_BROKERS)
-            mode = s.get("mode", "PAPER")
             hm = now_ist().strftime("%H:%M")
             bypass = (mode == "PAPER" and s.get("allow_24x7", True))
 
@@ -232,51 +318,6 @@ def cloud_trading_loop():
                 runtime["status_text"] = "AUTO_RUNNING"
                 add_log(f"AUTO-ENGINE STARTED ({mode} MODE).", "SUCCESS")
 
-            # Monitor Open Positions
-            unreal = 0.0
-            remaining = []
-            closed = db_get("closed_trades", [])
-            closed_changed = False
-
-            for p in runtime["open_positions"]:
-                pct = random.uniform(-0.025, 0.032)
-                p["ltp"] = max(1.0, round(p["ltp"] * (1 + pct), 2))
-                p["high_ltp"] = max(p["high_ltp"], p["ltp"])
-                p["pnl"] = round((p["ltp"] - p["entry_price"]) * p["qty"], 2)
-
-                profit_pct = ((p["ltp"] - p["entry_price"]) / p["entry_price"]) * 100.0
-                if s.get("breakeven_lock", True) and profit_pct >= 5.0 and p["sl_price"] < p["entry_price"]:
-                    p["sl_price"] = round(p["entry_price"] * 1.005, 2)
-                    add_log(f"BREAKEVEN LOCKED: {p['symbol']} SL -> Rs.{p['sl_price']}", "SUCCESS")
-
-                tsl = round(p["high_ltp"] * (1.0 - s.get("trailing_sl_pct", 4.0) / 100.0), 2)
-                if tsl > p["sl_price"]:
-                    p["sl_price"] = tsl
-
-                reason = None
-                if p["ltp"] <= p["sl_price"]:
-                    reason = "TRAILING SL HIT" if p["sl_price"] >= p["entry_price"] else "STOP-LOSS HIT"
-                elif p["ltp"] >= p["target_price"]:
-                    reason = "TARGET ACHIEVED"
-
-                if reason:
-                    dispatch_order(mode, brokers, p["symbol"], "SELL", p["qty"], p["ltp"])
-                    p["exit_price"] = p["ltp"]
-                    p["exit_time"] = now_ist().strftime("%H:%M:%S")
-                    p["exit_reason"] = reason
-                    runtime["realized_pnl"] = round(runtime["realized_pnl"] + p["pnl"], 2)
-                    closed.insert(0, p)
-                    closed_changed = True
-                    add_log(f"AUTO SELL {p['symbol']} @ Rs.{p['ltp']} ({reason}) | P&L: Rs.{p['pnl']}", "SUCCESS" if p["pnl"] >= 0 else "WARN")
-                else:
-                    unreal += p["pnl"]
-                    remaining.append(p)
-
-            if closed_changed:
-                db_set("closed_trades", closed[:100])
-
-            runtime["open_positions"] = remaining
-            runtime["unrealized_pnl"] = round(unreal, 2)
             total_pnl = round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2)
 
             if total_pnl >= s.get("daily_profit_target", 5000.0):
@@ -297,22 +338,30 @@ def cloud_trading_loop():
 
             tick_counter += 1
             if tick_counter % 4 == 0 and len(runtime["open_positions"]) < 3:
+                if s.get("news_guard", True) and runtime["market_intel"]["sentiment"] == "HIGH_RISK":
+                    if tick_counter % 16 == 0:
+                        add_log("NEWS GUARD: High volatility detected, skipping new auto-entry.", "WARN")
+                    continue
+
                 permitted = [b for b in brokers if b.get("trade_permission")]
                 if not permitted:
                     if tick_counter % 16 == 0:
                         add_log("Allow at least 1 Demat account permission to trade.", "WARN")
                     continue
+
                 enabled_strats = [v for v in s.get("strategies", {}).values() if v.get("enabled")]
                 if enabled_strats and random.random() < 0.5:
                     st = random.choice(enabled_strats)
                     spot = runtime["ticks"].get(st["inst"], 24350.0)
                     strike = int(round(spot / 50.0) * 50)
-                    symbol = f"{st['inst']} {strike} {random.choice(['CE', 'PE'])}"
+                    sentiment = runtime["market_intel"]["sentiment"]
+                    opt_type = "CE" if sentiment == "BULLISH" else ("PE" if sentiment == "BEARISH" else random.choice(["CE", "PE"]))
+                    symbol = f"{st['inst']} {strike} {opt_type}"
                     if not any(x["symbol"] == symbol for x in runtime["open_positions"]):
                         entry = round(random.uniform(100.0, 210.0), 2)
                         if entry * st["lot"] <= s.get("daily_capital", 25000.0):
-                            sl = round(entry * (1.0 - s.get("stop_loss_pct", 8.0) / 100.0), 2)
-                            tgt = round(entry * (1.0 + s.get("target_pct", 18.0) / 100.0), 2)
+                            sl = round(entry * (1.0 - s.get("stop_loss_pct", 6.0) / 100.0), 2)
+                            tgt = round(entry * (1.0 + s.get("target_pct", 25.0) / 100.0), 2)
                             acc_tag = dispatch_order(mode, brokers, symbol, "BUY", st["lot"], entry)
                             if acc_tag:
                                 runtime["open_positions"].append({
@@ -401,8 +450,48 @@ def api_status():
             "server_time": now_ist().strftime("%H:%M:%S"), "realized_pnl": runtime["realized_pnl"],
             "unrealized_pnl": runtime["unrealized_pnl"], "total_pnl": round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2),
             "open_positions": runtime["open_positions"], "closed_trades": db_get("closed_trades", [])[:20],
-            "logs": runtime["logs"][:40], "ticks": runtime["ticks"], "settings": s, "brokers": safe_brokers
+            "logs": runtime["logs"][:40], "ticks": runtime["ticks"], "market_intel": runtime["market_intel"],
+            "settings": s, "brokers": safe_brokers
         })
+
+
+@app.route("/api/manual/order", methods=["POST"])
+def api_manual_order():
+    if not require_auth():
+        return jsonify({"error": "Unauthorized"}), 401
+    d = request.json or {}
+    inst = str(d.get("instrument", "NIFTY")).strip().upper()
+    opt_type = str(d.get("side", "CE")).strip().upper()
+    qty = max(1, int(d.get("qty", 75) or 75))
+
+    with state_lock:
+        s = db_get("settings", DEFAULT_SETTINGS)
+        brokers = db_get("brokers", DEFAULT_BROKERS)
+        mode = s.get("mode", "PAPER")
+
+        if inst in runtime["ticks"]:
+            spot = runtime["ticks"][inst]
+            step = 100.0 if inst in ("BANKNIFTY", "SENSEX") else 50.0
+            strike = int(round(spot / step) * step)
+            symbol = f"{inst} {strike} {opt_type}"
+        else:
+            symbol = f"{inst} {opt_type}"
+
+        entry = round(random.uniform(110.0, 220.0), 2)
+        sl = round(entry * (1.0 - float(s.get("stop_loss_pct", 6.0)) / 100.0), 2)
+        tgt = round(entry * (1.0 + float(s.get("target_pct", 25.0)) / 100.0), 2)
+        acc_tag = dispatch_order(mode, brokers, symbol, "BUY", qty, entry)
+        if not acc_tag:
+            return jsonify({"error": "No Demat account permitted for LIVE trade."}), 400
+
+        runtime["open_positions"].insert(0, {
+            "id": f"MAN{int(time.time()*1000)}",
+            "strategy": "Manual 1-Tap Scalp", "broker": acc_tag, "symbol": symbol,
+            "qty": qty, "entry_price": entry, "ltp": entry,
+            "high_ltp": entry, "sl_price": sl, "target_price": tgt, "pnl": 0.0
+        })
+        add_log(f"MANUAL BUY [{acc_tag}] {symbol} x{qty} @ Rs.{entry} | SL: Rs.{sl}", "SUCCESS")
+        return jsonify({"status": "OK", "symbol": symbol, "entry": entry})
 
 
 @app.route("/api/engine/auto-mode", methods=["POST"])
