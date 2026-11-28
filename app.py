@@ -5,6 +5,8 @@ import random
 import hashlib
 import sqlite3
 import threading
+import requests
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from flask import Flask, render_template, request, jsonify, session
 from broker_engine import UniversalBrokerEngine
@@ -33,9 +35,8 @@ if _fb_key_raw and firebase_admin is not None:
         if not firebase_admin._apps:
             firebase_admin.initialize_app(credentials.Certificate(cred_dict))
         fs_db = firestore.client()
-        print("Firebase Firestore connected successfully!")
     except Exception as e:
-        print(f"Firebase init failed, using SQLite fallback: {e}")
+        print(f"Firebase init failed: {e}")
         fs_db = None
 
 
@@ -62,7 +63,6 @@ def db_get(key, default):
                 return json.loads(_mem_cache[key])
             except Exception:
                 return default
-
         if fs_db is not None:
             try:
                 doc = fs_db.collection("vajratrade_store").document(key).get()
@@ -74,7 +74,6 @@ def db_get(key, default):
                 return default
             except Exception as e:
                 print(f"Firestore read error ({key}): {e}")
-
         conn = sqlite3.connect(DB_PATH)
         c = conn.cursor()
         c.execute("SELECT v FROM kv_store WHERE k = ?", (key,))
@@ -98,7 +97,6 @@ def db_set(key, value):
                 fs_db.collection("vajratrade_store").document(key).set({"v": raw})
             except Exception as e:
                 print(f"Firestore write error ({key}): {e}")
-
         conn = sqlite3.connect(DB_PATH)
         c = conn.cursor()
         c.execute("REPLACE INTO kv_store (k, v) VALUES (?, ?)", (key, raw))
@@ -112,6 +110,7 @@ DEFAULT_SETTINGS = {
     "mode": "PAPER",
     "allow_24x7": True,
     "news_guard": True,
+    "ai_dynamic_risk": True,
     "market_open": "09:15",
     "market_close": "15:15",
     "daily_capital": 25000.0,
@@ -156,20 +155,171 @@ runtime = {
     "unrealized_pnl": 0.0,
     "open_positions": [],
     "logs": [{"time": now_ist().strftime("%H:%M:%S"), "level": "INFO", "msg": f"VajraTrade Pro AI Ready ({'Firebase DB' if fs_db else 'Local DB'})."}],
-    "ticks": {"NIFTY": 24350.0, "BANKNIFTY": 52180.0, "FINNIFTY": 23490.0, "SENSEX": 80120.0},
+    "ticks": {"NIFTY": 0.0, "BANKNIFTY": 0.0, "FINNIFTY": 0.0, "SENSEX": 0.0},
     "market_intel": {
-        "gift_nifty": "+42 pts",
-        "us_nasdaq": "+0.45%",
-        "india_vix": 13.4,
-        "sentiment": "BULLISH",
-        "headline": "Global cues steady; FII flows stable. Safe for trend momentum."
+        "gift_nifty": "Fetching...",
+        "us_nasdaq": "Fetching...",
+        "india_vix": 0.0,
+        "crude_oil": "--",
+        "usd_inr": "--",
+        "sentiment": "NEUTRAL",
+        "ai_score": 50,
+        "ai_note": "Scanning Indian & Global markets...",
+        "headline": "Fetching live global cues & market news...",
+        "news_list": [],
+        "last_updated": "--:--"
     }
 }
+
+BULL_WORDS = ("rally", "surge", "gain", "high", "bull", "jump", "fii buy", "rate cut", "growth", "strong", "positive", "up")
+BEAR_WORDS = ("crash", "fall", "drop", "plunge", "bear", "war", "inflation", "fii sell", "rate hike", "weak", "slump", "down", "tariff")
 
 
 def add_log(msg, level="INFO"):
     runtime["logs"].insert(0, {"time": now_ist().strftime("%H:%M:%S"), "level": level, "msg": msg})
     runtime["logs"] = runtime["logs"][:80]
+
+
+def map_yahoo_symbol(sym):
+    u = str(sym).upper().strip()
+    mapping = {
+        "NIFTY": "^NSEI",
+        "BANKNIFTY": "^NSEBANK",
+        "FINNIFTY": "NIFTY_FIN_SERVICE.NS",
+        "SENSEX": "^BSESN"
+    }
+    if u in mapping:
+        return mapping[u]
+    if u.endswith(".NS") or u.endswith(".BO") or u.startswith("^"):
+        return u
+    return u + ".NS"
+
+
+def fetch_yahoo_quote(symbol):
+    try:
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1d&range=2d"
+        r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
+        if r.status_code == 200:
+            meta = r.json()["chart"]["result"][0]["meta"]
+            price = meta.get("regularMarketPrice")
+            prev = meta.get("chartPreviousClose") or meta.get("previousClose") or price
+            chg_pct = round(((price - prev) / prev) * 100.0, 2) if prev else 0.0
+            return round(float(price), 2), chg_pct
+    except Exception:
+        pass
+    return None, None
+
+
+def fetch_live_news():
+    items = []
+    urls = [
+        "https://news.google.com/rss/search?q=NIFTY+OR+Sensex+OR+RBI+stock+market+India&hl=en-IN&gl=IN&ceid=IN:en",
+        "https://news.google.com/rss/search?q=US+Fed+OR+Nasdaq+OR+Crude+Oil+global+markets&hl=en-IN&gl=IN&ceid=IN:en"
+    ]
+    seen = set()
+    for url in urls:
+        try:
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
+            if r.status_code == 200:
+                root = ET.fromstring(r.content)
+                for item in root.findall(".//item")[:5]:
+                    title = item.find("title").text if item.find("title") is not None else ""
+                    pub = item.find("pubDate").text if item.find("pubDate") is not None else ""
+                    if title and title not in seen:
+                        seen.add(title)
+                        items.append({"title": title, "time": pub[:16]})
+        except Exception:
+            pass
+    return items[:8]
+
+
+def real_market_data_loop():
+    symbols = {
+        "NIFTY": "^NSEI",
+        "BANKNIFTY": "^NSEBANK",
+        "FINNIFTY": "NIFTY_FIN_SERVICE.NS",
+        "SENSEX": "^BSESN"
+    }
+    while True:
+        updated_ticks = {}
+        nifty_chg = None
+        for name, ysym in symbols.items():
+            p, chg = fetch_yahoo_quote(ysym)
+            if p:
+                updated_ticks[name] = p
+                if name == "NIFTY":
+                    nifty_chg = chg
+
+        vix_p, _ = fetch_yahoo_quote("^INDIAVIX")
+        _, nas_chg = fetch_yahoo_quote("^IXIC")
+        crude_p, crude_chg = fetch_yahoo_quote("CL=F")
+        usdinr_p, _ = fetch_yahoo_quote("INR=X")
+        news_items = fetch_live_news()
+
+        # Score News Sentiment
+        news_score = 0
+        for n in news_items:
+            tl = n["title"].lower()
+            if any(w in tl for w in BULL_WORDS):
+                news_score += 5
+            if any(w in tl for w in BEAR_WORDS):
+                news_score -= 5
+
+        with state_lock:
+            for k, v in updated_ticks.items():
+                runtime["ticks"][k] = v
+            if vix_p:
+                runtime["market_intel"]["india_vix"] = vix_p
+            if nas_chg is not None:
+                runtime["market_intel"]["us_nasdaq"] = f"{'+' if nas_chg >= 0 else ''}{nas_chg}%"
+            if nifty_chg is not None:
+                runtime["market_intel"]["gift_nifty"] = f"{'+' if nifty_chg >= 0 else ''}{nifty_chg}%"
+            if crude_p:
+                runtime["market_intel"]["crude_oil"] = f"${crude_p} ({'+' if (crude_chg or 0) >= 0 else ''}{crude_chg or 0}%)"
+            if usdinr_p:
+                runtime["market_intel"]["usd_inr"] = f"₹{usdinr_p}"
+
+            if news_items:
+                runtime["market_intel"]["news_list"] = news_items
+                runtime["market_intel"]["headline"] = news_items[0]["title"]
+
+            vix_val = runtime["market_intel"]["india_vix"] or 14.0
+            score = 50 + int((nifty_chg or 0) * 12) + int((nas_chg or 0) * 10) + news_score
+            score = max(5, min(95, score))
+            runtime["market_intel"]["ai_score"] = score
+
+            if vix_val >= 20.0:
+                runtime["market_intel"]["sentiment"] = "HIGH_RISK"
+                runtime["market_intel"]["ai_note"] = "India VIX > 20! Heavy volatility. AI Guard tightening SL & blocking risky trades."
+            elif score >= 60:
+                runtime["market_intel"]["sentiment"] = "BULLISH"
+                runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Positive Indian & Global cues. Favoring CE momentum with Step-Up Profit Lock."
+            elif score <= 40:
+                runtime["market_intel"]["sentiment"] = "BEARISH"
+                runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Weak global/news cues. Favoring PE momentum with strict capital protection."
+            else:
+                runtime["market_intel"]["sentiment"] = "NEUTRAL"
+                runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Sideways market. Tight SL & quick profit booking active."
+
+            runtime["market_intel"]["last_updated"] = now_ist().strftime("%H:%M:%S")
+
+        time.sleep(45)
+
+
+def get_effective_risk(s):
+    sl = float(s.get("stop_loss_pct", 6.0))
+    tgt = float(s.get("target_pct", 25.0))
+    tsl = float(s.get("trailing_sl_pct", 3.0))
+    if not s.get("ai_dynamic_risk", True):
+        return sl, tgt, tsl
+
+    vix = runtime["market_intel"].get("india_vix") or 14.0
+    sent = runtime["market_intel"].get("sentiment", "NEUTRAL")
+    if vix >= 18.0 or sent == "HIGH_RISK":
+        return min(sl, 4.0), min(tgt, 15.0), 2.0
+    if sent in ("BULLISH", "BEARISH"):
+        return min(sl, 5.5), max(tgt, 28.0), 3.0
+    return min(sl, 5.0), min(tgt, 18.0), 2.5
 
 
 def dispatch_order(mode, brokers, symbol, side, qty, price):
@@ -199,29 +349,12 @@ def close_all_locked(mode, brokers, reason):
     runtime["unrealized_pnl"] = 0.0
 
 
-def update_market_intel():
-    vix = round(max(10.5, min(24.0, runtime["market_intel"]["india_vix"] + random.uniform(-0.18, 0.18))), 2)
-    runtime["market_intel"]["india_vix"] = vix
-    if vix >= 19.5:
-        runtime["market_intel"]["sentiment"] = "HIGH_RISK"
-        runtime["market_intel"]["headline"] = "High VIX spike detected! News Guard blocking risky entries."
-    elif random.random() < 0.04:
-        mood = random.choice([
-            ("BULLISH", "+58 pts", "+0.62%", "US Tech strong, GIFT Nifty positive. Call momentum active."),
-            ("BEARISH", "-46 pts", "-0.48%", "Global bond yields up, mild pressure. Put scalping active."),
-            ("NEUTRAL", "+12 pts", "+0.08%", "Sideways global cues. Strict Step-Up SL active.")
-        ])
-        runtime["market_intel"]["sentiment"] = mood[0]
-        runtime["market_intel"]["gift_nifty"] = mood[1]
-        runtime["market_intel"]["us_nasdaq"] = mood[2]
-        runtime["market_intel"]["headline"] = mood[3]
-
-
 def monitor_positions_locked(s, brokers, mode):
     unreal = 0.0
     remaining = []
     closed = db_get("closed_trades", [])
     closed_changed = False
+    _, _, eff_tsl = get_effective_risk(s)
 
     for p in runtime["open_positions"]:
         pct = random.uniform(-0.022, 0.032)
@@ -230,8 +363,6 @@ def monitor_positions_locked(s, brokers, mode):
         p["pnl"] = round((p["ltp"] - p["entry_price"]) * p["qty"], 2)
 
         profit_pct = ((p["ltp"] - p["entry_price"]) / p["entry_price"]) * 100.0
-
-        # Step-Up Profit Lock (Capital Protection + Max Profit Booking)
         if s.get("breakeven_lock", True):
             if profit_pct >= 5.0 and p["sl_price"] < p["entry_price"]:
                 p["sl_price"] = round(p["entry_price"] * 1.005, 2)
@@ -240,7 +371,7 @@ def monitor_positions_locked(s, brokers, mode):
                 p["sl_price"] = round(p["entry_price"] * 1.06, 2)
                 add_log(f"PROFIT LOCK (+6%): {p['symbol']} SL -> Rs.{p['sl_price']}", "SUCCESS")
 
-        trail_pct = 3.0 if profit_pct >= 15.0 else float(s.get("trailing_sl_pct", 3.0))
+        trail_pct = 2.5 if profit_pct >= 15.0 else eff_tsl
         tsl = round(p["high_ltp"] * (1.0 - trail_pct / 100.0), 2)
         if tsl > p["sl_price"]:
             p["sl_price"] = tsl
@@ -276,15 +407,10 @@ def cloud_trading_loop():
     while True:
         time.sleep(1.0)
         with state_lock:
-            for k in runtime["ticks"]:
-                runtime["ticks"][k] = round(runtime["ticks"][k] + random.uniform(-14.0, 14.5), 2)
-            update_market_intel()
-
             s = db_get("settings", DEFAULT_SETTINGS)
             brokers = db_get("brokers", DEFAULT_BROKERS)
             mode = s.get("mode", "PAPER")
 
-            # Always monitor open positions (including Manual trades)
             if runtime["open_positions"]:
                 monitor_positions_locked(s, brokers, mode)
 
@@ -316,7 +442,7 @@ def cloud_trading_loop():
             if not runtime["running"]:
                 runtime["running"] = True
                 runtime["status_text"] = "AUTO_RUNNING"
-                add_log(f"AUTO-ENGINE STARTED ({mode} MODE).", "SUCCESS")
+                add_log(f"AUTO-ENGINE STARTED ({mode} MODE | AI Risk: {'ON' if s.get('ai_dynamic_risk', True) else 'OFF'}).", "SUCCESS")
 
             total_pnl = round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2)
 
@@ -340,7 +466,7 @@ def cloud_trading_loop():
             if tick_counter % 4 == 0 and len(runtime["open_positions"]) < 3:
                 if s.get("news_guard", True) and runtime["market_intel"]["sentiment"] == "HIGH_RISK":
                     if tick_counter % 16 == 0:
-                        add_log("NEWS GUARD: High volatility detected, skipping new auto-entry.", "WARN")
+                        add_log("NEWS GUARD: High VIX detected, skipping new auto-entry.", "WARN")
                     continue
 
                 permitted = [b for b in brokers if b.get("trade_permission")]
@@ -352,16 +478,18 @@ def cloud_trading_loop():
                 enabled_strats = [v for v in s.get("strategies", {}).values() if v.get("enabled")]
                 if enabled_strats and random.random() < 0.5:
                     st = random.choice(enabled_strats)
-                    spot = runtime["ticks"].get(st["inst"], 24350.0)
-                    strike = int(round(spot / 50.0) * 50)
+                    spot = runtime["ticks"].get(st["inst"]) or 24350.0
+                    step = 100.0 if st["inst"] in ("BANKNIFTY", "SENSEX") else 50.0
+                    strike = int(round(spot / step) * step)
                     sentiment = runtime["market_intel"]["sentiment"]
                     opt_type = "CE" if sentiment == "BULLISH" else ("PE" if sentiment == "BEARISH" else random.choice(["CE", "PE"]))
                     symbol = f"{st['inst']} {strike} {opt_type}"
                     if not any(x["symbol"] == symbol for x in runtime["open_positions"]):
                         entry = round(random.uniform(100.0, 210.0), 2)
                         if entry * st["lot"] <= s.get("daily_capital", 25000.0):
-                            sl = round(entry * (1.0 - s.get("stop_loss_pct", 6.0) / 100.0), 2)
-                            tgt = round(entry * (1.0 + s.get("target_pct", 25.0) / 100.0), 2)
+                            eff_sl, eff_tgt, _ = get_effective_risk(s)
+                            sl = round(entry * (1.0 - eff_sl / 100.0), 2)
+                            tgt = round(entry * (1.0 + eff_tgt / 100.0), 2)
                             acc_tag = dispatch_order(mode, brokers, symbol, "BUY", st["lot"], entry)
                             if acc_tag:
                                 runtime["open_positions"].append({
@@ -370,9 +498,10 @@ def cloud_trading_loop():
                                     "qty": st["lot"], "entry_price": entry, "ltp": entry,
                                     "high_ltp": entry, "sl_price": sl, "target_price": tgt, "pnl": 0.0
                                 })
-                                add_log(f"AUTO BUY [{acc_tag}] {symbol} x{st['lot']} @ Rs.{entry} | SL: Rs.{sl}", "INFO")
+                                add_log(f"AUTO BUY [{acc_tag}] {symbol} x{st['lot']} @ Rs.{entry} | SL: Rs.{sl} ({eff_sl}%)", "INFO")
 
 
+threading.Thread(target=real_market_data_loop, daemon=True).start()
 threading.Thread(target=cloud_trading_loop, daemon=True).start()
 
 
@@ -383,6 +512,36 @@ def require_auth():
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/api/chart", methods=["GET"])
+def api_chart():
+    if not require_auth():
+        return jsonify({"error": "Unauthorized"}), 401
+    sym = request.args.get("symbol", "NIFTY")
+    interval = request.args.get("interval", "5m")
+    range_map = {"5m": "5d", "15m": "5d", "1h": "1mo", "1d": "6mo"}
+    rng = range_map.get(interval, "5d")
+    ysym = map_yahoo_symbol(sym)
+    try:
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{ysym}?interval={interval}&range={rng}"
+        r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+        data = r.json()["chart"]["result"][0]
+        ts = data.get("timestamp", [])
+        q = data["indicators"]["quote"][0]
+        candles, volumes = [], []
+        for i, t in enumerate(ts):
+            o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
+            v = q["volume"][i] or 0
+            if None in (o, h, l, c):
+                continue
+            # Shift timestamp to IST for clean chart display
+            t_ist = int(t) + 19800
+            candles.append({"time": t_ist, "open": round(o, 2), "high": round(h, 2), "low": round(l, 2), "close": round(c, 2)})
+            volumes.append({"time": t_ist, "value": int(v), "color": "rgba(16,185,129,0.45)" if c >= o else "rgba(239,68,68,0.45)"})
+        return jsonify({"ok": True, "symbol": sym.upper(), "candles": candles, "volumes": volumes})
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Chart data unavailable for {sym}: {e}"}), 400
 
 
 @app.route("/api/auth/state", methods=["GET"])
@@ -445,12 +604,14 @@ def api_status():
             }
             for b in brokers
         ]
+        eff_sl, eff_tgt, eff_tsl = get_effective_risk(s)
         return jsonify({
             "auto_armed": runtime["auto_armed"], "running": runtime["running"], "status_text": runtime["status_text"],
             "server_time": now_ist().strftime("%H:%M:%S"), "realized_pnl": runtime["realized_pnl"],
             "unrealized_pnl": runtime["unrealized_pnl"], "total_pnl": round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2),
             "open_positions": runtime["open_positions"], "closed_trades": db_get("closed_trades", [])[:20],
             "logs": runtime["logs"][:40], "ticks": runtime["ticks"], "market_intel": runtime["market_intel"],
+            "effective_risk": {"sl": eff_sl, "tgt": eff_tgt, "tsl": eff_tsl},
             "settings": s, "brokers": safe_brokers
         })
 
@@ -469,7 +630,7 @@ def api_manual_order():
         brokers = db_get("brokers", DEFAULT_BROKERS)
         mode = s.get("mode", "PAPER")
 
-        if inst in runtime["ticks"]:
+        if inst in runtime["ticks"] and runtime["ticks"][inst] > 0:
             spot = runtime["ticks"][inst]
             step = 100.0 if inst in ("BANKNIFTY", "SENSEX") else 50.0
             strike = int(round(spot / step) * step)
@@ -478,8 +639,9 @@ def api_manual_order():
             symbol = f"{inst} {opt_type}"
 
         entry = round(random.uniform(110.0, 220.0), 2)
-        sl = round(entry * (1.0 - float(s.get("stop_loss_pct", 6.0)) / 100.0), 2)
-        tgt = round(entry * (1.0 + float(s.get("target_pct", 25.0)) / 100.0), 2)
+        eff_sl, eff_tgt, _ = get_effective_risk(s)
+        sl = round(entry * (1.0 - eff_sl / 100.0), 2)
+        tgt = round(entry * (1.0 + eff_tgt / 100.0), 2)
         acc_tag = dispatch_order(mode, brokers, symbol, "BUY", qty, entry)
         if not acc_tag:
             return jsonify({"error": "No Demat account permitted for LIVE trade."}), 400
