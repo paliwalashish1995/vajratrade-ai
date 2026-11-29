@@ -46,8 +46,10 @@
   .badge { font-size:11px; padding:3px 8px; border-radius:999px; font-weight:700; }
   .badge-g { background:rgba(16,185,129,.18); color:var(--green); }
   .badge-b { background:rgba(59,130,246,.18); color:#60a5fa; }
+  .badge-r { background:rgba(239,68,68,.18); color:var(--red); }
   .chk-row { display:flex; align-items:center; gap:8px; font-size:13px; margin:8px 0; }
   .chk-row input { width:16px; height:16px; }
+  .ai-box { background:#0b1324; border:1px solid #1e3a8a; border-radius:10px; padding:10px; font-size:12px; line-height:1.5; white-space:pre-wrap; margin-top:8px; }
 </style>
 </head>
 <body>
@@ -71,7 +73,7 @@
       <button id="btnToggleReg" class="btn btn-dark" style="margin-top:8px;" onclick="toggleRegMode()">New User? Register</button>
     </div>
 
-    <div id="tgDivider" style="text-align:center; margin:14px 0 10px; font-size:12px; color:var(--muted);">— OR —</div>
+    <div style="text-align:center; margin:14px 0 10px; font-size:12px; color:var(--muted);">— OR —</div>
     <div id="otpBox">
       <button class="btn btn-dark" onclick="sendTelegramOtp()">✈️ Login with Telegram OTP</button>
       <div id="otpVerifyWrap" class="hidden" style="margin-top:10px;">
@@ -114,12 +116,12 @@
 
     <div class="grid2" style="margin-bottom:12px;">
       <div class="card" style="margin-bottom:0;">
-        <div class="muted">Today's Net P&L</div>
+        <div class="muted" data-i18n="net_pnl">Today's Net P&L</div>
         <div id="netPnl" style="font-size:24px; font-weight:800; margin:4px 0;">₹0</div>
         <div id="subPnl" class="muted">Realized: ₹0 | Open: ₹0</div>
       </div>
       <div class="card" style="margin-bottom:0;">
-        <div class="muted">Target / Kill-Switch</div>
+        <div class="muted" data-i18n="tgt_loss">Target / Kill-Switch</div>
         <div id="tgtVal" class="pos-green" style="font-size:18px; font-weight:800; margin:4px 0;">₹5000</div>
         <div id="lossVal" class="pos-red" style="font-size:12px; font-weight:700;">Max Loss: ₹2000</div>
       </div>
@@ -127,14 +129,14 @@
 
     <div class="card">
       <div class="card-title">
-        <span>📈 Open Positions (Step-Up Profit Lock)</span>
+        <span data-i18n="open_pos">📈 Open Positions (Step-Up Profit Lock)</span>
         <span id="openCount" class="badge badge-b">0</span>
       </div>
       <div id="openList" class="muted">No open trades.</div>
     </div>
 
     <div class="card">
-      <div class="card-title"><span>⚡ Live Execution Logs</span></div>
+      <div class="card-title"><span data-i18n="exec_logs">⚡ Live Execution Logs</span></div>
       <div id="logBox" class="log-box">Loading...</div>
     </div>
   </div>
@@ -221,10 +223,10 @@
     </div>
   </div>
 
-  <!-- TAB 5: PROFILE, ALL TRADE HISTORY & APK UPDATE -->
+  <!-- TAB 5: PROFESSIONAL PROFILE, AI AGENT, SECURITY, LANGUAGE, APK & HISTORY -->
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span>👤 Profile & App Info</span><span class="badge badge-g">v2.5.0</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.5.0</span></div>
       <div class="row-item">
         <div>
           <div id="profName" style="font-weight:700; font-size:15px;">Trader</div>
@@ -232,11 +234,45 @@
         </div>
         <button class="btn btn-dark btn-sm" onclick="logout()">Logout</button>
       </div>
+      <label style="margin-top:8px;">App Language / भाषा</label>
+      <select id="langSel" onchange="applyLang(this.value)">
+        <option value="en">English</option>
+        <option value="hi">Hinglish / हिंदी</option>
+      </select>
     </div>
 
+    <!-- MULTI-ROLE AI AGENT -->
+    <div class="card">
+      <div class="card-title">
+        <span>🧠 Multi-Role AI Agent</span>
+        <span id="geminiBadge" class="badge badge-r">DISCONNECTED</span>
+      </div>
+      <p class="muted" style="margin-bottom:8px;">100% Privacy Shield: Gemini Cloud ko sirf technical health & app ki kamiyan jati hain — koi Demat ya P&L data nahi.</p>
+      <label class="chk-row">
+        <input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud()">
+        <b>Connect Gemini Cloud Auditor</b> (Kabhi bhi ON/OFF karein)
+      </label>
+      <div class="grid2" style="margin-top:8px;">
+        <button class="btn btn-blue" onclick="runAiAudit()">🔍 Run App Audit</button>
+        <button class="btn btn-green" onclick="getFastSignal()">⚡ AI Market Read</button>
+      </div>
+      <div id="aiOutput" class="ai-box hidden"></div>
+    </div>
+
+    <!-- SECURITY SETTINGS -->
+    <div class="card">
+      <div class="card-title"><span data-i18n="sec_title">🔐 Security Center</span><span class="badge badge-b">PIN + OTP</span></div>
+      <div class="grid2">
+        <div><label>Old PIN</label><input id="oldPin" type="password" class="inp" placeholder="••••"></div>
+        <div><label>New PIN (min 4)</label><input id="newPin" type="password" class="inp" placeholder="••••"></div>
+      </div>
+      <button class="btn btn-dark" onclick="changePin()">🔑 Update Security PIN</button>
+      <p id="pinMsg" class="muted" style="margin-top:6px;"></p>
+    </div>
+
+    <!-- APK UPDATE -->
     <div class="card">
       <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.5.0</span></div>
-      <p class="muted" style="margin-bottom:10px;">Naya feature ya bug fix aane par yahan se direct latest Android APK download aur install karein.</p>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -244,9 +280,10 @@
       <p id="updMsg" class="muted" style="margin-top:8px;"></p>
     </div>
 
+    <!-- ALL TRADE HISTORY -->
     <div class="card">
       <div class="card-title">
-        <span>📜 All Trade History</span>
+        <span data-i18n="all_hist">📜 All Trade History</span>
         <span id="histCount" class="badge badge-b">0</span>
       </div>
       <div id="historyList" class="muted">No closed trades yet.</div>
@@ -269,6 +306,60 @@ const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/rele
 let isRegMode = false, currentMode = "PAPER", isArmed = false, riskLoaded = false;
 let chartObj = null, candleSeries = null;
 
+const I18N = {
+  en: { net_pnl:"Today's Net P&L", tgt_loss:"Target / Kill-Switch", open_pos:"📈 Open Positions (Step-Up Profit Lock)", exec_logs:"⚡ Live Execution Logs", prof_title:"👤 Profile & Language", sec_title:"🔐 Security Center", all_hist:"📜 All Trade History" },
+  hi: { net_pnl:"Aaj ka Net P&L", tgt_loss:"Target / Max Loss", open_pos:"📈 Chal Rahe Trades (Profit Lock)", exec_logs:"⚡ Live Execution Logs", prof_title:"👤 Profile aur Bhasha", sec_title:"🔐 Security Settings", all_hist:"📜 Poori Trade History" }
+};
+
+function applyLang(l) {
+  localStorage.setItem("vt_lang", l);
+  document.getElementById("langSel").value = l;
+  const dict = I18N[l] || I18N.en;
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const k = el.getAttribute("data-i18n");
+    if (dict[k]) el.textContent = dict[k];
+  });
+}
+
+function toggleGeminiCloud() {
+  const on = document.getElementById("geminiToggle").checked;
+  localStorage.setItem("vt_gemini_on", on ? "1" : "0");
+  const b = document.getElementById("geminiBadge");
+  b.textContent = on ? "CONNECTED" : "DISCONNECTED";
+  b.className = "badge " + (on ? "badge-g" : "badge-r");
+}
+
+async function runAiAudit() {
+  const on = document.getElementById("geminiToggle").checked;
+  const box = document.getElementById("aiOutput");
+  box.classList.remove("hidden");
+  box.textContent = on ? "Gemini Cloud se technical audit chal raha hai (Zero user data)..." : "Gemini Cloud DISCONNECTED hai. Pehle switch ON karein.";
+  if (!on) return;
+  const r = await api("/api/agent/audit", "POST", { gemini_connected: true });
+  box.textContent = r.data.report || "Audit complete.";
+}
+
+async function getFastSignal() {
+  const box = document.getElementById("aiOutput");
+  box.classList.remove("hidden");
+  box.textContent = "Live market momentum scan ho raha hai...";
+  const r = await api("/api/agent/signal");
+  if (r.ok && r.data.signal) {
+    const s = r.data.signal;
+    box.textContent = `⚡ AI Fast Market Read:\nBest Index: ${s.best_index} (${s.direction})\nMomentum: ${s.momentum_pct}%\nExecution Mode: ${s.execution_mode}`;
+  } else {
+    box.textContent = "Signal fetch nahi ho paya.";
+  }
+}
+
+async function changePin() {
+  const old_pin = document.getElementById("oldPin").value;
+  const new_pin = document.getElementById("newPin").value;
+  const r = await api("/api/auth/change-pin", "POST", { old_pin, new_pin });
+  document.getElementById("pinMsg").textContent = r.ok ? r.data.msg : (r.data.error || "Error");
+  if (r.ok) { document.getElementById("oldPin").value = ""; document.getElementById("newPin").value = ""; }
+}
+
 async function api(url, method="GET", body=null) {
   const opt = { method, headers: { "Content-Type": "application/json" } };
   if (body) opt.body = JSON.stringify(body);
@@ -278,6 +369,12 @@ async function api(url, method="GET", body=null) {
 }
 
 async function initAuth() {
+  const savedLang = localStorage.getItem("vt_lang") || "en";
+  applyLang(savedLang);
+  const savedGem = localStorage.getItem("vt_gemini_on") === "1";
+  document.getElementById("geminiToggle").checked = savedGem;
+  toggleGeminiCloud();
+
   const res = await api("/api/auth/state");
   if (res.data.authenticated) {
     document.getElementById("profName").textContent = res.data.name || "Trader";
@@ -364,7 +461,6 @@ async function refreshStatus() {
   document.getElementById("lossVal").textContent = "Max Loss: ₹" + d.settings.daily_max_loss;
   document.getElementById("effRiskBadge").textContent = `SL: ${d.effective_risk.sl}% | TGT: ${d.effective_risk.tgt}%`;
 
-  // Open Positions
   document.getElementById("openCount").textContent = d.open_positions.length;
   document.getElementById("openList").innerHTML = d.open_positions.length ? d.open_positions.map(p => `
     <div class="row-item">
@@ -378,7 +474,6 @@ async function refreshStatus() {
       </div>
     </div>`).join("") : "No open trades.";
 
-  // All Trade History (Inside Profile Tab)
   document.getElementById("histCount").textContent = d.closed_trades.length;
   document.getElementById("historyList").innerHTML = d.closed_trades.length ? d.closed_trades.map(t => `
     <div class="row-item">
@@ -392,13 +487,11 @@ async function refreshStatus() {
       </div>
     </div>`).join("") : "No closed trades yet.";
 
-  // Logs
   document.getElementById("logBox").innerHTML = d.logs.map(l => {
     const c = l.level==="SUCCESS"?"#10b981":(l.level==="ERROR"?"#ef4444":(l.level==="WARN"?"#f59e0b":"#9ca3af"));
     return `<div style="color:${c}">[${l.time}] ${l.msg}</div>`;
   }).join("");
 
-  // Brokers
   document.getElementById("brokerList").innerHTML = d.brokers.map(b => `
     <div class="row-item">
       <div>
@@ -495,7 +588,7 @@ async function loadChart() {
 
 function downloadLatestApk() { window.open(APK_RELEASE_URL, "_blank"); }
 function checkAppUpdate() {
-  document.getElementById("updMsg").textContent = `Current Version: ${APP_VERSION} — Latest release page open karne ke liye 'Update APK' dabayein.`;
+  document.getElementById("updMsg").textContent = `Current Version: ${APP_VERSION} — Latest APK ke liye 'Update APK' dabayein.`;
 }
 
 initAuth();
