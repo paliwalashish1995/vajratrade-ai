@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from flask import Flask, render_template, request, jsonify, session
 from broker_engine import UniversalBrokerEngine
+from ai_agent import VajraMultiRoleAgent
 
 try:
     import firebase_admin
@@ -932,7 +933,53 @@ def api_brokers():
     brokers = [b for b in brokers if b["id"] != bid]
     db_set("brokers", brokers)
     return jsonify({"status": "DELETED"})
+@app.route("/api/auth/change-pin", methods=["POST"])
+def api_change_pin():
+    if not require_auth():
+        return jsonify({"error": "Unauthorized"}), 401
+    d = request.json or {}
+    old_pin, new_pin = str(d.get("old_pin", "")).strip(), str(d.get("new_pin", "")).strip()
+    if len(new_pin) < 4:
+        return jsonify({"error": "Naya PIN kam se kam 4 digit ka hona chahiye."}), 400
+    auth = db_get("auth", {})
+    if hash_pin(old_pin) != auth.get("pinHash"):
+        return jsonify({"error": "Purana PIN galat hai."}), 401
+    auth["pinHash"] = hash_pin(new_pin)
+    db_set("auth", auth)
+    return jsonify({"status": "OK", "msg": "PIN safaltapoorvak badal gaya!"})
 
+
+@app.route("/api/agent/signal", methods=["GET"])
+def api_agent_signal():
+    if not require_auth():
+        return jsonify({"error": "Unauthorized"}), 401
+    with state_lock:
+        vix = runtime["market_intel"].get("india_vix") or 14.0
+        sig = VajraMultiRoleAgent.fast_market_signal(runtime["ticks"], runtime.get("tick_changes", {}), vix)
+        return jsonify({"ok": True, "signal": sig})
+
+
+@app.route("/api/agent/audit", methods=["POST"])
+def api_agent_audit():
+    if not require_auth():
+        return jsonify({"error": "Unauthorized"}), 401
+    enabled = bool((request.json or {}).get("gemini_connected", False))
+    with state_lock:
+        err_cnt = sum(1 for l in runtime["logs"] if l.get("level") == "ERROR")
+        warn_cnt = sum(1 for l in runtime["logs"] if l.get("level") == "WARN")
+        vix = runtime["market_intel"].get("india_vix") or 14.0
+        meta = {
+            "app_version": "v2.5.0",
+            "error_count": err_cnt,
+            "warn_count": warn_cnt,
+            "db_backend": "Firebase" if fs_db else "SQLite",
+            "keep_alive_active": True,
+            "auto_armed": runtime["auto_armed"],
+            "vix_level": "HIGH" if vix >= 18 else "NORMAL"
+        }
+    res = VajraMultiRoleAgent.run_gemini_cloud_audit(enabled, meta)
+    return jsonify(res)
+    
 
 @app.route("/api/brokers/test", methods=["POST"])
 def api_test_broker():
