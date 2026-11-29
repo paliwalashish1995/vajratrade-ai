@@ -964,6 +964,7 @@ def api_agent_audit():
     if not require_auth():
         return jsonify({"error": "Unauthorized"}), 401
     enabled = bool((request.json or {}).get("gemini_connected", False))
+    provider = str((request.json or {}).get("provider", "gemini_ai")).strip()
     with state_lock:
         err_cnt = sum(1 for l in runtime["logs"] if l.get("level") == "ERROR")
         warn_cnt = sum(1 for l in runtime["logs"] if l.get("level") == "WARN")
@@ -977,8 +978,9 @@ def api_agent_audit():
             "auto_armed": runtime["auto_armed"],
             "vix_level": "HIGH" if vix >= 18 else "NORMAL"
         }
-    res = VajraMultiRoleAgent.run_gemini_cloud_audit(enabled, meta)
+    res = VajraMultiRoleAgent.run_cloud_audit(enabled, provider, meta)
     return jsonify(res)
+    
     
 
 @app.route("/api/brokers/test", methods=["POST"])
