@@ -63,12 +63,21 @@ class VajraMultiRoleAgent:
             if not api_key:
                 return {"ok": False, "connected": False, "report": "Render par GEMINI_API_KEY set nahi hai."}
             try:
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
-                r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=12)
-                if r.status_code == 200:
-                    text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-                    return {"ok": True, "connected": True, "provider": "Gemini AI", "report": "🔍 Agent ne pakdi kamiyan:\n- " + "\n- ".join(weaknesses) + f"\n\n🛠️ Gemini Sudhar Nirdesh:\n{text}"}
-                return {"ok": False, "connected": True, "report": f"Gemini AI Error: HTTP {r.status_code}"}
+                last_err = ""
+                # Try all common models to bypass the 404 error
+                for model_name in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-flash-latest"):
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
+                    r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=12)
+                    if r.status_code == 200:
+                        text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                        return {
+                            "ok": True, 
+                            "connected": True, 
+                            "provider": f"Gemini AI ({model_name})", 
+                            "report": "🔍 Agent ne pakdi kamiyan:\n- " + "\n- ".join(weaknesses) + f"\n\n🛠️ Gemini Sudhar Nirdesh:\n{text}"
+                        }
+                    last_err = f"HTTP {r.status_code} ({model_name})"
+                return {"ok": False, "connected": True, "report": f"Gemini AI Error: {last_err}"}
             except Exception as e:
                 return {"ok": False, "connected": True, "report": f"Gemini AI Error: {str(e)[:80]}"}
 
@@ -174,4 +183,4 @@ class VajraMultiRoleAgent:
             return {"ok": False, "msg": f"GitHub Error {r_put.status_code}: {r_put.text[:100]}"}
         except Exception as e:
             return {"ok": False, "msg": f"Commit Failed: {str(e)[:80]}"}
-        
+                    
