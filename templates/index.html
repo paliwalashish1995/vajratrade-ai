@@ -248,6 +248,13 @@
         <span id="geminiBadge" class="badge badge-r">DISCONNECTED</span>
       </div>
       <p class="muted" style="margin-bottom:8px;">100% Privacy Shield: Gemini Cloud ko sirf technical health & app ki kamiyan jati hain — koi Demat ya P&L data nahi.</p>
+           <label>Select AI Brain</label>
+      <select id="aiProvider">
+        <option value="gemini_ai">✨ Gemini AI (Google AI Studio - Free)</option>
+        <option value="gemini_cloud">☁️ Gemini Cloud (Vertex AI)</option>
+        <option value="claude_ai">🤖 Claude AI (Anthropic)</option>
+      </select>
+
       <label class="chk-row">
         <input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud()">
         <b>Connect Gemini Cloud Auditor</b> (Kabhi bhi ON/OFF karein)
@@ -311,14 +318,15 @@ const I18N = {
   hi: { net_pnl:"Aaj ka Net P&L", tgt_loss:"Target / Max Loss", open_pos:"📈 Chal Rahe Trades (Profit Lock)", exec_logs:"⚡ Live Execution Logs", prof_title:"👤 Profile aur Bhasha", sec_title:"🔐 Security Settings", all_hist:"📜 Poori Trade History" }
 };
 
-function applyLang(l) {
-  localStorage.setItem("vt_lang", l);
-  document.getElementById("langSel").value = l;
-  const dict = I18N[l] || I18N.en;
-  document.querySelectorAll("[data-i18n]").forEach(el => {
-    const k = el.getAttribute("data-i18n");
-    if (dict[k]) el.textContent = dict[k];
-  });
+async function runAiAudit() {
+  const on = document.getElementById("geminiToggle").checked;
+  const box = document.getElementById("aiOutput");
+  box.classList.remove("hidden");
+  box.textContent = on ? "AI Cloud se technical audit chal raha hai (Zero user data)..." : "AI Cloud DISCONNECTED hai. Pehle switch ON karein.";
+  if (!on) return;
+  const provider = document.getElementById("aiProvider").value;
+  const r = await api("/api/agent/audit", "POST", { gemini_connected: true, provider });
+  box.textContent = r.data.report || "Audit complete.";
 }
 
 function toggleGeminiCloud() {
