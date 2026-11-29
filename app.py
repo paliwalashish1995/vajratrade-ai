@@ -981,7 +981,19 @@ def api_agent_audit():
     res = VajraMultiRoleAgent.run_cloud_audit(enabled, provider, meta)
     return jsonify(res)
     
-    
+@app.route("/api/agent/autocommit", methods=["POST"])
+def api_agent_autocommit():
+    if not require_auth():
+        return jsonify({"error": "Unauthorized"}), 401
+    data = request.json or {}
+    file_path = str(data.get("file_path", "")).strip()
+    new_code = str(data.get("new_code", ""))
+    commit_msg = str(data.get("commit_msg", "AI Agent Auto-Fix")).strip()
+    if not file_path or not new_code:
+        return jsonify({"ok": False, "msg": "file_path aur new_code zaroori hai."}), 400
+    res = VajraMultiRoleAgent.auto_commit_to_github(file_path, new_code, commit_msg)
+    return jsonify(res)
+   
 
 @app.route("/api/brokers/test", methods=["POST"])
 def api_test_broker():
