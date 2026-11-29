@@ -4,7 +4,7 @@ import requests
 class VajraMultiRoleAgent:
     """
     Role 1: Market Momentum & Execution Speed Optimizer
-    Role 2: Zero-Data App Auditor (Connect/Disconnect Gemini Cloud anytime)
+    Role 2: Zero-Data Multi-AI Auditor (Gemini AI / Gemini Cloud / Claude AI)
     """
 
     @staticmethod
@@ -25,20 +25,12 @@ class VajraMultiRoleAgent:
         }
 
     @staticmethod
-    def run_gemini_cloud_audit(enabled: bool, runtime_meta: dict) -> dict:
+    def run_cloud_audit(enabled: bool, provider: str, runtime_meta: dict) -> dict:
         if not enabled:
             return {
                 "ok": False,
                 "connected": False,
-                "report": "Gemini Cloud Agent abhi DISCONNECTED hai. Audit ke liye switch ON karein."
-            }
-
-        api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-        if not api_key:
-            return {
-                "ok": False,
-                "connected": False,
-                "report": "Render Environment mein GEMINI_API_KEY set nahi hai."
+                "report": "AI Cloud Agent abhi DISCONNECTED hai. Audit ke liye switch ON karein."
             }
 
         safe_payload = VajraMultiRoleAgent.build_sanitized_audit_payload(runtime_meta)
@@ -49,23 +41,72 @@ class VajraMultiRoleAgent:
             f"{safe_payload}"
         )
 
-        try:
-            url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
-            r = requests.post(
-                url,
-                json={"contents": [{"parts": [{"text": prompt}]}]},
-                timeout=12
-            )
-            if r.status_code == 200:
-                text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-                return {"ok": True, "connected": True, "report": text, "sent_data": safe_payload}
-            return {"ok": False, "connected": True, "report": f"Gemini Cloud Error: HTTP {r.status_code}"}
-        except Exception as e:
-            return {"ok": False, "connected": True, "report": f"Connection Error: {str(e)[:80]}"}
+        # 1. GEMINI AI (Google AI Studio - Free Tier)
+        if provider == "gemini_ai":
+            api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+            if not api_key:
+                return {"ok": False, "connected": False, "report": "Render par GEMINI_API_KEY set nahi hai."}
+            try:
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+                r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=12)
+                if r.status_code == 200:
+                    text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    return {"ok": True, "connected": True, "provider": "Gemini AI", "report": text}
+                return {"ok": False, "connected": True, "report": f"Gemini AI Error: HTTP {r.status_code}"}
+            except Exception as e:
+                return {"ok": False, "connected": True, "report": f"Gemini AI Error: {str(e)[:80]}"}
+
+        # 2. GEMINI CLOUD (Vertex AI Endpoint)
+        elif provider == "gemini_cloud":
+            endpoint = os.environ.get("VERTEX_AI_ENDPOINT", "").strip()
+            token = os.environ.get("VERTEX_AI_TOKEN", "").strip()
+            if not (endpoint and token):
+                return {"ok": False, "connected": False, "report": "Render par VERTEX_AI_ENDPOINT aur VERTEX_AI_TOKEN set nahi hai."}
+            try:
+                r = requests.post(
+                    endpoint,
+                    headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                    json={"contents": [{"role": "user", "parts": [{"text": prompt}]}]},
+                    timeout=12
+                )
+                if r.status_code == 200:
+                    text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    return {"ok": True, "connected": True, "provider": "Gemini Cloud", "report": text}
+                return {"ok": False, "connected": True, "report": f"Gemini Cloud Error: HTTP {r.status_code}"}
+            except Exception as e:
+                return {"ok": False, "connected": True, "report": f"Gemini Cloud Error: {str(e)[:80]}"}
+
+        # 3. CLAUDE AI (Anthropic)
+        elif provider == "claude_ai":
+            api_key = os.environ.get("CLAUDE_API_KEY", "").strip()
+            if not api_key:
+                return {"ok": False, "connected": False, "report": "Render par CLAUDE_API_KEY set nahi hai."}
+            try:
+                r = requests.post(
+                    "https://api.anthropic.com/v1/messages",
+                    headers={
+                        "x-api-key": api_key,
+                        "anthropic-version": "2023-06-01",
+                        "content-type": "application/json"
+                    },
+                    json={
+                        "model": "claude-3-5-haiku-latest",
+                        "max_tokens": 350,
+                        "messages": [{"role": "user", "content": prompt}]
+                    },
+                    timeout=12
+                )
+                if r.status_code == 200:
+                    text = r.json()["content"][0]["text"]
+                    return {"ok": True, "connected": True, "provider": "Claude AI", "report": text}
+                return {"ok": False, "connected": True, "report": f"Claude AI Error: HTTP {r.status_code}"}
+            except Exception as e:
+                return {"ok": False, "connected": True, "report": f"Claude AI Error: {str(e)[:80]}"}
+
+        return {"ok": False, "connected": False, "report": "Invalid AI Provider selected."}
 
     @staticmethod
     def fast_market_signal(ticks: dict, tick_changes: dict, vix: float) -> dict:
-        """Fast Market Reader: best momentum index aur direction suggest karta hai."""
         best_inst = "NIFTY"
         best_chg = 0.0
         for inst in ("NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"):
@@ -81,4 +122,5 @@ class VajraMultiRoleAgent:
             "direction": direction,
             "momentum_pct": best_chg,
             "execution_mode": speed_mode
-        }
+                }
+        
