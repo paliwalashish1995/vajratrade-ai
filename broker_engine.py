@@ -30,7 +30,14 @@ class UniversalBrokerEngine:
         if not totp_code:
             return {"ok": False, "msg": "Invalid TOTP Secret Key."}
 
-        mob = cid if cid.startswith("+91") else (f"+91{cid}" if cid.isdigit() and len(cid) == 10 else cid)
+        # Support "MobileNumber,UCC" format (e.g. 8696829601,AB123)
+        if "," in cid:
+            parts = [p.strip() for p in cid.split(",", 1)]
+            raw_mob, ucc = parts[0], parts[1].upper()
+        else:
+            return {"ok": False, "msg": "Mobile Number ke baad comma lagakar UCC daalein (e.g. 8696829601,AB123)"}
+
+        mob = raw_mob if raw_mob.startswith("+91") else (f"+91{raw_mob}" if raw_mob.isdigit() and len(raw_mob) == 10 else raw_mob)
         headers = {
             "Authorization": consumer_key,
             "neo-fin-key": "neotradeapi",
@@ -42,7 +49,7 @@ class UniversalBrokerEngine:
             r1 = requests.post(
                 "https://mis.kotaksecurities.com/login/1.0/tradeApiLogin",
                 headers=headers,
-                json={"mobileNumber": mob, "ucc": cid, "totp": totp_code},
+                json={"mobileNumber": mob, "ucc": ucc, "totp": totp_code},
                 timeout=10
             )
             d1 = r1.json() if r1.text else {}
@@ -74,7 +81,7 @@ class UniversalBrokerEngine:
 
             return {
                 "ok": True,
-                "msg": f"Kotak Neo LIVE Connected ({cid})!",
+                "msg": f"Kotak Neo LIVE Connected ({ucc})!",
                 "session_token": trade_token,
                 "sid": trade_sid,
                 "base_url": base_url
@@ -135,7 +142,6 @@ class UniversalBrokerEngine:
             if not (api_key and mpin and totp):
                 return {"status": "FAILED", "msg": "Kotak Live Order ke liye TOTP Secret zaroori hai."}
 
-            # Fresh session login if needed
             login_res = UniversalBrokerEngine._kotak_live_login(cid, api_key, mpin, totp)
             if not login_res.get("ok"):
                 return {"status": "FAILED", "msg": login_res.get("msg")}
@@ -184,4 +190,5 @@ class UniversalBrokerEngine:
             "side": side,
             "qty": qty,
             "price": price
-        }
+    }
+        
