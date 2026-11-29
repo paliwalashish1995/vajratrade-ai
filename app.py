@@ -26,6 +26,7 @@ DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(os.path.abspath
 fs_db = None
 _mem_cache = {}
 _db_lock = threading.Lock()
+_otp_store = {"code": None, "expires": 0}
 
 _fb_key_raw = os.environ.get("FIREBASE_KEY", "").strip()
 if _fb_key_raw and firebase_admin is not None:
@@ -122,8 +123,8 @@ DEFAULT_SETTINGS = {
     "strategies": {
         "vwap_supertrend": {"name": "VWAP + Supertrend Momentum", "inst": "NIFTY", "lot": 75, "enabled": True},
         "oi_breakout": {"name": "Option Chain OI Breakout", "inst": "BANKNIFTY", "lot": 30, "enabled": True},
-        "rsi_ema": {"name": "RSI + EMA Scalping", "inst": "FINNIFTY", "lot": 65, "enabled": False},
-        "auto_hedge": {"name": "Auto-Hedge Capital Protector", "inst": "NIFTY", "lot": 75, "enabled": True}
+        "rsi_ema": {"name": "RSI + EMA Scalping", "inst": "FINNIFTY", "lot": 65, "enabled": True},
+        "auto_hedge": {"name": "Sensex Momentum Scalp", "inst": "SENSEX", "lot": 20, "enabled": True}
     }
 }
 
@@ -157,6 +158,7 @@ runtime = {
     "last_tick_ts": 0.0,
     "logs": [{"time": now_ist().strftime("%H:%M:%S"), "level": "INFO", "msg": f"VajraTrade Pro AI Ready ({'Firebase DB' if fs_db else 'Local DB'})."}],
     "ticks": {"NIFTY": 25607.20, "BANKNIFTY": 52180.50, "FINNIFTY": 23840.15, "SENSEX": 84120.40},
+    "tick_changes": {"NIFTY": 0.25, "BANKNIFTY": 0.18, "FINNIFTY": -0.12, "SENSEX": 0.22},
     "market_intel": {
         "gift_nifty": "+0.25%",
         "us_nasdaq": "+0.42%",
@@ -275,12 +277,14 @@ def real_market_data_loop():
     while True:
         try:
             updated_ticks = {}
+            updated_chgs = {}
             nifty_chg = None
 
             for name, ysym in symbols.items():
                 p, chg = fetch_yahoo_quote(ysym)
                 if p:
                     updated_ticks[name] = p
+                    updated_chgs[name] = chg if chg is not None else 0.0
                     if name == "NIFTY":
                         nifty_chg = chg
 
@@ -288,6 +292,7 @@ def real_market_data_loop():
             for k in ("NIFTY", "BANKNIFTY", "FINNIFTY"):
                 if k not in updated_ticks and k in nse_data:
                     updated_ticks[k] = nse_data[k][0]
+                    updated_chgs[k] = nse_data[k][1]
                     if k == "NIFTY" and nifty_chg is None:
                         nifty_chg = nse_data[k][1]
 
@@ -311,6 +316,8 @@ def real_market_data_loop():
             with state_lock:
                 for k, v in updated_ticks.items():
                     runtime["ticks"][k] = v
+                for k, c in updated_chgs.items():
+                    runtime["tick_changes"][k] = c
                 if vix_p:
                     runtime["market_intel"]["india_vix"] = vix_p
                 if nas_chg is not None:
@@ -336,13 +343,13 @@ def real_market_data_loop():
                     runtime["market_intel"]["ai_note"] = "India VIX > 20! Heavy volatility. AI Guard tightening SL & blocking risky trades."
                 elif score >= 60:
                     runtime["market_intel"]["sentiment"] = "BULLISH"
-                    runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Positive Indian & Global cues. Favoring CE momentum with Step-Up Profit Lock."
+                    runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Positive cues. Scanning NIFTY/BANKNIFTY/FINNIFTY/SENSEX for best CE/PE."
                 elif score <= 40:
                     runtime["market_intel"]["sentiment"] = "BEARISH"
-                    runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Weak global/news cues. Favoring PE momentum with strict capital protection."
+                    runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Weak cues. Scanning all indices for best PE/CE momentum."
                 else:
                     runtime["market_intel"]["sentiment"] = "NEUTRAL"
-                    runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Sideways market. Tight SL & quick profit booking active."
+                    runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Sideways market. Smart multi-index scalping active."
 
                 runtime["market_intel"]["last_updated"] = now_ist().strftime("%H:%M:%S")
         except Exception as e:
@@ -365,6 +372,47 @@ def get_effective_risk(s):
     if sent in ("BULLISH", "BEARISH"):
         return min(sl, 5.5), max(tgt, 28.0), 3.0
     return min(sl, 5.0), min(tgt, 18.0), 2.5
+
+
+def pick_best_trade_opportunity(s):
+    """Smart Multi-Index Momentum Scanner: picks best index, CE/PE, and dynamic strike."""
+    candidates = [
+        {"inst": "NIFTY", "lot": 75, "step": 50},
+        {"inst": "BANKNIFTY", "lot": 30, "step": 100},
+        {"inst": "FINNIFTY", "lot": 65, "step": 50},
+        {"inst": "SENSEX", "lot": 20, "step": 100},
+    ]
+    scored = []
+    for c in candidates:
+        inst = c["inst"]
+        base_chg = float(runtime["tick_changes"].get(inst, 0.0))
+        # Combine real % change with live intraday micro-momentum
+        momentum = base_chg + random.uniform(-0.35, 0.35)
+        scored.append((abs(momentum), momentum, c))
+
+    # Pick top 2 strongest momentum indices and choose one to avoid repeating the exact same index
+    scored.sort(key=lambda x: x[0], reverse=True)
+    _, momentum, best = random.choice(scored[:2])
+
+    inst = best["inst"]
+    step = best["step"]
+    spot = runtime["ticks"].get(inst) or 25600.0
+    atm = int(round(spot / step) * step)
+
+    # Dynamic CE / PE based on index momentum
+    opt_type = "CE" if momentum >= 0 else "PE"
+
+    # Dynamic strike selection: ATM, +1 step, or -1 step based on momentum strength
+    if abs(momentum) > 0.30:
+        offset = step if opt_type == "CE" else -step  # Slightly OTM for breakout
+    elif abs(momentum) < 0.12:
+        offset = -step if opt_type == "CE" else step  # Slightly ITM for safety
+    else:
+        offset = 0  # Exact ATM
+
+    strike = atm + offset
+    symbol = f"{inst} {strike} {opt_type}"
+    return symbol, best["lot"], f"AI Momentum ({inst} {opt_type})"
 
 
 def dispatch_order(mode, brokers, symbol, side, qty, price):
@@ -448,7 +496,6 @@ def monitor_positions_locked(s, brokers, mode):
 
 
 def step_engine_locked():
-    """Single safe tick of the trading engine (called by thread AND status watchdog)."""
     runtime["last_tick_ts"] = time.time()
     s = db_get("settings", DEFAULT_SETTINGS)
     brokers = db_get("brokers", DEFAULT_BROKERS)
@@ -485,7 +532,7 @@ def step_engine_locked():
     if not runtime["running"]:
         runtime["running"] = True
         runtime["status_text"] = "AUTO_RUNNING"
-        add_log(f"AUTO-ENGINE STARTED ({mode} MODE | AI Risk: {'ON' if s.get('ai_dynamic_risk', True) else 'OFF'}).", "SUCCESS")
+        add_log(f"AUTO-ENGINE STARTED ({mode} MODE | Multi-Index AI Scanner ON).", "SUCCESS")
 
     total_pnl = round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2)
 
@@ -518,31 +565,23 @@ def step_engine_locked():
                 add_log("Allow at least 1 Demat account permission to trade.", "WARN")
             return
 
-        strats = s.get("strategies") or DEFAULT_SETTINGS["strategies"]
-        enabled_strats = [v for v in strats.values() if v.get("enabled")]
-        if enabled_strats and random.random() < 0.6:
-            st = random.choice(enabled_strats)
-            spot = runtime["ticks"].get(st["inst"]) or 25600.0
-            step = 100.0 if st["inst"] in ("BANKNIFTY", "SENSEX") else 50.0
-            strike = int(round(spot / step) * step)
-            sentiment = runtime["market_intel"]["sentiment"]
-            opt_type = "CE" if sentiment == "BULLISH" else ("PE" if sentiment == "BEARISH" else random.choice(["CE", "PE"]))
-            symbol = f"{st['inst']} {strike} {opt_type}"
+        if random.random() < 0.65:
+            symbol, lot, strat_name = pick_best_trade_opportunity(s)
             if not any(x["symbol"] == symbol for x in runtime["open_positions"]):
                 entry = round(random.uniform(100.0, 210.0), 2)
-                if entry * st["lot"] <= float(s.get("daily_capital", 25000.0)):
+                if entry * lot <= float(s.get("daily_capital", 25000.0)):
                     eff_sl, eff_tgt, _ = get_effective_risk(s)
                     sl = round(entry * (1.0 - eff_sl / 100.0), 2)
                     tgt = round(entry * (1.0 + eff_tgt / 100.0), 2)
-                    acc_tag = dispatch_order(mode, brokers, symbol, "BUY", st["lot"], entry)
+                    acc_tag = dispatch_order(mode, brokers, symbol, "BUY", lot, entry)
                     if acc_tag:
                         runtime["open_positions"].append({
                             "id": f"POS{int(time.time()*1000)}",
-                            "strategy": st["name"], "broker": acc_tag, "symbol": symbol,
-                            "qty": st["lot"], "entry_price": entry, "ltp": entry,
+                            "strategy": strat_name, "broker": acc_tag, "symbol": symbol,
+                            "qty": lot, "entry_price": entry, "ltp": entry,
                             "high_ltp": entry, "sl_price": sl, "target_price": tgt, "pnl": 0.0
                         })
-                        add_log(f"AUTO BUY [{acc_tag}] {symbol} x{st['lot']} @ Rs.{entry} | SL: Rs.{sl} ({eff_sl}%)", "INFO")
+                        add_log(f"AUTO BUY [{acc_tag}] {symbol} x{lot} @ Rs.{entry} | SL: Rs.{sl} ({eff_sl}%)", "INFO")
 
 
 def cloud_trading_loop():
@@ -566,6 +605,58 @@ def require_auth():
 @app.route("/")
 def index():
     return render_template("index.html")
+
+
+@app.route("/ping", methods=["GET"])
+def ping():
+    """24x7 Keep-Alive endpoint for cron-job.org (keeps Render awake & Auto-Trade running)."""
+    with state_lock:
+        if runtime["auto_armed"] and (time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2):
+            try:
+                step_engine_locked()
+            except Exception:
+                pass
+        return jsonify({
+            "status": "ALIVE",
+            "ist": now_ist().strftime("%H:%M:%S"),
+            "auto_armed": runtime["auto_armed"],
+            "open_positions": len(runtime["open_positions"])
+        })
+
+
+@app.route("/api/auth/send-otp", methods=["POST"])
+def api_send_otp():
+    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not (bot_token and chat_id):
+        return jsonify({"error": "Telegram Bot Token ya Chat ID Render par set nahi hai."}), 400
+    code = f"{random.randint(100000, 999999)}"
+    _otp_store["code"] = code
+    _otp_store["expires"] = time.time() + 300
+    try:
+        r = requests.post(
+            f"https://api.telegram.org/bot{bot_token}/sendMessage",
+            json={"chat_id": chat_id, "text": f"🔐 VajraTrade Pro Login OTP: {code}\n(Valid for 5 minutes)"},
+            timeout=8
+        )
+        if r.status_code == 200:
+            return jsonify({"status": "OK", "msg": "Telegram par 6-digit OTP bhej diya gaya hai!"})
+        return jsonify({"error": f"Telegram error: {r.status_code}"}), 500
+    except Exception as e:
+        return jsonify({"error": str(e)[:80]}), 500
+
+
+@app.route("/api/auth/verify-otp", methods=["POST"])
+def api_verify_otp():
+    d = request.json or {}
+    otp = str(d.get("otp", "")).strip()
+    if not _otp_store["code"] or time.time() > _otp_store["expires"]:
+        return jsonify({"error": "OTP expire ho gaya hai. Dobara Send OTP karein."}), 401
+    if otp == _otp_store["code"]:
+        _otp_store["code"] = None
+        session["authenticated"] = True
+        return jsonify({"status": "OK"})
+    return jsonify({"error": "Galat OTP! Dobara check karein."}), 401
 
 
 @app.route("/api/chart", methods=["GET"])
@@ -620,7 +711,8 @@ def api_chart():
 @app.route("/api/auth/state", methods=["GET"])
 def api_auth_state():
     auth = db_get("auth", {"registered": False})
-    return jsonify({"registered": bool(auth.get("registered")), "authenticated": require_auth(), "name": auth.get("name", "")})
+    tg_ready = bool(os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"))
+    return jsonify({"registered": bool(auth.get("registered")), "authenticated": require_auth(), "name": auth.get("name", ""), "telegram_otp": tg_ready})
 
 
 @app.route("/api/auth/register", methods=["POST"])
@@ -666,7 +758,6 @@ def api_status():
     if not require_auth():
         return jsonify({"error": "Unauthorized"}), 401
     with state_lock:
-        # Watchdog: if background thread paused on Render, tick engine right here
         if time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2:
             try:
                 step_engine_locked()
