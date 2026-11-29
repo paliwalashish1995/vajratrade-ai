@@ -153,6 +153,8 @@ runtime = {
     "realized_pnl": 0.0,
     "unrealized_pnl": 0.0,
     "open_positions": [],
+    "tick_counter": 0,
+    "last_tick_ts": 0.0,
     "logs": [{"time": now_ist().strftime("%H:%M:%S"), "level": "INFO", "msg": f"VajraTrade Pro AI Ready ({'Firebase DB' if fs_db else 'Local DB'})."}],
     "ticks": {"NIFTY": 25607.20, "BANKNIFTY": 52180.50, "FINNIFTY": 23840.15, "SENSEX": 84120.40},
     "market_intel": {
@@ -271,79 +273,80 @@ def real_market_data_loop():
         "SENSEX": "^BSESN"
     }
     while True:
-        updated_ticks = {}
-        nifty_chg = None
+        try:
+            updated_ticks = {}
+            nifty_chg = None
 
-        # Layer 1: Yahoo Finance
-        for name, ysym in symbols.items():
-            p, chg = fetch_yahoo_quote(ysym)
-            if p:
-                updated_ticks[name] = p
-                if name == "NIFTY":
-                    nifty_chg = chg
+            for name, ysym in symbols.items():
+                p, chg = fetch_yahoo_quote(ysym)
+                if p:
+                    updated_ticks[name] = p
+                    if name == "NIFTY":
+                        nifty_chg = chg
 
-        # Layer 2: NSE India Fallback if any Indian index missing
-        nse_data = fetch_nse_indices() if len(updated_ticks) < 3 else {}
-        for k in ("NIFTY", "BANKNIFTY", "FINNIFTY"):
-            if k not in updated_ticks and k in nse_data:
-                updated_ticks[k] = nse_data[k][0]
-                if k == "NIFTY" and nifty_chg is None:
-                    nifty_chg = nse_data[k][1]
+            nse_data = fetch_nse_indices() if len(updated_ticks) < 3 else {}
+            for k in ("NIFTY", "BANKNIFTY", "FINNIFTY"):
+                if k not in updated_ticks and k in nse_data:
+                    updated_ticks[k] = nse_data[k][0]
+                    if k == "NIFTY" and nifty_chg is None:
+                        nifty_chg = nse_data[k][1]
 
-        vix_p, _ = fetch_yahoo_quote("^INDIAVIX")
-        if not vix_p and "VIX" in nse_data:
-            vix_p = nse_data["VIX"][0]
+            vix_p, _ = fetch_yahoo_quote("^INDIAVIX")
+            if not vix_p and "VIX" in nse_data:
+                vix_p = nse_data["VIX"][0]
 
-        _, nas_chg = fetch_yahoo_quote("^IXIC")
-        crude_p, crude_chg = fetch_yahoo_quote("CL=F")
-        usdinr_p, _ = fetch_yahoo_quote("INR=X")
-        news_items = fetch_live_news()
+            _, nas_chg = fetch_yahoo_quote("^IXIC")
+            crude_p, crude_chg = fetch_yahoo_quote("CL=F")
+            usdinr_p, _ = fetch_yahoo_quote("INR=X")
+            news_items = fetch_live_news()
 
-        news_score = 0
-        for n in news_items:
-            tl = n["title"].lower()
-            if any(w in tl for w in BULL_WORDS):
-                news_score += 5
-            if any(w in tl for w in BEAR_WORDS):
-                news_score -= 5
+            news_score = 0
+            for n in news_items:
+                tl = n["title"].lower()
+                if any(w in tl for w in BULL_WORDS):
+                    news_score += 5
+                if any(w in tl for w in BEAR_WORDS):
+                    news_score -= 5
 
-        with state_lock:
-            for k, v in updated_ticks.items():
-                runtime["ticks"][k] = v
-            if vix_p:
-                runtime["market_intel"]["india_vix"] = vix_p
-            if nas_chg is not None:
-                runtime["market_intel"]["us_nasdaq"] = f"{'+' if nas_chg >= 0 else ''}{nas_chg}%"
-            if nifty_chg is not None:
-                runtime["market_intel"]["gift_nifty"] = f"{'+' if nifty_chg >= 0 else ''}{nifty_chg}%"
-            if crude_p:
-                runtime["market_intel"]["crude_oil"] = f"${crude_p} ({'+' if (crude_chg or 0) >= 0 else ''}{crude_chg or 0}%)"
-            if usdinr_p:
-                runtime["market_intel"]["usd_inr"] = f"₹{usdinr_p}"
+            with state_lock:
+                for k, v in updated_ticks.items():
+                    runtime["ticks"][k] = v
+                if vix_p:
+                    runtime["market_intel"]["india_vix"] = vix_p
+                if nas_chg is not None:
+                    runtime["market_intel"]["us_nasdaq"] = f"{'+' if nas_chg >= 0 else ''}{nas_chg}%"
+                if nifty_chg is not None:
+                    runtime["market_intel"]["gift_nifty"] = f"{'+' if nifty_chg >= 0 else ''}{nifty_chg}%"
+                if crude_p:
+                    runtime["market_intel"]["crude_oil"] = f"${crude_p} ({'+' if (crude_chg or 0) >= 0 else ''}{crude_chg or 0}%)"
+                if usdinr_p:
+                    runtime["market_intel"]["usd_inr"] = f"₹{usdinr_p}"
 
-            if news_items:
-                runtime["market_intel"]["news_list"] = news_items
-                runtime["market_intel"]["headline"] = news_items[0]["title"]
+                if news_items:
+                    runtime["market_intel"]["news_list"] = news_items
+                    runtime["market_intel"]["headline"] = news_items[0]["title"]
 
-            vix_val = runtime["market_intel"]["india_vix"] or 14.0
-            score = 50 + int((nifty_chg or 0) * 12) + int((nas_chg or 0) * 10) + news_score
-            score = max(5, min(95, score))
-            runtime["market_intel"]["ai_score"] = score
+                vix_val = runtime["market_intel"]["india_vix"] or 14.0
+                score = 50 + int((nifty_chg or 0) * 12) + int((nas_chg or 0) * 10) + news_score
+                score = max(5, min(95, score))
+                runtime["market_intel"]["ai_score"] = score
 
-            if vix_val >= 20.0:
-                runtime["market_intel"]["sentiment"] = "HIGH_RISK"
-                runtime["market_intel"]["ai_note"] = "India VIX > 20! Heavy volatility. AI Guard tightening SL & blocking risky trades."
-            elif score >= 60:
-                runtime["market_intel"]["sentiment"] = "BULLISH"
-                runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Positive Indian & Global cues. Favoring CE momentum with Step-Up Profit Lock."
-            elif score <= 40:
-                runtime["market_intel"]["sentiment"] = "BEARISH"
-                runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Weak global/news cues. Favoring PE momentum with strict capital protection."
-            else:
-                runtime["market_intel"]["sentiment"] = "NEUTRAL"
-                runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Sideways market. Tight SL & quick profit booking active."
+                if vix_val >= 20.0:
+                    runtime["market_intel"]["sentiment"] = "HIGH_RISK"
+                    runtime["market_intel"]["ai_note"] = "India VIX > 20! Heavy volatility. AI Guard tightening SL & blocking risky trades."
+                elif score >= 60:
+                    runtime["market_intel"]["sentiment"] = "BULLISH"
+                    runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Positive Indian & Global cues. Favoring CE momentum with Step-Up Profit Lock."
+                elif score <= 40:
+                    runtime["market_intel"]["sentiment"] = "BEARISH"
+                    runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Weak global/news cues. Favoring PE momentum with strict capital protection."
+                else:
+                    runtime["market_intel"]["sentiment"] = "NEUTRAL"
+                    runtime["market_intel"]["ai_note"] = f"AI Score {score}/100: Sideways market. Tight SL & quick profit booking active."
 
-            runtime["market_intel"]["last_updated"] = now_ist().strftime("%H:%M:%S")
+                runtime["market_intel"]["last_updated"] = now_ist().strftime("%H:%M:%S")
+        except Exception as e:
+            print(f"Market loop error: {e}")
 
         time.sleep(45)
 
@@ -444,103 +447,112 @@ def monitor_positions_locked(s, brokers, mode):
     runtime["unrealized_pnl"] = round(unreal, 2)
 
 
+def step_engine_locked():
+    """Single safe tick of the trading engine (called by thread AND status watchdog)."""
+    runtime["last_tick_ts"] = time.time()
+    s = db_get("settings", DEFAULT_SETTINGS)
+    brokers = db_get("brokers", DEFAULT_BROKERS)
+    mode = s.get("mode", "PAPER")
+
+    if runtime["open_positions"]:
+        monitor_positions_locked(s, brokers, mode)
+
+    if not runtime["auto_armed"]:
+        runtime["running"] = False
+        if runtime["status_text"] not in ("TARGET_HIT", "KILL_SWITCH", "MARKET_CLOSED"):
+            runtime["status_text"] = "STOPPED"
+        return
+
+    hm = now_ist().strftime("%H:%M")
+    bypass = (mode == "PAPER" and s.get("allow_24x7", True))
+
+    if not bypass and hm < s.get("market_open", "09:15"):
+        if runtime["status_text"] != "WAITING_FOR_MARKET_OPEN":
+            add_log(f"ARMED: Waiting for IST Market Open ({s.get('market_open')})...", "INFO")
+        runtime["running"] = False
+        runtime["status_text"] = "WAITING_FOR_MARKET_OPEN"
+        return
+
+    if not bypass and hm >= s.get("market_close", "15:15"):
+        if runtime["open_positions"]:
+            close_all_locked(mode, brokers, "MARKET CLOSE SQUAREOFF")
+            add_log(f"Market Closed ({s.get('market_close')} IST). All positions squared-off.", "WARN")
+        runtime["running"] = False
+        runtime["auto_armed"] = False
+        runtime["status_text"] = "MARKET_CLOSED"
+        return
+
+    if not runtime["running"]:
+        runtime["running"] = True
+        runtime["status_text"] = "AUTO_RUNNING"
+        add_log(f"AUTO-ENGINE STARTED ({mode} MODE | AI Risk: {'ON' if s.get('ai_dynamic_risk', True) else 'OFF'}).", "SUCCESS")
+
+    total_pnl = round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2)
+
+    if total_pnl >= float(s.get("daily_profit_target", 5000.0)):
+        close_all_locked(mode, brokers, "DAILY TARGET HIT")
+        runtime["running"] = False
+        runtime["auto_armed"] = False
+        runtime["status_text"] = "TARGET_HIT"
+        add_log(f"TARGET ACHIEVED (Rs.{total_pnl})! Engine stopped.", "SUCCESS")
+        return
+
+    if total_pnl <= -abs(float(s.get("daily_max_loss", 2000.0))):
+        close_all_locked(mode, brokers, "MAX LOSS KILL-SWITCH")
+        runtime["running"] = False
+        runtime["auto_armed"] = False
+        runtime["status_text"] = "KILL_SWITCH"
+        add_log(f"KILL-SWITCH HIT (Rs.{total_pnl})! All positions closed.", "ERROR")
+        return
+
+    runtime["tick_counter"] += 1
+    if runtime["tick_counter"] % 3 == 0 and len(runtime["open_positions"]) < 3:
+        if s.get("news_guard", True) and runtime["market_intel"]["sentiment"] == "HIGH_RISK":
+            if runtime["tick_counter"] % 12 == 0:
+                add_log("NEWS GUARD: High VIX detected, skipping new auto-entry.", "WARN")
+            return
+
+        permitted = [b for b in brokers if b.get("trade_permission")]
+        if not permitted and mode != "PAPER":
+            if runtime["tick_counter"] % 12 == 0:
+                add_log("Allow at least 1 Demat account permission to trade.", "WARN")
+            return
+
+        strats = s.get("strategies") or DEFAULT_SETTINGS["strategies"]
+        enabled_strats = [v for v in strats.values() if v.get("enabled")]
+        if enabled_strats and random.random() < 0.6:
+            st = random.choice(enabled_strats)
+            spot = runtime["ticks"].get(st["inst"]) or 25600.0
+            step = 100.0 if st["inst"] in ("BANKNIFTY", "SENSEX") else 50.0
+            strike = int(round(spot / step) * step)
+            sentiment = runtime["market_intel"]["sentiment"]
+            opt_type = "CE" if sentiment == "BULLISH" else ("PE" if sentiment == "BEARISH" else random.choice(["CE", "PE"]))
+            symbol = f"{st['inst']} {strike} {opt_type}"
+            if not any(x["symbol"] == symbol for x in runtime["open_positions"]):
+                entry = round(random.uniform(100.0, 210.0), 2)
+                if entry * st["lot"] <= float(s.get("daily_capital", 25000.0)):
+                    eff_sl, eff_tgt, _ = get_effective_risk(s)
+                    sl = round(entry * (1.0 - eff_sl / 100.0), 2)
+                    tgt = round(entry * (1.0 + eff_tgt / 100.0), 2)
+                    acc_tag = dispatch_order(mode, brokers, symbol, "BUY", st["lot"], entry)
+                    if acc_tag:
+                        runtime["open_positions"].append({
+                            "id": f"POS{int(time.time()*1000)}",
+                            "strategy": st["name"], "broker": acc_tag, "symbol": symbol,
+                            "qty": st["lot"], "entry_price": entry, "ltp": entry,
+                            "high_ltp": entry, "sl_price": sl, "target_price": tgt, "pnl": 0.0
+                        })
+                        add_log(f"AUTO BUY [{acc_tag}] {symbol} x{st['lot']} @ Rs.{entry} | SL: Rs.{sl} ({eff_sl}%)", "INFO")
+
+
 def cloud_trading_loop():
-    tick_counter = 0
     while True:
         time.sleep(1.0)
-        with state_lock:
-            s = db_get("settings", DEFAULT_SETTINGS)
-            brokers = db_get("brokers", DEFAULT_BROKERS)
-            mode = s.get("mode", "PAPER")
-
-            if runtime["open_positions"]:
-                monitor_positions_locked(s, brokers, mode)
-
-            if not runtime["auto_armed"]:
-                runtime["running"] = False
-                if runtime["status_text"] not in ("TARGET_HIT", "KILL_SWITCH", "MARKET_CLOSED"):
-                    runtime["status_text"] = "STOPPED"
-                continue
-
-            hm = now_ist().strftime("%H:%M")
-            bypass = (mode == "PAPER" and s.get("allow_24x7", True))
-
-            if not bypass and hm < s.get("market_open", "09:15"):
-                if runtime["status_text"] != "WAITING_FOR_MARKET_OPEN":
-                    add_log(f"ARMED: Waiting for IST Market Open ({s.get('market_open')})...", "INFO")
-                runtime["running"] = False
-                runtime["status_text"] = "WAITING_FOR_MARKET_OPEN"
-                continue
-
-            if not bypass and hm >= s.get("market_close", "15:15"):
-                if runtime["open_positions"]:
-                    close_all_locked(mode, brokers, "MARKET CLOSE SQUAREOFF")
-                    add_log(f"Market Closed ({s.get('market_close')} IST). All positions squared-off.", "WARN")
-                runtime["running"] = False
-                runtime["auto_armed"] = False
-                runtime["status_text"] = "MARKET_CLOSED"
-                continue
-
-            if not runtime["running"]:
-                runtime["running"] = True
-                runtime["status_text"] = "AUTO_RUNNING"
-                add_log(f"AUTO-ENGINE STARTED ({mode} MODE | AI Risk: {'ON' if s.get('ai_dynamic_risk', True) else 'OFF'}).", "SUCCESS")
-
-            total_pnl = round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2)
-
-            if total_pnl >= s.get("daily_profit_target", 5000.0):
-                close_all_locked(mode, brokers, "DAILY TARGET HIT")
-                runtime["running"] = False
-                runtime["auto_armed"] = False
-                runtime["status_text"] = "TARGET_HIT"
-                add_log(f"TARGET ACHIEVED (Rs.{total_pnl})! Engine stopped.", "SUCCESS")
-                continue
-
-            if total_pnl <= -abs(s.get("daily_max_loss", 2000.0)):
-                close_all_locked(mode, brokers, "MAX LOSS KILL-SWITCH")
-                runtime["running"] = False
-                runtime["auto_armed"] = False
-                runtime["status_text"] = "KILL_SWITCH"
-                add_log(f"KILL-SWITCH HIT (Rs.{total_pnl})! All positions closed.", "ERROR")
-                continue
-
-            tick_counter += 1
-            if tick_counter % 4 == 0 and len(runtime["open_positions"]) < 3:
-                if s.get("news_guard", True) and runtime["market_intel"]["sentiment"] == "HIGH_RISK":
-                    if tick_counter % 16 == 0:
-                        add_log("NEWS GUARD: High VIX detected, skipping new auto-entry.", "WARN")
-                    continue
-
-                permitted = [b for b in brokers if b.get("trade_permission")]
-                if not permitted:
-                    if tick_counter % 16 == 0:
-                        add_log("Allow at least 1 Demat account permission to trade.", "WARN")
-                    continue
-
-                enabled_strats = [v for v in s.get("strategies", {}).values() if v.get("enabled")]
-                if enabled_strats and random.random() < 0.5:
-                    st = random.choice(enabled_strats)
-                    spot = runtime["ticks"].get(st["inst"]) or 25600.0
-                    step = 100.0 if st["inst"] in ("BANKNIFTY", "SENSEX") else 50.0
-                    strike = int(round(spot / step) * step)
-                    sentiment = runtime["market_intel"]["sentiment"]
-                    opt_type = "CE" if sentiment == "BULLISH" else ("PE" if sentiment == "BEARISH" else random.choice(["CE", "PE"]))
-                    symbol = f"{st['inst']} {strike} {opt_type}"
-                    if not any(x["symbol"] == symbol for x in runtime["open_positions"]):
-                        entry = round(random.uniform(100.0, 210.0), 2)
-                        if entry * st["lot"] <= s.get("daily_capital", 25000.0):
-                            eff_sl, eff_tgt, _ = get_effective_risk(s)
-                            sl = round(entry * (1.0 - eff_sl / 100.0), 2)
-                            tgt = round(entry * (1.0 + eff_tgt / 100.0), 2)
-                            acc_tag = dispatch_order(mode, brokers, symbol, "BUY", st["lot"], entry)
-                            if acc_tag:
-                                runtime["open_positions"].append({
-                                    "id": f"POS{int(time.time()*1000)}",
-                                    "strategy": st["name"], "broker": acc_tag, "symbol": symbol,
-                                    "qty": st["lot"], "entry_price": entry, "ltp": entry,
-                                    "high_ltp": entry, "sl_price": sl, "target_price": tgt, "pnl": 0.0
-                                })
-                                add_log(f"AUTO BUY [{acc_tag}] {symbol} x{st['lot']} @ Rs.{entry} | SL: Rs.{sl} ({eff_sl}%)", "INFO")
+        try:
+            with state_lock:
+                step_engine_locked()
+        except Exception as e:
+            print(f"Trading loop error: {e}")
 
 
 threading.Thread(target=real_market_data_loop, daemon=True).start()
@@ -588,7 +600,6 @@ def api_chart():
         except Exception:
             continue
 
-    # Fallback candles so chart never breaks
     base = runtime["ticks"].get(sym, 2500.0)
     step_sec = {"5m": 300, "15m": 900, "1h": 3600, "1d": 86400}.get(interval, 300)
     now_t = int(time.time()) + 19800
@@ -655,6 +666,13 @@ def api_status():
     if not require_auth():
         return jsonify({"error": "Unauthorized"}), 401
     with state_lock:
+        # Watchdog: if background thread paused on Render, tick engine right here
+        if time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2:
+            try:
+                step_engine_locked()
+            except Exception as e:
+                print(f"Watchdog tick error: {e}")
+
         s = db_get("settings", DEFAULT_SETTINGS)
         brokers = db_get("brokers", DEFAULT_BROKERS)
         safe_brokers = [
