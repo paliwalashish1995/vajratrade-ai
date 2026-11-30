@@ -56,7 +56,7 @@
   .btn, .pill, .nav button { transition: transform .12s ease, opacity .15s ease; }
   .btn:active, .pill:active, .nav button:active { transform: scale(0.96); opacity: 0.85; }
   .card { transition: border-color .2s ease; }
-  .wrap, .card, .nav, .pcr-bar-bull { transform: translateZ(0); backface-visibility: hidden; will-change: transform; }
+  .wrap, .card, .nav, .pcr-bar-bull { transform: translateZ(0); backface-visibility: hidden; }
   .row-item { transition: transform .15s ease, background-color .2s ease; }
   .row-item:active { transform: scale(0.99); }
 </style>
@@ -113,7 +113,7 @@
     </div>
   </div>
 
-  <!-- TAB 1: AUTO -->
+  <!-- TAB 1: AUTO (HOME) -->
   <div id="tab-auto" class="wrap">
     <div class="card">
       <button id="btnAuto" class="btn btn-green" onclick="toggleAuto()">▶ ARM AUTO-MODE (ON)</button>
@@ -159,6 +159,15 @@
         <span id="openCount" class="badge badge-b">0</span>
       </div>
       <div id="openList" class="muted">No open trades.</div>
+    </div>
+
+    <!-- RECENT CLOSED TRADES ON HOME SCREEN (LAST 8) -->
+    <div class="card">
+      <div class="card-title">
+        <span>✅ Kate Hue Trades (Last 8)</span>
+        <span id="recentClosedCount" class="badge badge-g">0</span>
+      </div>
+      <div id="recentClosedList" class="muted">Abhi koi trade nahi kata hai.</div>
     </div>
 
     <div class="card">
@@ -252,7 +261,7 @@
   <!-- TAB 5: PROFESSIONAL PROFILE, AI AGENT, SECURITY, LANGUAGE, APK & HISTORY -->
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.2</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.3</span></div>
       <div class="row-item">
         <div>
           <div id="profName" style="font-weight:700; font-size:15px;">Trader</div>
@@ -322,7 +331,7 @@
 
     <!-- APK UPDATE -->
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.2</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.3</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -351,9 +360,9 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.7.2";
+const APP_VERSION = "v2.7.3";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
-let isRegMode = false, currentMode = "PAPER", isArmed = false, riskLoaded = false;
+let isRegMode = false, currentMode = "PAPER", isArmed = false, riskLoaded = false, pollTimer = null;
 let chartObj = null, candleSeries = null, prevNifty = null;
 
 const I18N = {
@@ -531,7 +540,8 @@ function showApp() {
   document.getElementById("authScreen").classList.add("hidden");
   document.getElementById("mainApp").classList.remove("hidden");
   refreshStatus();
-  setInterval(refreshStatus, 2000);
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(refreshStatus, 2200);
 }
 
 async function logout() { await api("/api/auth/logout", "POST"); location.reload(); }
@@ -542,6 +552,21 @@ function switchTab(t) {
     document.getElementById("nav-" + x).classList.toggle("active", x === t);
   });
   if (t === "chart") setTimeout(loadChart, 100);
+}
+
+function renderClosedRow(t) {
+  const pnl = Number(t.pnl || 0);
+  return `
+    <div class="row-item">
+      <div>
+        <div style="font-weight:700;">${t.symbol} <span class="muted">x${t.qty || ""}</span></div>
+        <div class="muted">${t.exit_reason || "CLOSED"} • Entry ₹${t.entry_price || "--"} → Exit ₹${t.exit_price || "--"}</div>
+      </div>
+      <div style="text-align:right;">
+        <div class="${pnl>=0?'pos-green':'pos-red'}" style="font-weight:800;">${pnl>=0?'+':''}₹${pnl}</div>
+        <div class="muted">${t.exit_time || ""}</div>
+      </div>
+    </div>`;
 }
 
 async function refreshStatus() {
@@ -566,7 +591,7 @@ async function refreshStatus() {
   btnAuto.className = "btn " + (isArmed ? "btn-red" : "btn-green");
 
   const pnlEl = document.getElementById("netPnl");
-  pnlEl.textContent = "₹" + d.total_pnl;
+  pnlEl.textContent = (d.total_pnl >= 0 ? "+₹" : "-₹") + Math.abs(d.total_pnl);
   pnlEl.className = d.total_pnl >= 0 ? "pos-green" : "pos-red";
   document.getElementById("subPnl").textContent = `Realized: ₹${d.realized_pnl} | Open: ₹${d.unrealized_pnl}`;
   document.getElementById("tgtVal").textContent = "₹" + d.settings.daily_profit_target;
@@ -581,23 +606,21 @@ async function refreshStatus() {
         <div class="muted">Entry: ₹${p.entry_price} | LTP: ₹${p.ltp} | SL: ₹${p.sl_price}</div>
       </div>
       <div style="text-align:right;">
-        <div class="${p.pnl>=0?'pos-green':'pos-red'}" style="font-weight:800;">₹${p.pnl}</div>
+        <div class="${p.pnl>=0?'pos-green':'pos-red'}" style="font-weight:800;">${p.pnl>=0?'+':''}₹${p.pnl}</div>
         <button class="btn btn-red btn-sm" style="margin-top:4px;" onclick="exitPos('${p.id}')">Exit</button>
       </div>
     </div>`).join("") : "No open trades.";
 
+  const recentClosed = d.recent_closed || d.closed_trades.slice(0, 8);
+  document.getElementById("recentClosedCount").textContent = recentClosed.length;
+  document.getElementById("recentClosedList").innerHTML = recentClosed.length
+    ? recentClosed.map(renderClosedRow).join("")
+    : "Abhi koi trade nahi kata hai.";
+
   document.getElementById("histCount").textContent = d.closed_trades.length;
-  document.getElementById("historyList").innerHTML = d.closed_trades.length ? d.closed_trades.map(t => `
-    <div class="row-item">
-      <div>
-        <div style="font-weight:700;">${t.symbol}</div>
-        <div class="muted">${t.exit_reason || "CLOSED"}</div>
-      </div>
-      <div style="text-align:right;">
-        <div class="${t.pnl>=0?'pos-green':'pos-red'}" style="font-weight:800;">₹${t.pnl}</div>
-        <div class="muted">${t.exit_time || ""}</div>
-      </div>
-    </div>`).join("") : "No closed trades yet.";
+  document.getElementById("historyList").innerHTML = d.closed_trades.length
+    ? d.closed_trades.map(renderClosedRow).join("")
+    : "No closed trades yet.";
 
   document.getElementById("logBox").innerHTML = d.logs.map(l => {
     const c = l.level==="SUCCESS"?"#10b981":(l.level==="ERROR"?"#ef4444":(l.level==="WARN"?"#f59e0b":"#9ca3af"));
