@@ -64,16 +64,15 @@ class VajraMultiRoleAgent:
                 return {"ok": False, "connected": False, "report": "Render par GEMINI_API_KEY set nahi hai."}
             try:
                 last_err = ""
-                # Try all common models to bypass the 404 error
-                for model_name in ("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-flash-latest"):
+                for model_name in ("gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-flash"):
                     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-                    r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=12)
+                    r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25)
                     if r.status_code == 200:
                         text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
                         return {
-                            "ok": True, 
-                            "connected": True, 
-                            "provider": f"Gemini AI ({model_name})", 
+                            "ok": True,
+                            "connected": True,
+                            "provider": f"Gemini AI ({model_name})",
                             "report": "🔍 Agent ne pakdi kamiyan:\n- " + "\n- ".join(weaknesses) + f"\n\n🛠️ Gemini Sudhar Nirdesh:\n{text}"
                         }
                     last_err = f"HTTP {r.status_code} ({model_name})"
@@ -92,7 +91,7 @@ class VajraMultiRoleAgent:
                     endpoint,
                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                     json={"contents": [{"role": "user", "parts": [{"text": prompt}]}]},
-                    timeout=12
+                    timeout=25
                 )
                 if r.status_code == 200:
                     text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
@@ -119,7 +118,7 @@ class VajraMultiRoleAgent:
                         "max_tokens": 350,
                         "messages": [{"role": "user", "content": prompt}]
                     },
-                    timeout=12
+                    timeout=25
                 )
                 if r.status_code == 200:
                     text = r.json()["content"][0]["text"]
@@ -183,4 +182,4 @@ class VajraMultiRoleAgent:
             return {"ok": False, "msg": f"GitHub Error {r_put.status_code}: {r_put.text[:100]}"}
         except Exception as e:
             return {"ok": False, "msg": f"Commit Failed: {str(e)[:80]}"}
-                    
+            
