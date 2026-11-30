@@ -175,7 +175,11 @@
   <div id="tab-auto" class="wrap">
     <div class="card">
       <button id="btnAuto" class="btn btn-green" onclick="toggleAuto()">▶ ARM AUTO-MODE (ON)</button>
-      <div class="grid2" style="margin-top:10px;">
+      <label class="chk-row" style="margin-top:10px;">
+        <input id="autopilotToggle" type="checkbox" checked onchange="toggleAutopilotMode()">
+        <b>🚀 Autopilot Smooth + Fast</b> (Smart UI & Fast Execution)
+      </label>
+      <div class="grid2" style="margin-top:8px;">
         <button class="btn btn-dark" onclick="resetDay()">🔄 Reset Day</button>
         <button class="btn btn-dark" onclick="logout()">🔒 Lock App</button>
       </div>
@@ -319,7 +323,7 @@
   <!-- TAB 5: PROFESSIONAL PROFILE, AI AGENT, SECURITY, LANGUAGE, APK & HISTORY -->
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.7</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.8</span></div>
       <div class="row-item" onclick="event.stopPropagation()">
         <div>
           <div id="profName" style="font-weight:700; font-size:15px;">Trader</div>
@@ -389,7 +393,7 @@
 
     <!-- APK UPDATE -->
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.7</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.8</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -418,12 +422,12 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.7.7";
+const APP_VERSION = "v2.7.8";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 75, BANKNIFTY: 30, FINNIFTY: 65, SENSEX: 20 };
 const TABS = ["auto", "chart", "risk", "demat", "profile"];
 let activeTab = "auto";
-let isRegMode = false, currentMode = "PAPER", isArmed = false, riskLoaded = false, pollTimer = null;
+let isRegMode = false, currentMode = "PAPER", isArmed = false, isAutopilot = true, riskLoaded = false, pollTimer = null;
 let chartObj = null, candleSeries = null, prevNifty = null;
 let openTradesCache = [], closedTradesCache = [];
 let touchStartX = 0, touchStartY = 0, touchTracking = false, swipeLocked = false, suppressClickUntil = 0;
@@ -505,6 +509,24 @@ function speakAlert(msg) {
       window.speechSynthesis.speak(new SpeechSynthesisUtterance(msg));
     }
   } catch (e) {}
+}
+
+function startPollingLoop() {
+  if (pollTimer) clearInterval(pollTimer);
+  const delayMs = isAutopilot ? 1500 : 2400;
+  pollTimer = setInterval(() => {
+    if (!document.hidden && !swipeLocked) {
+      refreshStatus();
+    }
+  }, delayMs);
+}
+
+function toggleAutopilotMode() {
+  isAutopilot = document.getElementById("autopilotToggle").checked;
+  localStorage.setItem("vt_autopilot", isAutopilot ? "1" : "0");
+  startPollingLoop();
+  refreshStatus();
+  speakAlert(isAutopilot ? "Autopilot mode enabled" : "Autopilot mode paused");
 }
 
 async function manualAppRefresh() {
@@ -628,6 +650,8 @@ async function initAuth() {
   const savedLang = localStorage.getItem("vt_lang") || "en";
   applyLang(savedLang);
   const savedGem = localStorage.getItem("vt_gemini_on") === "1";
+  isAutopilot = localStorage.getItem("vt_autopilot") !== "0";
+  document.getElementById("autopilotToggle").checked = isAutopilot;
   document.getElementById("geminiToggle").checked = savedGem;
   document.getElementById("voiceToggle").checked = localStorage.getItem("vt_voice") !== "0";
   toggleGeminiCloud();
@@ -677,8 +701,7 @@ function showApp() {
   document.getElementById("authScreen").classList.add("hidden");
   document.getElementById("mainApp").classList.remove("hidden");
   refreshStatus();
-  if (pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(refreshStatus, 2200);
+  startPollingLoop();
 }
 
 async function logout() { await api("/api/auth/logout", "POST"); location.reload(); }
@@ -691,18 +714,18 @@ function switchTab(t, dir=0) {
     document.getElementById("tab-" + x).classList.toggle("hidden", x !== t);
     document.getElementById("nav-" + x).classList.toggle("active", x === t);
   });
-  if (el && dir !== 0) {
+  if (el && dir !== 0 && isAutopilot) {
     el.style.transition = "none";
     el.style.transform = `translate3d(${dir * 28}px, 0, 0)`;
     el.style.opacity = "0.75";
     requestAnimationFrame(() => {
-      el.style.transition = "transform .18s cubic-bezier(0.22, 1, 0.36, 1), opacity .18s ease";
+      el.style.transition = "transform .16s cubic-bezier(0.22, 1, 0.36, 1), opacity .16s ease";
       el.style.transform = "translate3d(0, 0, 0)";
       el.style.opacity = "1";
     });
   }
   window.scrollTo({ top: 0, behavior: "auto" });
-  if (t === "chart") setTimeout(loadChart, 80);
+  if (t === "chart") setTimeout(loadChart, 70);
 }
 
 function setupSwipeNavigation() {
