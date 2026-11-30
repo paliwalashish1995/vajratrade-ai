@@ -226,7 +226,7 @@
   <!-- TAB 5: PROFESSIONAL PROFILE, AI AGENT, SECURITY, LANGUAGE, APK & HISTORY -->
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.5.0</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.6.0</span></div>
       <div class="row-item">
         <div>
           <div id="profName" style="font-weight:700; font-size:15px;">Trader</div>
@@ -248,7 +248,7 @@
         <span id="geminiBadge" class="badge badge-r">DISCONNECTED</span>
       </div>
       <p class="muted" style="margin-bottom:8px;">100% Privacy Shield: Gemini Cloud ko sirf technical health & app ki kamiyan jati hain — koi Demat ya P&L data nahi.</p>
-           <label>Select AI Brain</label>
+      <label>Select AI Brain</label>
       <select id="aiProvider">
         <option value="gemini_ai">✨ Gemini AI (Google AI Studio - Free)</option>
         <option value="gemini_cloud">☁️ Gemini Cloud (Vertex AI)</option>
@@ -264,6 +264,19 @@
         <button class="btn btn-green" onclick="getFastSignal()">⚡ AI Market Read</button>
       </div>
       <div id="aiOutput" class="ai-box hidden"></div>
+
+      <!-- 1-TAP AI AUTO-COMMIT -->
+      <div style="margin-top:12px; border-top:1px solid #1f2937; padding-top:10px;">
+        <label>⚡ AI Auto-Commit (Seedha GitHub Update)</label>
+        <select id="commitFile" class="inp" style="margin-bottom:6px;">
+          <option value="ai_agent.py">ai_agent.py</option>
+          <option value="app.py">app.py</option>
+          <option value="templates/index.html">templates/index.html</option>
+          <option value="broker_engine.py">broker_engine.py</option>
+        </select>
+        <textarea id="commitCode" class="inp" rows="3" placeholder="Naya code yahan paste karein..." style="margin-bottom:6px; font-family:monospace;"></textarea>
+        <button class="btn btn-blue" onclick="runAutoCommit()">🚀 1-Tap Auto-Fix & Commit</button>
+      </div>
     </div>
 
     <!-- SECURITY SETTINGS -->
@@ -279,7 +292,7 @@
 
     <!-- APK UPDATE -->
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.5.0</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.6.0</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -308,7 +321,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.5.0";
+const APP_VERSION = "v2.6.0";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 let isRegMode = false, currentMode = "PAPER", isArmed = false, riskLoaded = false;
 let chartObj = null, candleSeries = null;
@@ -318,15 +331,24 @@ const I18N = {
   hi: { net_pnl:"Aaj ka Net P&L", tgt_loss:"Target / Max Loss", open_pos:"📈 Chal Rahe Trades (Profit Lock)", exec_logs:"⚡ Live Execution Logs", prof_title:"👤 Profile aur Bhasha", sec_title:"🔐 Security Settings", all_hist:"📜 Poori Trade History" }
 };
 
-async function runAiAudit() {
-  const on = document.getElementById("geminiToggle").checked;
-  const box = document.getElementById("aiOutput");
-  box.classList.remove("hidden");
-  box.textContent = on ? "AI Cloud se technical audit chal raha hai (Zero user data)..." : "AI Cloud DISCONNECTED hai. Pehle switch ON karein.";
-  if (!on) return;
-  const provider = document.getElementById("aiProvider").value;
-  const r = await api("/api/agent/audit", "POST", { gemini_connected: true, provider });
-  box.textContent = r.data.report || "Audit complete.";
+function speakAlert(msg) {
+  try {
+    if (window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+      window.speechSynthesis.speak(new SpeechSynthesisUtterance(msg));
+    }
+  } catch (e) {}
+}
+
+function applyLang(lang) {
+  localStorage.setItem("vt_lang", lang);
+  const sel = document.getElementById("langSel");
+  if (sel) sel.value = lang;
+  const dict = I18N[lang] || I18N.en;
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const k = el.getAttribute("data-i18n");
+    if (dict[k]) el.textContent = dict[k];
+  });
 }
 
 function toggleGeminiCloud() {
@@ -341,10 +363,28 @@ async function runAiAudit() {
   const on = document.getElementById("geminiToggle").checked;
   const box = document.getElementById("aiOutput");
   box.classList.remove("hidden");
-  box.textContent = on ? "Gemini Cloud se technical audit chal raha hai (Zero user data)..." : "Gemini Cloud DISCONNECTED hai. Pehle switch ON karein.";
+  box.textContent = on ? "AI Cloud se technical audit chal raha hai (Zero user data)..." : "AI Cloud DISCONNECTED hai. Pehle switch ON karein.";
   if (!on) return;
-  const r = await api("/api/agent/audit", "POST", { gemini_connected: true });
+  const provider = document.getElementById("aiProvider").value;
+  const r = await api("/api/agent/audit", "POST", { gemini_connected: true, provider });
   box.textContent = r.data.report || "Audit complete.";
+}
+
+async function runAutoCommit() {
+  const file_path = document.getElementById("commitFile").value;
+  const new_code = document.getElementById("commitCode").value.trim();
+  const out = document.getElementById("aiOutput");
+  if (!new_code) { alert("Pehle naya code paste karein!"); return; }
+  out.classList.remove("hidden");
+  out.textContent = "🚀 GitHub par Auto-Commit chal raha hai...";
+  const r = await api("/api/agent/autocommit", "POST", {
+    file_path, new_code, commit_msg: "AI Agent 1-Tap Auto-Fix"
+  });
+  out.textContent = (r.ok && r.data.ok ? "✅ " : "❌ ") + (r.data.msg || r.data.error || "Commit Failed");
+  if (r.ok && r.data.ok) {
+    document.getElementById("commitCode").value = "";
+    speakAlert("Auto commit successful, Render deploy started");
+  }
 }
 
 async function getFastSignal() {
@@ -532,7 +572,7 @@ async function refreshStatus() {
 }
 
 async function toggleAuto() { await api("/api/engine/auto-mode", "POST", { enable: !isArmed }); refreshStatus(); }
-async function panicExit() { if(confirm("Exit all open trades?")) { await api("/api/engine/panic-exit", "POST"); refreshStatus(); } }
+async function panicExit() { if(confirm("Exit all open trades?")) { await api("/api/engine/panic-exit", "POST"); speakAlert("All trades exited"); refreshStatus(); } }
 async function exitPos(id) { await api("/api/engine/exit-pos", "POST", { id }); refreshStatus(); }
 async function resetDay() { await api("/api/engine/reset", "POST"); refreshStatus(); }
 async function toggleMode() {
@@ -564,7 +604,8 @@ async function manualBuy(side) {
   const inst = document.getElementById("chartSym").value;
   const qty = Number(document.getElementById("manQty").value) || 75;
   const res = await api("/api/manual/order", "POST", { instrument: inst, side, qty });
-  if (!res.ok) alert(res.data.error || "Order failed");
+  if (!res.ok) { alert(res.data.error || "Order failed"); }
+  else { speakAlert(`${inst} ${side} order placed`); }
   refreshStatus();
 }
 
