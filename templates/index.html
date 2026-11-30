@@ -517,4 +517,188 @@ async function sendTelegramOtp() {
 
 async function verifyTelegramOtp() {
   const otp = document.getElementById("authOtp").value;
-  const
+    const res = await api("/api/auth/verify-otp", "POST", { otp });
+  if (res.ok) { showApp(); } else { document.getElementById("authMsg").textContent = res.data.error || "Invalid OTP"; }
+}
+
+function showApp() {
+  document.getElementById("authScreen").classList.add("hidden");
+  document.getElementById("mainApp").classList.remove("hidden");
+  refreshStatus();
+  setInterval(refreshStatus, 2000);
+}
+
+async function logout() { await api("/api/auth/logout", "POST"); location.reload(); }
+
+function switchTab(t) {
+  ["auto","chart","risk","demat","profile"].forEach(x => {
+    document.getElementById("tab-" + x).classList.toggle("hidden", x !== t);
+    document.getElementById("nav-" + x).classList.toggle("active", x === t);
+  });
+  if (t === "chart") setTimeout(loadChart, 100);
+}
+
+async function refreshStatus() {
+  const res = await api("/api/status");
+  if (!res.ok) return;
+  const d = res.data;
+  isArmed = d.auto_armed;
+  currentMode = d.settings.mode || "PAPER";
+
+  document.getElementById("tNifty").textContent = d.ticks.NIFTY;
+  document.getElementById("tBank").textContent = d.ticks.BANKNIFTY;
+  document.getElementById("tFin").textContent = d.ticks.FINNIFTY;
+  document.getElementById("tSensex").textContent = d.ticks.SENSEX;
+  updatePcrMeter(d);
+
+  const pill = document.getElementById("modePill");
+  pill.textContent = currentMode + " ⇄";
+  pill.className = "pill " + (currentMode === "LIVE" ? "pill-live" : "pill-paper");
+
+  const btnAuto = document.getElementById("btnAuto");
+  btnAuto.textContent = isArmed ? "⏹ STOP AUTO-MODE (RUNNING)" : "▶ ARM AUTO-MODE (ON)";
+  btnAuto.className = "btn " + (isArmed ? "btn-red" : "btn-green");
+
+  const pnlEl = document.getElementById("netPnl");
+  pnlEl.textContent = "₹" + d.total_pnl;
+  pnlEl.className = d.total_pnl >= 0 ? "pos-green" : "pos-red";
+  document.getElementById("subPnl").textContent = `Realized: ₹${d.realized_pnl} | Open: ₹${d.unrealized_pnl}`;
+  document.getElementById("tgtVal").textContent = "₹" + d.settings.daily_profit_target;
+  document.getElementById("lossVal").textContent = "Max Loss: ₹" + d.settings.daily_max_loss;
+  document.getElementById("effRiskBadge").textContent = `SL: ${d.effective_risk.sl}% | TGT: ${d.effective_risk.tgt}%`;
+
+  document.getElementById("openCount").textContent = d.open_positions.length;
+  document.getElementById("openList").innerHTML = d.open_positions.length ? d.open_positions.map(p => `
+    <div class="row-item">
+      <div>
+        <div style="font-weight:700;">${p.symbol} <span class="muted">x${p.qty}</span></div>
+        <div class="muted">Entry: ₹${p.entry_price} | LTP: ₹${p.ltp} | SL: ₹${p.sl_price}</div>
+      </div>
+      <div style="text-align:right;">
+        <div class="${p.pnl>=0?'pos-green':'pos-red'}" style="font-weight:800;">₹${p.pnl}</div>
+        <button class="btn btn-red btn-sm" style="margin-top:4px;" onclick="exitPos('${p.id}')">Exit</button>
+      </div>
+    </div>`).join("") : "No open trades.";
+
+  document.getElementById("histCount").textContent = d.closed_trades.length;
+  document.getElementById("historyList").innerHTML = d.closed_trades.length ? d.closed_trades.map(t => `
+    <div class="row-item">
+      <div>
+        <div style="font-weight:700;">${t.symbol}</div>
+        <div class="muted">${t.exit_reason || "CLOSED"}</div>
+      </div>
+      <div style="text-align:right;">
+        <div class="${t.pnl>=0?'pos-green':'pos-red'}" style="font-weight:800;">₹${t.pnl}</div>
+        <div class="muted">${t.exit_time || ""}</div>
+      </div>
+    </div>`).join("") : "No closed trades yet.";
+
+  document.getElementById("logBox").innerHTML = d.logs.map(l => {
+    const c = l.level==="SUCCESS"?"#10b981":(l.level==="ERROR"?"#ef4444":(l.level==="WARN"?"#f59e0b":"#9ca3af"));
+    return `<div style="color:${c}">[${l.time}] ${l.msg}</div>`;
+  }).join("");
+
+  document.getElementById("brokerList").innerHTML = d.brokers.map(b => `
+    <div class="row-item">
+      <div>
+        <div style="font-weight:700;">${b.broker_name}</div>
+        <div class="muted">${b.account_label} • ${b.client_id}</div>
+        <div style="margin-top:6px; display:flex; gap:6px;">
+          <button class="btn btn-blue btn-sm" onclick="testBroker('${b.id}')">Test Login</button>
+          <button class="btn btn-red btn-sm" onclick="delBroker('${b.id}')">Delete</button>
+        </div>
+      </div>
+      <button class="btn btn-sm ${b.trade_permission?'btn-green':'btn-dark'}" onclick="toggleBroker('${b.id}')">${b.trade_permission?'✔ ON':'OFF'}</button>
+    </div>`).join("");
+
+  if (!riskLoaded) {
+    riskLoaded = true;
+    const s = d.settings;
+    document.getElementById("setMode").value = s.mode;
+    document.getElementById("setCap").value = s.daily_capital;
+    document.getElementById("setTgt").value = s.daily_profit_target;
+    document.getElementById("setLoss").value = s.daily_max_loss;
+    document.getElementById("setSl").value = s.stop_loss_pct;
+    document.getElementById("setTgtPct").value = s.target_pct;
+    document.getElementById("setTsl").value = s.trailing_sl_pct;
+    document.getElementById("setOpen").value = s.market_open;
+    document.getElementById("setClose").value = s.market_close;
+    document.getElementById("setAiRisk").checked = !!s.ai_dynamic_risk;
+    document.getElementById("set247").checked = !!s.allow_24x7;
+    document.getElementById("setNews").checked = !!s.news_guard;
+  }
+}
+
+async function toggleAuto() { await api("/api/engine/auto-mode", "POST", { enable: !isArmed }); refreshStatus(); }
+async function panicExit() { if(confirm("Exit all open trades?")) { await api("/api/engine/panic-exit", "POST"); speakAlert("All trades exited"); refreshStatus(); } }
+async function exitPos(id) { await api("/api/engine/exit-pos", "POST", { id }); refreshStatus(); }
+async function resetDay() { await api("/api/engine/reset", "POST"); refreshStatus(); }
+async function toggleMode() {
+  const next = currentMode === "PAPER" ? "LIVE" : "PAPER";
+  if (next === "LIVE" && !confirm("Switch to LIVE REAL MONEY trading?")) return;
+  await api("/api/settings", "POST", { mode: next });
+  riskLoaded = false; refreshStatus();
+}
+
+async function saveRisk() {
+  await api("/api/settings", "POST", {
+    mode: document.getElementById("setMode").value,
+    daily_capital: Number(document.getElementById("setCap").value),
+    daily_profit_target: Number(document.getElementById("setTgt").value),
+    daily_max_loss: Number(document.getElementById("setLoss").value),
+    stop_loss_pct: Number(document.getElementById("setSl").value),
+    target_pct: Number(document.getElementById("setTgtPct").value),
+    trailing_sl_pct: Number(document.getElementById("setTsl").value),
+    market_open: document.getElementById("setOpen").value,
+    market_close: document.getElementById("setClose").value,
+    ai_dynamic_risk: document.getElementById("setAiRisk").checked,
+    allow_24x7: document.getElementById("set247").checked,
+    news_guard: document.getElementById("setNews").checked
+  });
+  alert("Risk settings saved!"); refreshStatus();
+}
+
+async function manualBuy(side) {
+  const inst = document.getElementById("chartSym").value;
+  const qty = Number(document.getElementById("manQty").value) || 75;
+  const res = await api("/api/manual/order", "POST", { instrument: inst, side, qty });
+  if (!res.ok) { alert(res.data.error || "Order failed"); }
+  else { speakAlert(`${inst} ${side} order placed`); }
+  refreshStatus();
+}
+
+async function addBroker() {
+  const sel = document.getElementById("bType");
+  await api("/api/brokers", "POST", {
+    broker_type: sel.value, broker_name: sel.options[sel.selectedIndex].text,
+    account_label: document.getElementById("bLabel").value, client_id: document.getElementById("bCid").value,
+    api_key: document.getElementById("bKey").value, mpin: document.getElementById("bMpin").value,
+    totp_secret: document.getElementById("bTotp").value
+  });
+  alert("Demat Account Saved!"); refreshStatus();
+}
+async function toggleBroker(id) { await api("/api/brokers", "POST", { action: "TOGGLE", id }); refreshStatus(); }
+async function delBroker(id) { if(confirm("Delete account?")) { await api("/api/brokers?id=" + id, "DELETE"); refreshStatus(); } }
+async function testBroker(id) { const r = await api("/api/brokers/test", "POST", { id }); alert(r.data.msg || "Done"); refreshStatus(); }
+
+async function loadChart() {
+  const el = document.getElementById("tvChart");
+  if (!chartObj) {
+    chartObj = LightweightCharts.createChart(el, { layout:{ background:{ color:"#090d16" }, textColor:"#9ca3af" }, grid:{ vertLines:{ color:"#1f2937" }, horzLines:{ color:"#1f2937" } } });
+    candleSeries = chartObj.addCandlestickSeries({ upColor:"#10b981", downColor:"#ef4444", borderVisible:false, wickUpColor:"#10b981", wickDownColor:"#ef4444" });
+  }
+  const sym = document.getElementById("chartSym").value;
+  const intv = document.getElementById("chartInt").value;
+  const r = await api(`/api/chart?symbol=${sym}&interval=${intv}`);
+  if (r.ok && r.data.candles) { candleSeries.setData(r.data.candles); chartObj.timeScale().fitContent(); }
+}
+
+function downloadLatestApk() { window.open(APK_RELEASE_URL, "_blank"); }
+function checkAppUpdate() {
+  document.getElementById("updMsg").textContent = `Current Version: ${APP_VERSION} — Latest APK ke liye 'Update APK' dabayein.`;
+}
+
+initAuth();
+</script>
+</body>
+</html>
