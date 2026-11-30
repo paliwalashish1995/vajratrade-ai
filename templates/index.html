@@ -32,7 +32,7 @@
   .btn-sm { padding:6px 10px; font-size:12px; border-radius:8px; width:auto; }
   .inp, select { width:100%; background:#0b1120; border:1px solid #334155; color:#fff; padding:10px; border-radius:9px; font-size:13px; margin-top:4px; margin-bottom:10px; }
   label { font-size:12px; color:var(--muted); display:block; }
-  .row-item { background:var(--card2); border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .row-item { background:var(--card2); border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px; cursor:pointer; }
   .pos-green { color:var(--green); }
   .pos-red { color:var(--red); }
   .muted { color:var(--muted); font-size:12px; }
@@ -59,9 +59,64 @@
   .wrap, .card, .nav, .pcr-bar-bull { transform: translateZ(0); backface-visibility: hidden; }
   .row-item { transition: transform .15s ease, background-color .2s ease; }
   .row-item:active { transform: scale(0.99); }
+  .modal-backdrop { position:fixed; inset:0; background:rgba(2,6,23,.78); z-index:80; display:flex; align-items:center; justify-content:center; padding:14px; }
+  .modal-card { width:100%; max-width:420px; background:var(--card); border:1px solid #334155; border-radius:16px; padding:16px; }
+  .detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0; }
+  .detail-box { background:var(--card2); border:1px solid var(--border); border-radius:10px; padding:10px; }
 </style>
 </head>
 <body>
+
+<!-- TRADE DETAIL MODAL -->
+<div id="tradeModal" class="modal-backdrop hidden" onclick="if(event.target===this)closeTradeModal()">
+  <div class="modal-card">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <div>
+        <div id="tmSymbol" style="font-size:16px; font-weight:800;">NIFTY CE</div>
+        <div id="tmMeta" class="muted">Position Details</div>
+      </div>
+      <span id="tmStatus" class="badge badge-b">OPEN</span>
+    </div>
+
+    <div class="detail-grid">
+      <div class="detail-box">
+        <div class="muted">Liye Gaye Lots</div>
+        <div id="tmLots" style="font-size:16px; font-weight:800; margin-top:2px;">1 Lot</div>
+      </div>
+      <div class="detail-box">
+        <div class="muted">Total Qty / Shares</div>
+        <div id="tmQty" style="font-size:16px; font-weight:800; margin-top:2px;">75 Qty</div>
+      </div>
+      <div class="detail-box">
+        <div class="muted">1 Lot Ki Keemat</div>
+        <div id="tmLotCost" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div>
+      </div>
+      <div class="detail-box">
+        <div class="muted">Total Invested</div>
+        <div id="tmInvested" style="font-size:15px; font-weight:800; margin-top:2px; color:#60a5fa;">₹0</div>
+      </div>
+      <div class="detail-box">
+        <div class="muted">Entry Price (Liya)</div>
+        <div id="tmEntry" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div>
+      </div>
+      <div class="detail-box">
+        <div class="muted">Abhi Ka Price (LTP)</div>
+        <div id="tmLtp" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div>
+      </div>
+      <div class="detail-box">
+        <div class="muted">Current Value</div>
+        <div id="tmCurVal" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div>
+      </div>
+      <div class="detail-box">
+        <div class="muted">Net P&L</div>
+        <div id="tmPnl" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div>
+      </div>
+    </div>
+
+    <div id="tmLevels" class="muted" style="margin-bottom:12px;">SL: -- | Target: --</div>
+    <button class="btn btn-dark" onclick="closeTradeModal()">Band Karein</button>
+  </div>
+</div>
 
 <!-- AUTH SCREEN (PIN + OPTIONAL TELEGRAM OTP) -->
 <div id="authScreen" class="auth-wrap">
@@ -155,7 +210,7 @@
 
     <div class="card">
       <div class="card-title">
-        <span data-i18n="open_pos">📈 Open Positions (Step-Up Profit Lock)</span>
+        <span data-i18n="open_pos">📈 Open Positions (Tap For Full Detail)</span>
         <span id="openCount" class="badge badge-b">0</span>
       </div>
       <div id="openList" class="muted">No open trades.</div>
@@ -261,8 +316,8 @@
   <!-- TAB 5: PROFESSIONAL PROFILE, AI AGENT, SECURITY, LANGUAGE, APK & HISTORY -->
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.3</span></div>
-      <div class="row-item">
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.4</span></div>
+      <div class="row-item" onclick="event.stopPropagation()">
         <div>
           <div id="profName" style="font-weight:700; font-size:15px;">Trader</div>
           <div class="muted">VajraTrade Pro AI • Cloud Synced</div>
@@ -331,7 +386,7 @@
 
     <!-- APK UPDATE -->
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.3</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.4</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -360,15 +415,80 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.7.3";
+const APP_VERSION = "v2.7.4";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
+const LOT_MAP = { NIFTY: 75, BANKNIFTY: 30, FINNIFTY: 65, SENSEX: 20 };
 let isRegMode = false, currentMode = "PAPER", isArmed = false, riskLoaded = false, pollTimer = null;
 let chartObj = null, candleSeries = null, prevNifty = null;
+let openTradesCache = [], closedTradesCache = [];
 
 const I18N = {
-  en: { net_pnl:"Today's Net P&L", tgt_loss:"Target / Kill-Switch", open_pos:"📈 Open Positions (Step-Up Profit Lock)", exec_logs:"⚡ Live Execution Logs", prof_title:"👤 Profile & Language", sec_title:"🔐 Security Center", all_hist:"📜 All Trade History" },
-  hi: { net_pnl:"Aaj ka Net P&L", tgt_loss:"Target / Max Loss", open_pos:"📈 Chal Rahe Trades (Profit Lock)", exec_logs:"⚡ Live Execution Logs", prof_title:"👤 Profile aur Bhasha", sec_title:"🔐 Security Settings", all_hist:"📜 Poori Trade History" }
+  en: { net_pnl:"Today's Net P&L", tgt_loss:"Target / Kill-Switch", open_pos:"📈 Open Positions (Tap For Full Detail)", exec_logs:"⚡ Live Execution Logs", prof_title:"👤 Profile & Language", sec_title:"🔐 Security Center", all_hist:"📜 All Trade History" },
+  hi: { net_pnl:"Aaj ka Net P&L", tgt_loss:"Target / Max Loss", open_pos:"📈 Chal Rahe Trades (Tap For Detail)", exec_logs:"⚡ Live Execution Logs", prof_title:"👤 Profile aur Bhasha", sec_title:"🔐 Security Settings", all_hist:"📜 Poori Trade History" }
 };
+
+function getLotSizeForSymbol(sym) {
+  const u = String(sym || "").toUpperCase();
+  if (u.startsWith("BANKNIFTY")) return LOT_MAP.BANKNIFTY;
+  if (u.startsWith("FINNIFTY")) return LOT_MAP.FINNIFTY;
+  if (u.startsWith("SENSEX")) return LOT_MAP.SENSEX;
+  return LOT_MAP.NIFTY;
+}
+
+function formatMoney(val) {
+  const n = Number(val || 0);
+  return "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function openTradeDetail(tradeId, isClosed) {
+  const list = isClosed ? closedTradesCache : openTradesCache;
+  const t = list.find(x => String(x.id) === String(tradeId));
+  if (!t) return;
+
+  const qty = Math.max(1, Number(t.qty || 1));
+  const lotSize = getLotSizeForSymbol(t.symbol);
+  const lots = (qty / lotSize) >= 1 ? (qty / lotSize).toFixed(2).replace(/\.00$/, "") : "Custom";
+  const entry = Number(t.entry_price || 0);
+  const activePrice = isClosed ? Number(t.exit_price || t.ltp || entry) : Number(t.ltp || entry);
+  const lotCost = entry * lotSize;
+  const invested = entry * qty;
+  const curVal = activePrice * qty;
+  const pnl = Number(t.pnl !== undefined ? t.pnl : (curVal - invested));
+
+  document.getElementById("tmSymbol").textContent = t.symbol || "TRADE";
+  document.getElementById("tmMeta").textContent = `${t.strategy || "AI Trade"} • ${t.broker || currentMode}`;
+
+  const st = document.getElementById("tmStatus");
+  if (isClosed) {
+    st.textContent = t.exit_reason || "CLOSED";
+    st.className = "badge " + (pnl >= 0 ? "badge-g" : "badge-r");
+  } else {
+    st.textContent = "OPEN";
+    st.className = "badge badge-b";
+  }
+
+  document.getElementById("tmLots").textContent = lots === "Custom" ? `1 (${qty} Qty)` : `${lots} Lot (${lotSize}/lot)`;
+  document.getElementById("tmQty").textContent = `${qty} Shares/Qty`;
+  document.getElementById("tmLotCost").textContent = formatMoney(lotCost);
+  document.getElementById("tmInvested").textContent = formatMoney(invested);
+  document.getElementById("tmEntry").textContent = formatMoney(entry);
+  document.getElementById("tmLtp").textContent = formatMoney(activePrice);
+  document.getElementById("tmCurVal").textContent = formatMoney(curVal);
+
+  const pnlEl = document.getElementById("tmPnl");
+  pnlEl.textContent = (pnl >= 0 ? "+₹" : "-₹") + Math.abs(pnl).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  pnlEl.className = pnl >= 0 ? "pos-green" : "pos-red";
+
+  document.getElementById("tmLevels").textContent = isClosed
+    ? `Exit Time: ${t.exit_time || "--"} | Reason: ${t.exit_reason || "CLOSED"}`
+    : `SL: ${formatMoney(t.sl_price)} | Target: ${formatMoney(t.target_price)} | High: ${formatMoney(t.high_ltp || activePrice)}`;
+
+  document.getElementById("tradeModal").classList.remove("hidden");
+}
+
+function closeTradeModal() {
+  document.getElementById("tradeModal").classList.add("hidden");
+}
 
 function speakAlert(msg) {
   try {
@@ -556,11 +676,12 @@ function switchTab(t) {
 
 function renderClosedRow(t) {
   const pnl = Number(t.pnl || 0);
+  const invested = Number(t.entry_price || 0) * Math.max(1, Number(t.qty || 1));
   return `
-    <div class="row-item">
+    <div class="row-item" onclick="openTradeDetail('${t.id}', true)">
       <div>
         <div style="font-weight:700;">${t.symbol} <span class="muted">x${t.qty || ""}</span></div>
-        <div class="muted">${t.exit_reason || "CLOSED"} • Entry ₹${t.entry_price || "--"} → Exit ₹${t.exit_price || "--"}</div>
+        <div class="muted">${t.exit_reason || "CLOSED"} • Inv ₹${Math.round(invested)} • Tap for detail</div>
       </div>
       <div style="text-align:right;">
         <div class="${pnl>=0?'pos-green':'pos-red'}" style="font-weight:800;">${pnl>=0?'+':''}₹${pnl}</div>
@@ -575,6 +696,8 @@ async function refreshStatus() {
   const d = res.data;
   isArmed = d.auto_armed;
   currentMode = d.settings.mode || "PAPER";
+  openTradesCache = d.open_positions || [];
+  closedTradesCache = d.closed_trades || [];
 
   document.getElementById("tNifty").textContent = d.ticks.NIFTY;
   document.getElementById("tBank").textContent = d.ticks.BANKNIFTY;
@@ -598,28 +721,31 @@ async function refreshStatus() {
   document.getElementById("lossVal").textContent = "Max Loss: ₹" + d.settings.daily_max_loss;
   document.getElementById("effRiskBadge").textContent = `SL: ${d.effective_risk.sl}% | TGT: ${d.effective_risk.tgt}%`;
 
-  document.getElementById("openCount").textContent = d.open_positions.length;
-  document.getElementById("openList").innerHTML = d.open_positions.length ? d.open_positions.map(p => `
-    <div class="row-item">
+  document.getElementById("openCount").textContent = openTradesCache.length;
+  document.getElementById("openList").innerHTML = openTradesCache.length ? openTradesCache.map(p => {
+    const invested = Number(p.entry_price || 0) * Math.max(1, Number(p.qty || 1));
+    return `
+    <div class="row-item" onclick="openTradeDetail('${p.id}', false)">
       <div>
         <div style="font-weight:700;">${p.symbol} <span class="muted">x${p.qty}</span></div>
-        <div class="muted">Entry: ₹${p.entry_price} | LTP: ₹${p.ltp} | SL: ₹${p.sl_price}</div>
+        <div class="muted">Entry ₹${p.entry_price} | LTP ₹${p.ltp} | Inv ₹${Math.round(invested)}</div>
       </div>
       <div style="text-align:right;">
         <div class="${p.pnl>=0?'pos-green':'pos-red'}" style="font-weight:800;">${p.pnl>=0?'+':''}₹${p.pnl}</div>
-        <button class="btn btn-red btn-sm" style="margin-top:4px;" onclick="exitPos('${p.id}')">Exit</button>
+        <button class="btn btn-red btn-sm" style="margin-top:4px;" onclick="event.stopPropagation(); exitPos('${p.id}')">Exit</button>
       </div>
-    </div>`).join("") : "No open trades.";
+    </div>`;
+  }).join("") : "No open trades.";
 
-  const recentClosed = d.recent_closed || d.closed_trades.slice(0, 8);
+  const recentClosed = d.recent_closed || closedTradesCache.slice(0, 8);
   document.getElementById("recentClosedCount").textContent = recentClosed.length;
   document.getElementById("recentClosedList").innerHTML = recentClosed.length
     ? recentClosed.map(renderClosedRow).join("")
     : "Abhi koi trade nahi kata hai.";
 
-  document.getElementById("histCount").textContent = d.closed_trades.length;
-  document.getElementById("historyList").innerHTML = d.closed_trades.length
-    ? d.closed_trades.map(renderClosedRow).join("")
+  document.getElementById("histCount").textContent = closedTradesCache.length;
+  document.getElementById("historyList").innerHTML = closedTradesCache.length
+    ? closedTradesCache.map(renderClosedRow).join("")
     : "No closed trades yet.";
 
   document.getElementById("logBox").innerHTML = d.logs.map(l => {
@@ -628,7 +754,7 @@ async function refreshStatus() {
   }).join("");
 
   document.getElementById("brokerList").innerHTML = d.brokers.map(b => `
-    <div class="row-item">
+    <div class="row-item" onclick="event.stopPropagation()">
       <div>
         <div style="font-weight:700;">${b.broker_name}</div>
         <div class="muted">${b.account_label} • ${b.client_id}</div>
