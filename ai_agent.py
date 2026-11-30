@@ -57,26 +57,44 @@ class VajraMultiRoleAgent:
             "Give 3 short, direct fix instructions (nirdesh) in Hinglish to fix these weaknesses and make the APK faster and more professional."
         )
 
-        # 1. GEMINI AI (Google AI Studio - Free Tier)
+        # 1. GEMINI AI (Google AI Studio - Auto-Detect Model)
         if provider == "gemini_ai":
             api_key = os.environ.get("GEMINI_API_KEY", "").strip()
             if not api_key:
                 return {"ok": False, "connected": False, "report": "Render par GEMINI_API_KEY set nahi hai."}
             try:
-                last_err = ""
-                for model_name in ("gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-flash"):
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-                    r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25)
-                    if r.status_code == 200:
-                        text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-                        return {
-                            "ok": True,
-                            "connected": True,
-                            "provider": f"Gemini AI ({model_name})",
-                            "report": "🔍 Agent ne pakdi kamiyan:\n- " + "\n- ".join(weaknesses) + f"\n\n🛠️ Gemini Sudhar Nirdesh:\n{text}"
-                        }
-                    last_err = f"HTTP {r.status_code} ({model_name})"
-                return {"ok": False, "connected": True, "report": f"Gemini AI Error: {last_err}"}
+                list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+                r_list = requests.get(list_url, timeout=15)
+                if r_list.status_code != 200:
+                    return {"ok": False, "connected": True, "report": f"API Key Error: HTTP {r_list.status_code}"}
+
+                models = r_list.json().get("models", [])
+                active_model = None
+                for m in models:
+                    name = m.get("name", "")
+                    methods = m.get("supportedGenerationMethods", [])
+                    if "generateContent" in methods and "flash" in name.lower():
+                        active_model = name
+                        break
+                if not active_model:
+                    for m in models:
+                        if "generateContent" in m.get("supportedGenerationMethods", []):
+                            active_model = m.get("name", "")
+                            break
+                if not active_model:
+                    return {"ok": False, "connected": True, "report": "Is API Key par koi active Gemini model nahi mila."}
+
+                url = f"https://generativelanguage.googleapis.com/v1beta/{active_model}:generateContent?key={api_key}"
+                r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25)
+                if r.status_code == 200:
+                    text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                    return {
+                        "ok": True,
+                        "connected": True,
+                        "provider": f"Gemini AI ({active_model.replace('models/', '')})",
+                        "report": "🔍 Agent ne pakdi kamiyan:\n- " + "\n- ".join(weaknesses) + f"\n\n🛠️ Gemini Sudhar Nirdesh:\n{text}"
+                    }
+                return {"ok": False, "connected": True, "report": f"Gemini AI Error: HTTP {r.status_code} ({active_model})"}
             except Exception as e:
                 return {"ok": False, "connected": True, "report": f"Gemini AI Error: {str(e)[:80]}"}
 
@@ -157,7 +175,6 @@ class VajraMultiRoleAgent:
         if not token:
             return {"ok": False, "msg": "Render par GITHUB_TOKEN set nahi hai."}
 
-        # Safety Guard: Syntax error hone par commit rok dega
         if file_path.endswith(".py"):
             try:
                 compile(new_code, file_path, "exec")
@@ -182,4 +199,4 @@ class VajraMultiRoleAgent:
             return {"ok": False, "msg": f"GitHub Error {r_put.status_code}: {r_put.text[:100]}"}
         except Exception as e:
             return {"ok": False, "msg": f"Commit Failed: {str(e)[:80]}"}
-            
+                              
