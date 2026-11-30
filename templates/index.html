@@ -56,6 +56,9 @@
   .btn, .pill, .nav button { transition: transform .12s ease, opacity .15s ease; }
   .btn:active, .pill:active, .nav button:active { transform: scale(0.96); opacity: 0.85; }
   .card { transition: border-color .2s ease; }
+  .wrap, .card, .nav, .pcr-bar-bull { transform: translateZ(0); backface-visibility: hidden; will-change: transform; }
+  .row-item { transition: transform .15s ease, background-color .2s ease; }
+  .row-item:active { transform: scale(0.99); }
 </style>
 </head>
 <body>
@@ -249,7 +252,7 @@
   <!-- TAB 5: PROFESSIONAL PROFILE, AI AGENT, SECURITY, LANGUAGE, APK & HISTORY -->
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.1</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.2</span></div>
       <div class="row-item">
         <div>
           <div id="profName" style="font-weight:700; font-size:15px;">Trader</div>
@@ -319,7 +322,7 @@
 
     <!-- APK UPDATE -->
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.1</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.2</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -348,7 +351,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.7.1";
+const APP_VERSION = "v2.7.2";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 let isRegMode = false, currentMode = "PAPER", isArmed = false, riskLoaded = false;
 let chartObj = null, candleSeries = null, prevNifty = null;
