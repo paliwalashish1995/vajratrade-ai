@@ -194,18 +194,20 @@ runtime = {
     "tick_counter": 0,
     "last_tick_ts": 0.0,
     "last_entry_ts": 0.0,
+    "last_market_fetch_ts": 0.0,
+    "market_source": "INIT",
     "logs": [{"time": now_ist().strftime("%H:%M:%S"), "level": "INFO", "msg": f"VajraTrade Pro AI Ready ({'Firebase DB' if fs_db else 'Local DB'})."}],
-    "ticks": {"NIFTY": 25607.20, "BANKNIFTY": 52180.50, "FINNIFTY": 23840.15, "SENSEX": 84120.40},
-    "prev_ticks": {"NIFTY": 25607.20, "BANKNIFTY": 52180.50, "FINNIFTY": 23840.15, "SENSEX": 84120.40},
-    "tick_changes": {"NIFTY": 0.25, "BANKNIFTY": 0.18, "FINNIFTY": -0.12, "SENSEX": 0.22},
+    "ticks": {"NIFTY": 25836.05, "BANKNIFTY": 63825.70, "FINNIFTY": 28337.15, "SENSEX": 84219.45},
+    "prev_ticks": {"NIFTY": 25836.05, "BANKNIFTY": 63825.70, "FINNIFTY": 28337.15, "SENSEX": 84219.45},
+    "tick_changes": {"NIFTY": 0.89, "BANKNIFTY": 1.24, "FINNIFTY": -0.45, "SENSEX": 1.05},
     "market_intel": {
-        "gift_nifty": "+0.25%",
+        "gift_nifty": "+0.89%",
         "us_nasdaq": "+0.42%",
         "india_vix": 13.8,
         "crude_oil": "$71.40 (-0.3%)",
         "usd_inr": "₹84.45",
         "sentiment": "BULLISH",
-        "ai_score": 62,
+        "ai_score": 65,
         "ai_note": "Scanning Indian & Global markets for real study...",
         "headline": "Market data syncing with live feeds...",
         "news_list": [],
@@ -257,10 +259,11 @@ def map_yahoo_symbol(sym):
 
 
 def fetch_yahoo_quote(symbol):
+    encoded = requests.utils.quote(symbol, safe="")
     for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
         try:
-            url = f"https://{host}/v8/finance/chart/{symbol}?interval=1d&range=5d"
-            r = requests.get(url, headers=HTTP_HEADERS, timeout=6)
+            url = f"https://{host}/v8/finance/chart/{encoded}?interval=1d&range=5d"
+            r = requests.get(url, headers=HTTP_HEADERS, timeout=5)
             if r.status_code == 200:
                 meta = r.json()["chart"]["result"][0]["meta"]
                 price = meta.get("regularMarketPrice")
@@ -277,8 +280,8 @@ def fetch_nse_indices():
     out = {}
     try:
         s = requests.Session()
-        s.get("https://www.nseindia.com", headers=HTTP_HEADERS, timeout=5)
-        r = s.get("https://www.nseindia.com/api/allIndices", headers=HTTP_HEADERS, timeout=6)
+        s.get("https://www.nseindia.com", headers=HTTP_HEADERS, timeout=4)
+        r = s.get("https://www.nseindia.com/api/allIndices", headers=HTTP_HEADERS, timeout=5)
         if r.status_code == 200:
             for item in r.json().get("data", []):
                 idx = item.get("index")
@@ -306,7 +309,7 @@ def fetch_live_news():
     seen = set()
     for url in urls:
         try:
-            r = requests.get(url, headers=HTTP_HEADERS, timeout=6)
+            r = requests.get(url, headers=HTTP_HEADERS, timeout=5)
             if r.status_code == 200:
                 root = ET.fromstring(r.content)
                 for item in root.findall(".//item")[:5]:
@@ -320,98 +323,108 @@ def fetch_live_news():
     return items[:8]
 
 
-def real_market_data_loop():
+def sync_market_data_once(include_news=True):
     symbols = {
         "NIFTY": "^NSEI",
         "BANKNIFTY": "^NSEBANK",
         "FINNIFTY": "NIFTY_FIN_SERVICE.NS",
         "SENSEX": "^BSESN"
     }
+    updated_ticks = {}
+    updated_chgs = {}
+    nifty_chg = None
+    source_used = "CACHED"
+
+    for name, ysym in symbols.items():
+        p, chg = fetch_yahoo_quote(ysym)
+        if p:
+            updated_ticks[name] = p
+            updated_chgs[name] = chg if chg is not None else 0.0
+            source_used = "YAHOO"
+            if name == "NIFTY":
+                nifty_chg = chg
+
+    nse_data = fetch_nse_indices() if len(updated_ticks) < 3 else {}
+    for k in ("NIFTY", "BANKNIFTY", "FINNIFTY"):
+        if k not in updated_ticks and k in nse_data:
+            updated_ticks[k] = nse_data[k][0]
+            updated_chgs[k] = nse_data[k][1]
+            source_used = "NSE+YAHOO" if source_used == "YAHOO" else "NSE"
+            if k == "NIFTY" and nifty_chg is None:
+                nifty_chg = nse_data[k][1]
+
+    vix_p, _ = fetch_yahoo_quote("^INDIAVIX")
+    if not vix_p and "VIX" in nse_data:
+        vix_p = nse_data["VIX"][0]
+
+    _, nas_chg = fetch_yahoo_quote("^IXIC")
+    crude_p, crude_chg = fetch_yahoo_quote("CL=F")
+    usdinr_p, _ = fetch_yahoo_quote("INR=X")
+    news_items = fetch_live_news() if include_news else []
+
+    news_score = 0
+    for n in news_items:
+        tl = n["title"].lower()
+        if any(w in tl for w in BULL_WORDS):
+            news_score += 5
+        if any(w in tl for w in BEAR_WORDS):
+            news_score -= 5
+
+    with state_lock:
+        runtime["last_market_fetch_ts"] = time.time()
+        runtime["market_source"] = source_used
+        for k, v in updated_ticks.items():
+            old_val = runtime["ticks"].get(k)
+            if old_val:
+                runtime["prev_ticks"][k] = old_val
+            runtime["ticks"][k] = v
+        for k, c in updated_chgs.items():
+            runtime["tick_changes"][k] = c
+        if vix_p:
+            runtime["market_intel"]["india_vix"] = vix_p
+        if nas_chg is not None:
+            runtime["market_intel"]["us_nasdaq"] = f"{'+' if nas_chg >= 0 else ''}{nas_chg}%"
+        if nifty_chg is not None:
+            runtime["market_intel"]["gift_nifty"] = f"{'+' if nifty_chg >= 0 else ''}{nifty_chg}%"
+        if crude_p:
+            runtime["market_intel"]["crude_oil"] = f"${crude_p} ({'+' if (crude_chg or 0) >= 0 else ''}{crude_chg or 0}%)"
+        if usdinr_p:
+            runtime["market_intel"]["usd_inr"] = f"₹{usdinr_p}"
+
+        if news_items:
+            runtime["market_intel"]["news_list"] = news_items
+            runtime["market_intel"]["headline"] = news_items[0]["title"]
+
+        vix_val = runtime["market_intel"]["india_vix"] or 14.0
+        score = 50 + int((nifty_chg or 0) * 12) + int((nas_chg or 0) * 10) + news_score
+        score = max(5, min(95, score))
+        runtime["market_intel"]["ai_score"] = score
+
+        if vix_val >= 20.0:
+            runtime["market_intel"]["sentiment"] = "HIGH_RISK"
+            runtime["market_intel"]["ai_note"] = "India VIX > 20! Heavy volatility. Study Guard protecting entries."
+        elif score >= 60:
+            runtime["market_intel"]["sentiment"] = "BULLISH"
+            runtime["market_intel"]["ai_note"] = f"Study Score {score}/100: Bullish trend bias across tracked indices."
+        elif score <= 40:
+            runtime["market_intel"]["sentiment"] = "BEARISH"
+            runtime["market_intel"]["ai_note"] = f"Study Score {score}/100: Bearish trend bias across tracked indices."
+        else:
+            runtime["market_intel"]["sentiment"] = "NEUTRAL"
+            runtime["market_intel"]["ai_note"] = f"Study Score {score}/100: Range-bound / sideways market study active."
+
+        runtime["market_intel"]["last_updated"] = now_ist().strftime("%H:%M:%S")
+    return updated_ticks, source_used
+
+
+def real_market_data_loop():
     while True:
         try:
-            updated_ticks = {}
-            updated_chgs = {}
-            nifty_chg = None
-
-            for name, ysym in symbols.items():
-                p, chg = fetch_yahoo_quote(ysym)
-                if p:
-                    updated_ticks[name] = p
-                    updated_chgs[name] = chg if chg is not None else 0.0
-                    if name == "NIFTY":
-                        nifty_chg = chg
-
-            nse_data = fetch_nse_indices() if len(updated_ticks) < 3 else {}
-            for k in ("NIFTY", "BANKNIFTY", "FINNIFTY"):
-                if k not in updated_ticks and k in nse_data:
-                    updated_ticks[k] = nse_data[k][0]
-                    updated_chgs[k] = nse_data[k][1]
-                    if k == "NIFTY" and nifty_chg is None:
-                        nifty_chg = nse_data[k][1]
-
-            vix_p, _ = fetch_yahoo_quote("^INDIAVIX")
-            if not vix_p and "VIX" in nse_data:
-                vix_p = nse_data["VIX"][0]
-
-            _, nas_chg = fetch_yahoo_quote("^IXIC")
-            crude_p, crude_chg = fetch_yahoo_quote("CL=F")
-            usdinr_p, _ = fetch_yahoo_quote("INR=X")
-            news_items = fetch_live_news()
-
-            news_score = 0
-            for n in news_items:
-                tl = n["title"].lower()
-                if any(w in tl for w in BULL_WORDS):
-                    news_score += 5
-                if any(w in tl for w in BEAR_WORDS):
-                    news_score -= 5
-
-            with state_lock:
-                for k, v in updated_ticks.items():
-                    old_val = runtime["ticks"].get(k)
-                    if old_val:
-                        runtime["prev_ticks"][k] = old_val
-                    runtime["ticks"][k] = v
-                for k, c in updated_chgs.items():
-                    runtime["tick_changes"][k] = c
-                if vix_p:
-                    runtime["market_intel"]["india_vix"] = vix_p
-                if nas_chg is not None:
-                    runtime["market_intel"]["us_nasdaq"] = f"{'+' if nas_chg >= 0 else ''}{nas_chg}%"
-                if nifty_chg is not None:
-                    runtime["market_intel"]["gift_nifty"] = f"{'+' if nifty_chg >= 0 else ''}{nifty_chg}%"
-                if crude_p:
-                    runtime["market_intel"]["crude_oil"] = f"${crude_p} ({'+' if (crude_chg or 0) >= 0 else ''}{crude_chg or 0}%)"
-                if usdinr_p:
-                    runtime["market_intel"]["usd_inr"] = f"₹{usdinr_p}"
-
-                if news_items:
-                    runtime["market_intel"]["news_list"] = news_items
-                    runtime["market_intel"]["headline"] = news_items[0]["title"]
-
-                vix_val = runtime["market_intel"]["india_vix"] or 14.0
-                score = 50 + int((nifty_chg or 0) * 12) + int((nas_chg or 0) * 10) + news_score
-                score = max(5, min(95, score))
-                runtime["market_intel"]["ai_score"] = score
-
-                if vix_val >= 20.0:
-                    runtime["market_intel"]["sentiment"] = "HIGH_RISK"
-                    runtime["market_intel"]["ai_note"] = "India VIX > 20! Heavy volatility. Study Guard protecting entries."
-                elif score >= 60:
-                    runtime["market_intel"]["sentiment"] = "BULLISH"
-                    runtime["market_intel"]["ai_note"] = f"Study Score {score}/100: Bullish trend bias across tracked indices."
-                elif score <= 40:
-                    runtime["market_intel"]["sentiment"] = "BEARISH"
-                    runtime["market_intel"]["ai_note"] = f"Study Score {score}/100: Bearish trend bias across tracked indices."
-                else:
-                    runtime["market_intel"]["sentiment"] = "NEUTRAL"
-                    runtime["market_intel"]["ai_note"] = f"Study Score {score}/100: Range-bound / sideways market study active."
-
-                runtime["market_intel"]["last_updated"] = now_ist().strftime("%H:%M:%S")
+            sync_market_data_once(include_news=True)
         except Exception as e:
             print(f"Market loop error: {e}")
 
-        time.sleep(30)
+        time.sleep(20)
 
 
 def get_effective_risk(s):
@@ -465,7 +478,7 @@ def pick_best_trade_opportunity(s):
 
     inst = best["inst"]
     step = best["step"]
-    spot = runtime["ticks"].get(inst) or 25600.0
+    spot = runtime["ticks"].get(inst) or 25800.0
     atm = int(round(spot / step) * step)
     opt_type = "CE" if dir_bias >= 0 else "PE"
     strike = atm
@@ -511,7 +524,6 @@ def monitor_positions_locked(s, brokers, mode):
     for p in runtime["open_positions"]:
         inst, opt_type = infer_instrument_and_side(p.get("symbol"))
         spot_pct = get_index_spot_move_pct(inst)
-        # Option premium sensitivity (~3.5x spot % move) with slight realistic micro-jitter
         dir_mult = 1.0 if opt_type == "CE" else -1.0
         opt_pct = (spot_pct * 3.5 * dir_mult) + random.uniform(-0.004, 0.004)
         opt_pct = max(-0.025, min(0.025, opt_pct))
@@ -621,7 +633,6 @@ def step_engine_locked():
 
     runtime["tick_counter"] += 1
     now_ts = time.time()
-    # Study cooldown: allow at most 1 new study trade every 25s and max 2 concurrent trades
     if (now_ts - runtime.get("last_entry_ts", 0.0)) >= 25.0 and len(runtime["open_positions"]) < 2:
         if s.get("news_guard", True) and runtime["market_intel"]["sentiment"] == "HIGH_RISK":
             if runtime["tick_counter"] % 15 == 0:
@@ -639,29 +650,24 @@ def step_engine_locked():
         if abs(float(runtime["tick_changes"].get(inst, 0.0))) < 0.05:
             return
 
-        if not any(x["symbol"] == symbol for x in runtime["open_positions"]):
-            # Realistic ATM option premium scaled to capital budget (max ~35% of daily capital per study trade)
-            cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
-            max_trade_budget = cap * 0.35
-            raw_entry = round(max_trade_budget / max(1, lot), 2)
-            entry = max(25.0, min(220.0, raw_entry))
-            if entry * lot > cap:
-                entry = round(max_trade_budget / max(1, lot), 2)
+        cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
+        max_trade_budget = cap * 0.35
+        entry = max(25.0, min(220.0, round(max_trade_budget / max(1, lot), 2)))
 
-            eff_sl, eff_tgt, _ = get_effective_risk(s)
-            sl = round(entry * (1.0 - eff_sl / 100.0), 2)
-            tgt = round(entry * (1.0 + eff_tgt / 100.0), 2)
-            acc_tag = dispatch_order(mode, brokers, symbol, "BUY", lot, entry)
-            if acc_tag:
-                runtime["last_entry_ts"] = now_ts
-                runtime["open_positions"].append({
-                    "id": f"STD{int(time.time()*1000)}",
-                    "strategy": strat_name, "broker": acc_tag, "symbol": symbol,
-                    "qty": lot, "entry_price": entry, "ltp": entry,
-                    "high_ltp": entry, "sl_price": sl, "target_price": tgt, "pnl": 0.0
-                })
-                persist_engine_state_locked()
-                add_log(f"STUDY BUY [{acc_tag}] {symbol} x{lot} @ Rs.{entry} (Spot {inst} {runtime['ticks'].get(inst)})", "INFO")
+        eff_sl, eff_tgt, _ = get_effective_risk(s)
+        sl = round(entry * (1.0 - eff_sl / 100.0), 2)
+        tgt = round(entry * (1.0 + eff_tgt / 100.0), 2)
+        acc_tag = dispatch_order(mode, brokers, symbol, "BUY", lot, entry)
+        if acc_tag:
+            runtime["last_entry_ts"] = now_ts
+            runtime["open_positions"].append({
+                "id": f"STD{int(time.time()*1000)}",
+                "strategy": strat_name, "broker": acc_tag, "symbol": symbol,
+                "qty": lot, "entry_price": entry, "ltp": entry,
+                "high_ltp": entry, "sl_price": sl, "target_price": tgt, "pnl": 0.0
+            })
+            persist_engine_state_locked()
+            add_log(f"STUDY BUY [{acc_tag}] {symbol} x{lot} @ Rs.{entry} (Spot {inst} {runtime['ticks'].get(inst)})", "INFO")
 
 
 def cloud_trading_loop():
@@ -701,6 +707,17 @@ def ping():
             "auto_armed": runtime["auto_armed"],
             "open_positions": len(runtime["open_positions"])
         })
+
+
+@app.route("/api/market/refresh", methods=["POST"])
+def api_market_refresh():
+    if not require_auth():
+        return jsonify({"error": "Unauthorized"}), 401
+    try:
+        ticks, src = sync_market_data_once(include_news=False)
+        return jsonify({"ok": True, "source": src, "ticks": ticks, "updated_at": now_ist().strftime("%H:%M:%S")})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)[:80]}), 500
 
 
 @app.route("/api/auth/send-otp", methods=["POST"])
@@ -754,12 +771,12 @@ def api_chart():
     interval = request.args.get("interval", "5m")
     range_map = {"5m": "5d", "15m": "5d", "1h": "1mo", "1d": "6mo"}
     rng = range_map.get(interval, "5d")
-    ysym = map_yahoo_symbol(sym)
+    ysym = requests.utils.quote(map_yahoo_symbol(sym), safe="")
 
     for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
         try:
             url = f"https://{host}/v8/finance/chart/{ysym}?interval={interval}&range={rng}"
-            r = requests.get(url, headers=HTTP_HEADERS, timeout=8)
+            r = requests.get(url, headers=HTTP_HEADERS, timeout=7)
             if r.status_code == 200:
                 data = r.json()["chart"]["result"][0]
                 ts = data.get("timestamp", [])
@@ -874,7 +891,9 @@ def api_status():
             "open_positions": runtime["open_positions"],
             "recent_closed": closed_all[:8],
             "closed_trades": closed_all[:30],
-            "logs": runtime["logs"][:40], "ticks": runtime["ticks"], "market_intel": runtime["market_intel"],
+            "logs": runtime["logs"][:40], "ticks": runtime["ticks"], "tick_changes": runtime["tick_changes"],
+            "market_source": runtime.get("market_source", "LIVE"),
+            "market_intel": runtime["market_intel"],
             "effective_risk": {"sl": eff_sl, "tgt": eff_tgt, "tsl": eff_tsl},
             "settings": s, "brokers": safe_brokers
         })
@@ -1075,7 +1094,7 @@ def api_agent_audit():
         warn_cnt = sum(1 for l in runtime["logs"] if l.get("level") == "WARN")
         vix = runtime["market_intel"].get("india_vix") or 14.0
         meta = {
-            "app_version": "v2.8.0",
+            "app_version": "v2.8.1",
             "error_count": err_cnt,
             "warn_count": warn_cnt,
             "db_backend": "Firebase" if fs_db else "SQLite",
