@@ -21,7 +21,8 @@
   .btn-exit-all { background:var(--red); color:#fff; border:none; padding:6px 12px; border-radius:999px; font-size:12px; font-weight:800; cursor:pointer; }
   .ticker { display:flex; gap:8px; overflow-x:auto; margin-top:8px; padding-bottom:2px; scrollbar-width:none; }
   .ticker::-webkit-scrollbar { display:none; }
-  .tick-chip { background:#131c31; border:1px solid var(--border); border-radius:8px; padding:4px 9px; font-size:11px; font-weight:700; white-space:nowrap; }
+  .tick-chip { background:#131c31; border:1px solid #26344f; border-radius:8px; padding:5px 10px; font-size:11px; font-weight:700; white-space:nowrap; cursor:pointer; display:flex; align-items:center; gap:5px; }
+  .tick-chip:active { transform:scale(0.96); border-color:var(--blue); }
   .wrap { padding:12px; max-width:640px; margin:0 auto; min-height:calc(100vh - 145px); }
   .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:12px; }
   .card-title { font-size:14px; font-weight:700; margin-bottom:10px; display:flex; align-items:center; justify-content:space-between; }
@@ -165,10 +166,10 @@
       </div>
     </div>
     <div class="ticker">
-      <div class="tick-chip">NIFTY <span id="tNifty">--</span></div>
-      <div class="tick-chip">BANKNIFTY <span id="tBank">--</span></div>
-      <div class="tick-chip">FINNIFTY <span id="tFin">--</span></div>
-      <div class="tick-chip">SENSEX <span id="tSensex">--</span></div>
+      <div class="tick-chip" onclick="openIndexFetcherAndChart('NIFTY')">NIFTY <b id="tNifty">--</b> <span id="cNifty"></span></div>
+      <div class="tick-chip" onclick="openIndexFetcherAndChart('BANKNIFTY')">BANKNIFTY <b id="tBank">--</b> <span id="cBank"></span></div>
+      <div class="tick-chip" onclick="openIndexFetcherAndChart('FINNIFTY')">FINNIFTY <b id="tFin">--</b> <span id="cFin"></span></div>
+      <div class="tick-chip" onclick="openIndexFetcherAndChart('SENSEX')">SENSEX <b id="tSensex">--</b> <span id="cSensex"></span></div>
     </div>
   </div>
 
@@ -185,7 +186,7 @@
         <button class="btn btn-dark" onclick="resetDay()">🔄 Reset Day</button>
       </div>
 
-      <!-- CONSOLIDATED APP SETTINGS PANEL (SECURITY, PRIVACY, PERMISSIONS, NOTIFICATIONS, FETCH) -->
+      <!-- CONSOLIDATED APP SETTINGS PANEL -->
       <div id="appSettingsPanel" class="sub-panel hidden">
         <div class="card-title" style="margin-bottom:6px;">
           <span>🛡️ App Security, Privacy & Fetcher</span>
@@ -303,8 +304,39 @@
   <!-- TAB 2: CHART -->
   <div id="tab-chart" class="wrap hidden">
     <div class="card">
+      <div class="card-title">
+        <span>📡 Index Fetcher & Live Chart</span>
+        <span id="fetcherBadge" class="badge badge-b">NIFTY • LIVE</span>
+      </div>
+      <div id="indexFetcherBox" class="sub-panel" style="margin-top:0; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <b id="ifSymTitle">NIFTY 50</b> • <span id="ifSource" class="muted">Source: --</span>
+          </div>
+          <button class="btn btn-dark btn-sm" onclick="fetchIndexDetailsNow()">🔄 Fetch Now</button>
+        </div>
+        <div class="detail-grid" style="margin:8px 0 4px;">
+          <div class="detail-box" style="padding:8px;">
+            <div class="muted">Spot Price</div>
+            <div id="ifSpot" style="font-size:15px; font-weight:800;">--</div>
+          </div>
+          <div class="detail-box" style="padding:8px;">
+            <div class="muted">Day Change</div>
+            <div id="ifChg" style="font-size:15px; font-weight:800;">--</div>
+          </div>
+          <div class="detail-box" style="padding:8px;">
+            <div class="muted">ATM Strike</div>
+            <div id="ifAtm" style="font-size:14px; font-weight:800;">--</div>
+          </div>
+          <div class="detail-box" style="padding:8px;">
+            <div class="muted">Lot Size</div>
+            <div id="ifLot" style="font-size:14px; font-weight:800;">75 Qty</div>
+          </div>
+        </div>
+      </div>
+
       <div style="display:flex; gap:8px; margin-bottom:8px;">
-        <select id="chartSym" onchange="loadChart()" style="margin:0;">
+        <select id="chartSym" onchange="onChartSelectChange()" style="margin:0;">
           <option value="NIFTY">NIFTY</option>
           <option value="BANKNIFTY">BANKNIFTY</option>
           <option value="FINNIFTY">FINNIFTY</option>
@@ -385,7 +417,7 @@
   <!-- TAB 5: PROFESSIONAL PROFILE, AI AGENT, SECURITY, LANGUAGE, APK & HISTORY -->
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.8.0</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.8.2</span></div>
       <div class="row-item" onclick="event.stopPropagation()">
         <div>
           <div id="profName" style="font-weight:700; font-size:15px;">Trader</div>
@@ -455,7 +487,7 @@
 
     <!-- APK UPDATE -->
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.8.0</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.8.2</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -484,14 +516,14 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.8.0";
+const APP_VERSION = "v2.8.2";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 75, BANKNIFTY: 30, FINNIFTY: 65, SENSEX: 20 };
 const TABS = ["auto", "chart", "risk", "demat", "profile"];
 let activeTab = "auto";
 let isRegMode = false, currentMode = "PAPER", isArmed = false, isAutopilot = true, riskLoaded = false, pollTimer = null;
 let chartObj = null, candleSeries = null, prevNifty = null;
-let openTradesCache = [], closedTradesCache = [];
+let openTradesCache = [], closedTradesCache = [], latestStatusData = null;
 let touchStartX = 0, touchStartY = 0, touchTracking = false, swipeLocked = false, suppressClickUntil = 0;
 
 const I18N = {
@@ -510,6 +542,64 @@ function getLotSizeForSymbol(sym) {
 function formatMoney(val) {
   const n = Number(val || 0);
   return "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function renderIndexFetcherCard(sym) {
+  const u = String(sym || "NIFTY").toUpperCase();
+  const d = latestStatusData || {};
+  const ticks = d.ticks || {};
+  const chgs = d.tick_changes || {};
+  const spot = Number(ticks[u] || 0);
+  const chg = Number(chgs[u] || 0);
+  const step = (u === "BANKNIFTY" || u === "SENSEX") ? 100 : 50;
+  const atm = spot > 0 ? Math.round(spot / step) * step : 0;
+  const lot = getLotSizeForSymbol(u);
+
+  const badge = document.getElementById("fetcherBadge");
+  if (badge) badge.textContent = `${u} • ${d.market_source || "LIVE"}`;
+  const titleEl = document.getElementById("ifSymTitle");
+  if (titleEl) titleEl.textContent = u;
+  const srcEl = document.getElementById("ifSource");
+  if (srcEl) srcEl.textContent = `Feed: ${d.market_source || "LIVE"} • ${d.server_time || "--"}`;
+  const spotEl = document.getElementById("ifSpot");
+  if (spotEl) spotEl.textContent = spot ? spot.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "--";
+  const chgEl = document.getElementById("ifChg");
+  if (chgEl) {
+    chgEl.textContent = `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`;
+    chgEl.className = chg >= 0 ? "pos-green" : "pos-red";
+  }
+  const atmEl = document.getElementById("ifAtm");
+  if (atmEl) atmEl.textContent = atm ? `${atm} CE / PE` : "--";
+  const lotEl = document.getElementById("ifLot");
+  if (lotEl) lotEl.textContent = `${lot} Qty`;
+  const manQtyEl = document.getElementById("manQty");
+  if (manQtyEl && !manQtyEl.dataset.userEdited) manQtyEl.value = lot;
+}
+
+async function openIndexFetcherAndChart(sym) {
+  if (Date.now() < suppressClickUntil) return;
+  const sel = document.getElementById("chartSym");
+  if (sel) sel.value = sym;
+  switchTab("chart", 1);
+  renderIndexFetcherCard(sym);
+  await api("/api/market/refresh", "POST");
+  await refreshStatus();
+  renderIndexFetcherCard(sym);
+  await loadChart();
+}
+
+async function fetchIndexDetailsNow() {
+  const sym = document.getElementById("chartSym").value || "NIFTY";
+  await api("/api/market/refresh", "POST");
+  await refreshStatus();
+  renderIndexFetcherCard(sym);
+  await loadChart();
+}
+
+function onChartSelectChange() {
+  const sym = document.getElementById("chartSym").value || "NIFTY";
+  renderIndexFetcherCard(sym);
+  loadChart();
 }
 
 function toggleAppSettingsPanel() {
@@ -695,8 +785,12 @@ async function manualAppRefresh() {
   const btn = document.getElementById("btnRefresh");
   if (btn) btn.textContent = "⏳";
   riskLoaded = false;
+  await api("/api/market/refresh", "POST");
   await refreshStatus();
-  if (activeTab === "chart") await loadChart();
+  if (activeTab === "chart") {
+    renderIndexFetcherCard(document.getElementById("chartSym").value || "NIFTY");
+    await loadChart();
+  }
   if (btn) btn.textContent = "🔄";
   speakAlert("App refreshed");
 }
@@ -899,7 +993,10 @@ function switchTab(t, dir=0) {
     });
   }
   window.scrollTo({ top: 0, behavior: "auto" });
-  if (t === "chart") setTimeout(loadChart, 70);
+  if (t === "chart") {
+    renderIndexFetcherCard(document.getElementById("chartSym").value || "NIFTY");
+    setTimeout(loadChart, 70);
+  }
 }
 
 function setupSwipeNavigation() {
@@ -976,10 +1073,19 @@ function renderClosedRow(t) {
     </div>`;
 }
 
+function applyTickerChipChg(elId, val) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  const n = Number(val || 0);
+  el.textContent = `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
+  el.className = n >= 0 ? "pos-green" : "pos-red";
+}
+
 async function refreshStatus() {
   const res = await api("/api/status");
   if (!res.ok) return;
   const d = res.data;
+  latestStatusData = d;
   isArmed = d.auto_armed;
   currentMode = d.settings.mode || "PAPER";
   openTradesCache = d.open_positions || [];
@@ -997,6 +1103,16 @@ async function refreshStatus() {
   document.getElementById("tBank").textContent = d.ticks.BANKNIFTY;
   document.getElementById("tFin").textContent = d.ticks.FINNIFTY;
   document.getElementById("tSensex").textContent = d.ticks.SENSEX;
+
+  const chgs = d.tick_changes || {};
+  applyTickerChipChg("cNifty", chgs.NIFTY);
+  applyTickerChipChg("cBank", chgs.BANKNIFTY);
+  applyTickerChipChg("cFin", chgs.FINNIFTY);
+  applyTickerChipChg("cSensex", chgs.SENSEX);
+
+  if (activeTab === "chart") {
+    renderIndexFetcherCard(document.getElementById("chartSym").value || "NIFTY");
+  }
   updatePcrMeter(d);
 
   const pill = document.getElementById("modePill");
@@ -1109,7 +1225,7 @@ async function saveRisk() {
 
 async function manualBuy(side) {
   const inst = document.getElementById("chartSym").value;
-  const qty = Number(document.getElementById("manQty").value) || 75;
+  const qty = Number(document.getElementById("manQty").value) || getLotSizeForSymbol(inst);
   const res = await api("/api/manual/order", "POST", { instrument: inst, side, qty });
   if (!res.ok) { alert(res.data.error || "Order failed"); }
   else { speakAlert(`${inst} ${side} order placed`); }
@@ -1138,6 +1254,7 @@ async function loadChart() {
   }
   const sym = document.getElementById("chartSym").value;
   const intv = document.getElementById("chartInt").value;
+  renderIndexFetcherCard(sym);
   const r = await api(`/api/chart?symbol=${sym}&interval=${intv}`);
   if (r.ok && r.data.candles) { candleSeries.setData(r.data.candles); chartObj.timeScale().fitContent(); }
 }
@@ -1146,6 +1263,10 @@ function downloadLatestApk() { window.open(APK_RELEASE_URL, "_blank"); }
 function checkAppUpdate() {
   document.getElementById("updMsg").textContent = `Current Version: ${APP_VERSION} — Latest APK ke liye 'Update APK' dabayein.`;
 }
+
+document.getElementById("manQty").addEventListener("input", e => {
+  e.target.dataset.userEdited = "1";
+});
 
 setupSwipeNavigation();
 initAuth();
