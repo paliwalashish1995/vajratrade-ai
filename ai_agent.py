@@ -4,15 +4,15 @@ import base64
 
 class VajraMultiRoleAgent:
     """
-    Role 1 (100% Local - No Gemini): Market Momentum & Fast Execution Signal
-    Role 2 (Local Defect Finder + Cloud Fix Advisor + Auto-Commit to GitHub)
+    Role 1 (100% Local - No Gemini): Market Momentum, Smart TSL & PCR/OI Analysis
+    Role 2 (Local Defect Finder + Fast Cloud Audit + Auto-Commit to GitHub)
     """
 
     @staticmethod
     def build_sanitized_audit_payload(runtime_meta: dict) -> dict:
         """STRICT PRIVACY SHIELD: Zero user/Demat/P&L data."""
         return {
-            "app_version": runtime_meta.get("app_version", "v2.5.0"),
+            "app_version": runtime_meta.get("app_version", "v2.6.0"),
             "error_log_count": int(runtime_meta.get("error_count", 0)),
             "warn_log_count": int(runtime_meta.get("warn_count", 0)),
             "db_backend": runtime_meta.get("db_backend", "Firebase"),
@@ -50,33 +50,54 @@ class VajraMultiRoleAgent:
         weaknesses = VajraMultiRoleAgent.detect_local_weaknesses(safe_payload)
 
         prompt = (
-            "You are a senior Android/Flask app engineer. "
-            "STRICT RULE: Do NOT talk about stock market, trading, or finance. "
-            "Our local app agent detected these exact technical weaknesses in our APK: "
-            f"{weaknesses} | Technical Status: {safe_payload}. "
-            "Give 3 short, direct fix instructions (nirdesh) in Hinglish to fix these weaknesses and make the APK faster and more professional."
+            "You are a senior Android/Flask engineer. "
+            "STRICT RULE: Do NOT talk about stock market or finance. Do NOT write any intro or thinking notes. "
+            f"Weaknesses: {weaknesses} | Status: {safe_payload}. "
+            "Output ONLY 3 numbered, short, direct fix instructions in Hinglish (max 1 line each)."
         )
 
-        # 1. GEMINI AI (Google AI Studio - Auto-Try v1 & v1beta)
+        # 1. GEMINI AI (Google AI Studio - Fast Flash Priority + 45s Timeout)
         if provider == "gemini_ai":
             api_key = os.environ.get("GEMINI_API_KEY", "").strip()
             if not api_key:
                 return {"ok": False, "connected": False, "report": "Render par GEMINI_API_KEY set nahi hai."}
             try:
                 last_err = "Koi active model nahi mila"
-                for api_ver in ("v1", "v1beta"):
+                for api_ver in ("v1beta", "v1"):
                     r_list = requests.get(f"https://generativelanguage.googleapis.com/{api_ver}/models?key={api_key}", timeout=15)
                     if r_list.status_code != 200:
                         last_err = f"List HTTP {r_list.status_code} ({api_ver})"
                         continue
-                    for m in r_list.json().get("models", []):
-                        if "generateContent" not in m.get("supportedGenerationMethods", []):
-                            continue
-                        name = m.get("name", "")
+
+                    valid = [
+                        m.get("name", "")
+                        for m in r_list.json().get("models", [])
+                        if "generateContent" in m.get("supportedGenerationMethods", [])
+                    ]
+                    # Fast flash/lite models ko sabse pehle try karein
+                    valid.sort(key=lambda n: (
+                        0 if "flash-lite" in n.lower() else
+                        1 if "2.0-flash" in n.lower() else
+                        2 if "1.5-flash" in n.lower() else
+                        3 if "flash" in n.lower() else 4
+                    ))
+
+                    for name in valid[:4]:
                         url = f"https://generativelanguage.googleapis.com/{api_ver}/{name}:generateContent?key={api_key}"
-                        r = requests.post(url, json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=25)
+                        payload = {
+                            "contents": [{"parts": [{"text": prompt}]}],
+                            "generationConfig": {"maxOutputTokens": 250}
+                        }
+                        try:
+                            r = requests.post(url, json=payload, timeout=45)
+                        except requests.Timeout:
+                            last_err = f"Timeout ({name})"
+                            continue
                         if r.status_code == 200:
-                            text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
+                            parts = r.json()["candidates"][0]["content"]["parts"]
+                            text = "\n".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+                            if not text:
+                                text = parts[-1].get("text", "").strip()
                             return {
                                 "ok": True,
                                 "connected": True,
@@ -99,7 +120,7 @@ class VajraMultiRoleAgent:
                     endpoint,
                     headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                     json={"contents": [{"role": "user", "parts": [{"text": prompt}]}]},
-                    timeout=25
+                    timeout=45
                 )
                 if r.status_code == 200:
                     text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
@@ -126,7 +147,7 @@ class VajraMultiRoleAgent:
                         "max_tokens": 350,
                         "messages": [{"role": "user", "content": prompt}]
                     },
-                    timeout=25
+                    timeout=45
                 )
                 if r.status_code == 200:
                     text = r.json()["content"][0]["text"]
@@ -156,6 +177,30 @@ class VajraMultiRoleAgent:
             "momentum_pct": best_chg,
             "execution_mode": speed_mode
         }
+
+    @staticmethod
+    def calculate_trailing_sl(entry_price: float, current_price: float, current_sl: float, trail_pct: float = 0.5) -> dict:
+        """Smart Trailing Stop-Loss: Profit badhne par SL apne aap upar lock karta hai."""
+        if current_price <= entry_price:
+            return {"new_sl": current_sl, "updated": False}
+        candidate_sl = round(current_price * (1.0 - trail_pct / 100.0), 2)
+        if candidate_sl > current_sl:
+            return {"new_sl": candidate_sl, "updated": True}
+        return {"new_sl": current_sl, "updated": False}
+
+    @staticmethod
+    def analyze_pcr_oi(call_oi: float, put_oi: float) -> dict:
+        """Live PCR & OI Pressure Meter logic."""
+        if call_oi <= 0:
+            return {"pcr": 1.0, "sentiment": "NEUTRAL"}
+        pcr = round(put_oi / call_oi, 2)
+        if pcr >= 1.25:
+            sentiment = "BULLISH"
+        elif pcr <= 0.75:
+            sentiment = "BEARISH"
+        else:
+            sentiment = "SIDEWAYS"
+        return {"pcr": pcr, "sentiment": sentiment}
 
     @staticmethod
     def auto_commit_to_github(file_path: str, new_code: str, commit_msg: str = "AI Agent Auto-Fix") -> dict:
@@ -189,4 +234,3 @@ class VajraMultiRoleAgent:
             return {"ok": False, "msg": f"GitHub Error {r_put.status_code}: {r_put.text[:100]}"}
         except Exception as e:
             return {"ok": False, "msg": f"Commit Failed: {str(e)[:80]}"}
-    
