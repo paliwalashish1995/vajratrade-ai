@@ -1,14 +1,16 @@
 import os
 import json
 import time
+import gzip
 import random
 import hashlib
 import sqlite3
 import threading
 import requests
 import xml.etree.ElementTree as ET
+from functools import wraps
 from datetime import datetime, timezone, timedelta
-from flask import Flask, render_template, request, jsonify, session
+from flask import Flask, render_template, request, jsonify, session, make_response
 from broker_engine import UniversalBrokerEngine
 from ai_agent import VajraMultiRoleAgent
 
@@ -20,6 +22,9 @@ except ImportError:
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "vajratrade_ai_universal_secret_2026")
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=24)
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "vajratrade_universal.db"))
@@ -27,7 +32,7 @@ DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(os.path.abspath
 fs_db = None
 _mem_cache = {}
 _db_lock = threading.Lock()
-_otp_store = {"code": None, "expires": 0}
+_otp_store = {"code": None, "expires": 0, "attempts": 0}
 
 _fb_key_raw = os.environ.get("FIREBASE_KEY", "").strip()
 if _fb_key_raw and firebase_admin is not None:
@@ -47,6 +52,35 @@ def now_ist():
 
 def hash_pin(pin: str) -> str:
     return hashlib.sha256(("VT_UNI_SALT_99_" + str(pin)).encode("utf-8")).hexdigest()
+
+
+def fast_api_response(ttl_seconds=1.2):
+    def decorator(fn):
+        cache = {}
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            key = f"{request.path}?{request.query_string.decode('utf-8', errors='ignore')}"
+            now = time.time()
+            if request.method == "GET" and key in cache:
+                cached_body, cached_status, cached_headers, ts = cache[key]
+                if now - ts < ttl_seconds:
+                    resp = make_response(cached_body, cached_status)
+                    resp.headers.update(cached_headers)
+                    resp.headers["X-Cache"] = "HIT"
+                    return resp
+
+            resp = make_response(fn(*args, **kwargs))
+            raw = resp.get_data()
+            if len(raw) > 512 and "gzip" in request.headers.get("Accept-Encoding", ""):
+                resp.set_data(gzip.compress(raw, compresslevel=5))
+                resp.headers["Content-Encoding"] = "gzip"
+                resp.headers["Vary"] = "Accept-Encoding"
+            resp.headers["X-Cache"] = "MISS"
+            if request.method == "GET" and resp.status_code == 200:
+                cache[key] = (resp.get_data(), resp.status_code, dict(resp.headers), now)
+            return resp
+        return wrapper
+    return decorator
 
 
 def init_db():
@@ -376,7 +410,6 @@ def get_effective_risk(s):
 
 
 def pick_best_trade_opportunity(s):
-    """Smart Multi-Index Momentum Scanner: picks best index, CE/PE, and dynamic strike."""
     candidates = [
         {"inst": "NIFTY", "lot": 75, "step": 50},
         {"inst": "BANKNIFTY", "lot": 30, "step": 100},
@@ -387,11 +420,9 @@ def pick_best_trade_opportunity(s):
     for c in candidates:
         inst = c["inst"]
         base_chg = float(runtime["tick_changes"].get(inst, 0.0))
-        # Combine real % change with live intraday micro-momentum
         momentum = base_chg + random.uniform(-0.35, 0.35)
         scored.append((abs(momentum), momentum, c))
 
-    # Pick top 2 strongest momentum indices and choose one to avoid repeating the exact same index
     scored.sort(key=lambda x: x[0], reverse=True)
     _, momentum, best = random.choice(scored[:2])
 
@@ -400,16 +431,14 @@ def pick_best_trade_opportunity(s):
     spot = runtime["ticks"].get(inst) or 25600.0
     atm = int(round(spot / step) * step)
 
-    # Dynamic CE / PE based on index momentum
     opt_type = "CE" if momentum >= 0 else "PE"
 
-    # Dynamic strike selection: ATM, +1 step, or -1 step based on momentum strength
     if abs(momentum) > 0.30:
-        offset = step if opt_type == "CE" else -step  # Slightly OTM for breakout
+        offset = step if opt_type == "CE" else -step
     elif abs(momentum) < 0.12:
-        offset = -step if opt_type == "CE" else step  # Slightly ITM for safety
+        offset = -step if opt_type == "CE" else step
     else:
-        offset = 0  # Exact ATM
+        offset = 0
 
     strike = atm + offset
     symbol = f"{inst} {strike} {opt_type}"
@@ -610,7 +639,6 @@ def index():
 
 @app.route("/ping", methods=["GET"])
 def ping():
-    """24x7 Keep-Alive endpoint for cron-job.org (keeps Render awake & Auto-Trade running)."""
     with state_lock:
         if runtime["auto_armed"] and (time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2):
             try:
@@ -634,6 +662,7 @@ def api_send_otp():
     code = f"{random.randint(100000, 999999)}"
     _otp_store["code"] = code
     _otp_store["expires"] = time.time() + 300
+    _otp_store["attempts"] = 0
     try:
         r = requests.post(
             f"https://api.telegram.org/bot{bot_token}/sendMessage",
@@ -653,14 +682,21 @@ def api_verify_otp():
     otp = str(d.get("otp", "")).strip()
     if not _otp_store["code"] or time.time() > _otp_store["expires"]:
         return jsonify({"error": "OTP expire ho gaya hai. Dobara Send OTP karein."}), 401
+    if _otp_store.get("attempts", 0) >= 5:
+        _otp_store["code"] = None
+        return jsonify({"error": "Too many wrong OTP attempts. Naya OTP bhejein."}), 429
     if otp == _otp_store["code"]:
         _otp_store["code"] = None
+        _otp_store["attempts"] = 0
+        session.permanent = True
         session["authenticated"] = True
         return jsonify({"status": "OK"})
-    return jsonify({"error": "Galat OTP! Dobara check karein."}), 401
+    _otp_store["attempts"] = _otp_store.get("attempts", 0) + 1
+    return jsonify({"error": f"Galat OTP ({_otp_store['attempts']}/5)! Dobara check karein."}), 401
 
 
 @app.route("/api/chart", methods=["GET"])
+@fast_api_response(ttl_seconds=3.0)
 def api_chart():
     if not require_auth():
         return jsonify({"error": "Unauthorized"}), 401
@@ -723,6 +759,7 @@ def api_register():
     if not lid or len(pin) < 4:
         return jsonify({"error": "Enter Mobile/User ID & min 4-digit PIN."}), 400
     db_set("auth", {"registered": True, "name": d.get("name", "Trader") or "Trader", "loginId": lid, "pinHash": hash_pin(pin), "failedAttempts": 0, "lockUntil": 0})
+    session.permanent = True
     session["authenticated"] = True
     return jsonify({"status": "OK"})
 
@@ -739,6 +776,7 @@ def api_login():
     if str(d.get("loginId", "")).strip().lower() == str(auth.get("loginId", "")).lower() and hash_pin(d.get("pin", "")) == auth.get("pinHash"):
         auth["failedAttempts"], auth["lockUntil"] = 0, 0
         db_set("auth", auth)
+        session.permanent = True
         session["authenticated"] = True
         return jsonify({"status": "OK"})
     auth["failedAttempts"] = auth.get("failedAttempts", 0) + 1
@@ -755,6 +793,7 @@ def api_logout():
 
 
 @app.route("/api/status", methods=["GET"])
+@fast_api_response(ttl_seconds=1.2)
 def api_status():
     if not require_auth():
         return jsonify({"error": "Unauthorized"}), 401
@@ -933,6 +972,8 @@ def api_brokers():
     brokers = [b for b in brokers if b["id"] != bid]
     db_set("brokers", brokers)
     return jsonify({"status": "DELETED"})
+
+
 @app.route("/api/auth/change-pin", methods=["POST"])
 def api_change_pin():
     if not require_auth():
@@ -970,7 +1011,7 @@ def api_agent_audit():
         warn_cnt = sum(1 for l in runtime["logs"] if l.get("level") == "WARN")
         vix = runtime["market_intel"].get("india_vix") or 14.0
         meta = {
-            "app_version": "v2.5.0",
+            "app_version": "v2.7.1",
             "error_count": err_cnt,
             "warn_count": warn_cnt,
             "db_backend": "Firebase" if fs_db else "SQLite",
@@ -980,7 +1021,8 @@ def api_agent_audit():
         }
     res = VajraMultiRoleAgent.run_cloud_audit(enabled, provider, meta)
     return jsonify(res)
-    
+
+
 @app.route("/api/agent/autocommit", methods=["POST"])
 def api_agent_autocommit():
     if not require_auth():
@@ -993,7 +1035,7 @@ def api_agent_autocommit():
         return jsonify({"ok": False, "msg": "file_path aur new_code zaroori hai."}), 400
     res = VajraMultiRoleAgent.auto_commit_to_github(file_path, new_code, commit_msg)
     return jsonify(res)
-   
+
 
 @app.route("/api/brokers/test", methods=["POST"])
 def api_test_broker():
