@@ -5,7 +5,7 @@ import base64
 class VajraMultiRoleAgent:
     """
     Role 1 (100% Local - No Gemini): Market Momentum, Smart TSL & PCR/OI Analysis
-    Role 2 (Local Defect Finder + Fast Cloud Audit + Auto-Commit to GitHub)
+    Role 2 (Local Defect Finder + Exact Flask/WebView Cloud Audit + Auto-Commit to GitHub)
     """
 
     @staticmethod
@@ -34,7 +34,7 @@ class VajraMultiRoleAgent:
         if not safe_payload["keep_alive_active"]:
             weaknesses.append("24x7 Keep-Alive ping inactive hai.")
         if not weaknesses:
-            weaknesses.append("Abhi koi critical error nahi hai; APK speed, UI polish aur security upgrade suggest karein.")
+            weaknesses.append("Abhi koi critical error nahi hai; Flask API speed, WebView UI polish aur Firebase security upgrade suggest karein.")
         return weaknesses
 
     @staticmethod
@@ -50,10 +50,14 @@ class VajraMultiRoleAgent:
         weaknesses = VajraMultiRoleAgent.detect_local_weaknesses(safe_payload)
 
         prompt = (
-            "You are a senior Android/Flask engineer. "
-            "STRICT RULE: Do NOT talk about stock market or finance. Do NOT write any intro or thinking notes. "
-            f"Weaknesses: {weaknesses} | Status: {safe_payload}. "
-            "Output ONLY 3 numbered, short, direct fix instructions in Hinglish (max 1 line each)."
+            "You are a senior Python Flask + Android WebView + Firebase engineer. "
+            "APP STACK: Python Flask backend on Render, HTML/JS frontend (templates/index.html) wrapped in Android WebView APK, Firebase DB. "
+            "STRICT RULES: "
+            "1) Do NOT mention Jetpack Compose, Kotlin, or ProGuard. "
+            "2) Do NOT talk about stock market, trading, or finance. "
+            "3) Do NOT write any intro or thinking notes. "
+            f"Detected Weaknesses: {weaknesses} | Status: {safe_payload}. "
+            "Output ONLY 3 numbered, short, direct fix instructions in Hinglish (max 1 line each) specific to Flask, HTML/JS WebView, or Firebase."
         )
 
         # 1. GEMINI AI (Google AI Studio - Fast Flash Priority + 45s Timeout)
@@ -74,7 +78,6 @@ class VajraMultiRoleAgent:
                         for m in r_list.json().get("models", [])
                         if "generateContent" in m.get("supportedGenerationMethods", [])
                     ]
-                    # Fast flash/lite models ko sabse pehle try karein
                     valid.sort(key=lambda n: (
                         0 if "flash-lite" in n.lower() else
                         1 if "2.0-flash" in n.lower() else
