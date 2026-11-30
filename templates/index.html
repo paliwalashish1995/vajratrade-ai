@@ -8,6 +8,7 @@
 <style>
   :root { --bg:#090d16; --card:#111827; --card2:#161f33; --border:#1f2937; --text:#f3f4f6; --muted:#9ca3af; --green:#10b981; --red:#ef4444; --amber:#f59e0b; --blue:#3b82f6; }
   * { box-sizing:border-box; margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  html, body { overscroll-behavior-y: none; }
   body { background:var(--bg); color:var(--text); padding-bottom:76px; -webkit-tap-highlight-color:transparent; }
   .hidden { display:none !important; }
   .topbar { position:sticky; top:0; z-index:40; background:#0b1120; border-bottom:1px solid var(--border); padding:10px 12px; }
@@ -316,7 +317,7 @@
   <!-- TAB 5: PROFESSIONAL PROFILE, AI AGENT, SECURITY, LANGUAGE, APK & HISTORY -->
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.4</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.5</span></div>
       <div class="row-item" onclick="event.stopPropagation()">
         <div>
           <div id="profName" style="font-weight:700; font-size:15px;">Trader</div>
@@ -386,7 +387,7 @@
 
     <!-- APK UPDATE -->
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.4</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.5</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -415,7 +416,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.7.4";
+const APP_VERSION = "v2.7.5";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 75, BANKNIFTY: 30, FINNIFTY: 65, SENSEX: 20 };
 let isRegMode = false, currentMode = "PAPER", isArmed = false, riskLoaded = false, pollTimer = null;
