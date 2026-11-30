@@ -53,6 +53,9 @@
   .ai-box { background:#0b1324; border:1px solid #1e3a8a; border-radius:10px; padding:10px; font-size:12px; line-height:1.5; white-space:pre-wrap; margin-top:8px; }
   .pcr-bar-wrap { height:10px; background:#ef4444; border-radius:999px; overflow:hidden; margin:8px 0; display:flex; }
   .pcr-bar-bull { background:#10b981; height:100%; transition:width .4s ease; }
+  .btn, .pill, .nav button { transition: transform .12s ease, opacity .15s ease; }
+  .btn:active, .pill:active, .nav button:active { transform: scale(0.96); opacity: 0.85; }
+  .card { transition: border-color .2s ease; }
 </style>
 </head>
 <body>
@@ -205,8 +208,8 @@
         <div><label>Base Stop-Loss (%)</label><input id="setSl" type="number" class="inp"></div>
         <div><label>Base Target (%)</label><input id="setTgtPct" type="number" class="inp"></div>
         <div><label>Trailing SL (%)</label><input id="setTsl" type="number" class="inp"></div>
-        <div><label>Market Open (IST)</label><input id="setOpen" class="inp"></div>
-        <div><label>Market Close (IST)</label><input id="setClose" class="inp"></div>
+        <div><label>Market Open (IST)</label><input id="setOpen" type="number" class="inp"></div>
+        <div><label>Market Close (IST)</label><input id="setClose" type="number" class="inp"></div>
       </div>
       <label class="chk-row"><input id="setAiRisk" type="checkbox"> AI Auto-Dynamic Risk (VIX & News)</label>
       <label class="chk-row"><input id="set247" type="checkbox"> 24x7 Paper Mode</label>
@@ -246,7 +249,7 @@
   <!-- TAB 5: PROFESSIONAL PROFILE, AI AGENT, SECURITY, LANGUAGE, APK & HISTORY -->
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.0</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span class="badge badge-g">v2.7.1</span></div>
       <div class="row-item">
         <div>
           <div id="profName" style="font-weight:700; font-size:15px;">Trader</div>
@@ -316,7 +319,7 @@
 
     <!-- APK UPDATE -->
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.0</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">Latest: v2.7.1</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -345,7 +348,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.7.0";
+const APP_VERSION = "v2.7.1";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 let isRegMode = false, currentMode = "PAPER", isArmed = false, riskLoaded = false;
 let chartObj = null, candleSeries = null, prevNifty = null;
@@ -368,7 +371,7 @@ function speakAlert(msg) {
 function updatePcrMeter(d) {
   let pcr = d.pcr ? Number(d.pcr) : null;
   if (!pcr) {
-    const cur = Number(d.ticks?.NIFTY || 0);
+    const cur = Number((d.ticks && d.ticks.NIFTY) || 0);
     if (prevNifty && cur) {
       const diff = (cur - prevNifty) / prevNifty * 100;
       pcr = Math.max(0.55, Math.min(1.65, Number((1.0 + diff * 18).toFixed(2))));
@@ -517,7 +520,7 @@ async function sendTelegramOtp() {
 
 async function verifyTelegramOtp() {
   const otp = document.getElementById("authOtp").value;
-    const res = await api("/api/auth/verify-otp", "POST", { otp });
+  const res = await api("/api/auth/verify-otp", "POST", { otp });
   if (res.ok) { showApp(); } else { document.getElementById("authMsg").textContent = res.data.error || "Invalid OTP"; }
 }
 
