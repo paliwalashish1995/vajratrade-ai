@@ -5,6 +5,15 @@ on:
   push:
     branches:
       - main
+    paths:
+      - '.github/workflows/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -24,6 +33,12 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Keep same signing key (so APK updates install over old app)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: vajratrade-debug-keystore-v1
+
       - name: Create Capacitor Native Wrapper
         run: |
           mkdir -p android-wrapper/www
@@ -41,8 +56,8 @@ jobs:
               webDir: "www",
               server: {
                 url: "https://vajratrade-ai.onrender.com",
-                cleartext: true,
-                allowNavigation: ["*"]
+                cleartext: false,
+                allowNavigation: ["vajratrade-ai.onrender.com"]
               }
             };
             fs.writeFileSync("capacitor.config.json", JSON.stringify(cfg, null, 2));
@@ -54,9 +69,18 @@ jobs:
           cd android-wrapper/android
           chmod +x gradlew
           ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../../VajraTrade-AI.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: VajraTrade-AI-APK
-          path: android-wrapper/android/app/build/outputs/apk/debug/app-debug.apk
+          path: VajraTrade-AI.apk
+
+      - name: Publish Release (for the in-app Update APK button)
+        if: github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: VajraTrade AI Build ${{ github.run_number }}
+          files: VajraTrade-AI.apk
