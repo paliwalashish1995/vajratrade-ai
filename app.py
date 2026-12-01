@@ -32,7 +32,8 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v2.9.0"
+APP_VERSION = "v2.9.1"
+APP_START_TS = __import__("time").time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DB_PATH", os.path.join(BASE_DIR, "vajratrade_universal.db"))
@@ -1267,7 +1268,7 @@ def api_status():
             "closed_trades": closed_all[:30],
             "logs": runtime["logs"][:40], "ticks": runtime["ticks"], "tick_changes": runtime["tick_changes"],
             "market_source": runtime.get("market_source", "LIVE"),
-            "feed_age_sec": int(time.time() - runtime.get("last_market_fetch_ts", 0.0)) if runtime.get("last_market_fetch_ts") else None,
+            "feed_age_sec": int(time.time() - (runtime.get("last_market_fetch_ts") or APP_START_TS)),
             "market_intel": runtime["market_intel"],
             "effective_risk": {"sl": eff_sl, "tgt": eff_tgt, "tsl": eff_tsl},
             "settings": s, "brokers": [public_broker(b) for b in brokers],
