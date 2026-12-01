@@ -156,12 +156,19 @@ class UniversalBrokerEngine:
             if not url:
                 continue
             try:
-                resp = _HTTP.get(url, timeout=60)
+                resp = _HTTP.get(url, timeout=90, stream=True)
                 resp.raise_for_status()
-                reader = csv.DictReader(io.StringIO(resp.content.decode("utf-8", errors="ignore")))
+                lines = resp.iter_lines(decode_unicode=True)
+                header = next(csv.reader([next(lines)]))
+                header = [h.strip() for h in header]
+                keys = tuple(n for n in names_by_seg[sg])
                 rows = {}
-                for raw in reader:
-                    row = {str(k).strip(): (v or "").strip() for k, v in raw.items() if k is not None}
+                for line in lines:
+                    # Tez filter: sirf index wali lines ko hi CSV parse karo (Free CPU bachane ke liye)
+                    if not line or not any(k in line for k in keys):
+                        continue
+                    vals = next(csv.reader([line]))
+                    row = {header[i]: (vals[i] or "").strip() for i in range(min(len(header), len(vals)))}
                     name = row.get("pSymbolName", "").upper()
                     opt = row.get("pOptionType", "").upper()
                     if name not in names_by_seg[sg] or opt not in ("CE", "PE"):
