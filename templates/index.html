@@ -415,6 +415,7 @@
   <div id="tab-demat" class="wrap hidden">
     <div class="card">
       <div class="card-title"><span>🏦 Connected Demat Accounts</span></div>
+      <div id="scripBox" class="muted" style="margin-bottom:10px;">📄 Kotak Scrip Master: --</div>
       <div id="brokerList" class="muted">Loading...</div>
     </div>
     <div class="card">
@@ -1131,6 +1132,11 @@ async function refreshStatus() {
     const activeBrokers = brokers.filter(b => b.trade_permission);
     setText("permSummary", activeBrokers.length ? activeBrokers.map(b => String(b.broker_name || "").split(" ")[0]).join(", ") + " ON" : "None ON");
     setText("encStatus", d.encryption || "--");
+    if (d.scrip_status) {
+      const sb = $("scripBox");
+      sb.textContent = `📄 Kotak Scrip Master: ${d.scrip_status.ok ? "✅ " : "⏳ "}${d.scrip_status.msg} (${d.scrip_status.at})`;
+      sb.style.color = d.scrip_status.ok ? "#6ee7b7" : "#fbbf24";
+    }
 
     const ticks = d.ticks || {};
     setText("tNifty", ticks.NIFTY ? money(ticks.NIFTY) : "--");
@@ -1311,13 +1317,20 @@ async function saveRisk() {
   refreshStatus();
 }
 
+let manualBusy = false;
 async function manualBuy(side) {
+  if (manualBusy) return;
   const inst = $("chartSym").value;
   const lot = getLotSizeForSymbol(inst);
   const qty = Number($("manQty").value) || lot;
   if (qty % lot !== 0) { alert(`${inst} me quantity ${lot} ke multiple me daalein.`); return; }
   if (currentMode === "LIVE" && !confirm(`LIVE ORDER: ${inst} ${side} x${qty}. Pakka?`)) return;
-  const res = await api("/api/manual/order", "POST", { instrument: inst, side, qty });
+  manualBusy = true;
+  const btns = document.querySelectorAll('button[onclick^="manualBuy"]');
+  btns.forEach(b => { b.disabled = true; });
+  let res;
+  try { res = await api("/api/manual/order", "POST", { instrument: inst, side, qty }); }
+  finally { setTimeout(() => { manualBusy = false; btns.forEach(b => { b.disabled = false; }); }, 2000); }
   if (!res.ok) alert(res.data.error || "Order failed");
   else speakAlert(`${inst} ${side} order placed`);
   refreshStatus();
