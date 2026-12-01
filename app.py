@@ -32,7 +32,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v2.9.1"
+APP_VERSION = "v2.9.2"
 APP_START_TS = __import__("time").time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -338,7 +338,10 @@ HTTP_HEADERS = {
 }
 _http = requests.Session()
 _http.headers.update(HTTP_HEADERS)
-_pool = ThreadPoolExecutor(max_workers=8)
+_pool = ThreadPoolExecutor(max_workers=8)       # sirf Yahoo quotes
+_slow_pool = ThreadPoolExecutor(max_workers=3)  # NSE / News (ye kabhi-kabhi latak jaate hain)
+FEED_DIAG = {"yahoo": "--", "nse": "--", "yahoo_block_until": 0.0}
+_feed_times = {"extras": 0.0, "news": 0.0}
 
 INDEX_YAHOO = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "FINNIFTY": "NIFTY_FIN_SERVICE.NS", "SENSEX": "^BSESN"}
 EXTRA_YAHOO = {"VIX": "^INDIAVIX", "NAS": "^IXIC", "CRUDE": "CL=F", "USDINR": "INR=X"}
@@ -356,33 +359,61 @@ def map_yahoo_symbol(sym):
 
 
 def fetch_yahoo_quote(symbol):
+    if time.time() < FEED_DIAG["yahoo_block_until"]:
+        return None, None
     encoded = requests.utils.quote(symbol, safe="")
     for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
         try:
-            r = _http.get(f"https://{host}/v8/finance/chart/{encoded}?interval=1d&range=5d", timeout=4)
+            r = _http.get(f"https://{host}/v8/finance/chart/{encoded}?interval=1d&range=5d", timeout=(3, 4))
             if r.status_code == 200:
                 meta = r.json()["chart"]["result"][0]["meta"]
                 price = meta.get("regularMarketPrice")
                 prev = meta.get("chartPreviousClose") or meta.get("previousClose") or price
                 if price and float(price) > 0:
+                    FEED_DIAG["yahoo"] = "OK"
                     chg_pct = round(((price - prev) / prev) * 100.0, 2) if prev else 0.0
                     return round(float(price), 2), chg_pct
-        except Exception:
+            else:
+                FEED_DIAG["yahoo"] = f"HTTP {r.status_code}"
+                if r.status_code == 429:
+                    # Yahoo ne rok diya: 2 minute ke liye request band (warna block lamba ho jata hai)
+                    FEED_DIAG["yahoo_block_until"] = time.time() + 120
+                    return None, None
+        except Exception as e:
+            FEED_DIAG["yahoo"] = type(e).__name__
             continue
     return None, None
 
 
 def fast_quotes(sym_map):
     futures = {name: _pool.submit(fetch_yahoo_quote, ysym) for name, ysym in sym_map.items()}
-    out = {}
+    out, deadline = {}, time.time() + 12
     for name, fut in futures.items():
         try:
-            p, c = fut.result(timeout=9)
+            p, c = fut.result(timeout=max(0.1, deadline - time.time()))
             if p:
                 out[name] = (p, c)
         except Exception:
             pass
     return out
+
+
+_pending = {}
+
+
+def _with_deadline(fn, seconds, label):
+    """Function ko alag thread me chalao; atak jaye to chhod kar aage badho (loop kabhi nahi atkega)."""
+    old = _pending.get(label)
+    if old is not None and not old.done():
+        FEED_DIAG[label] = "STILL STUCK"
+        return None
+    fut = _slow_pool.submit(fn)
+    _pending[label] = fut
+    try:
+        return fut.result(timeout=seconds)
+    except Exception:
+        FEED_DIAG[label] = "TIMEOUT"
+        return None
 
 
 def fetch_nse_indices():
@@ -426,8 +457,16 @@ def fetch_live_news():
 
 
 def sync_market_data_once(include_news=True):
-    news_fut = _pool.submit(fetch_live_news) if include_news else None
-    q = fast_quotes({**INDEX_YAHOO, **EXTRA_YAHOO})
+    now = time.time()
+    want = dict(INDEX_YAHOO)
+    if now - _feed_times["extras"] > 120:   # VIX/Nasdaq/Crude/USDINR har 2 min (Yahoo par kam bojh)
+        want.update(EXTRA_YAHOO)
+        _feed_times["extras"] = now
+    news_fut = None
+    if include_news and now - _feed_times["news"] > 300:  # news har 5 min
+        _feed_times["news"] = now
+        news_fut = _slow_pool.submit(fetch_live_news)
+    q = fast_quotes(want)
 
     updated_ticks, updated_chgs = {}, {}
     source_used = "CACHED"
@@ -436,7 +475,13 @@ def sync_market_data_once(include_news=True):
             updated_ticks[n], updated_chgs[n] = q[n][0], (q[n][1] or 0.0)
             source_used = "YAHOO"
 
-    nse_data = fetch_nse_indices() if len(updated_ticks) < 3 else {}
+    nse_data = {}
+    if len(updated_ticks) < 3:
+        nse_data = _with_deadline(fetch_nse_indices, 12, "nse") or {}
+        if nse_data:
+            FEED_DIAG["nse"] = "OK"
+        elif FEED_DIAG["nse"] != "TIMEOUT":
+            FEED_DIAG["nse"] = "NO DATA"
     for k in ("NIFTY", "BANKNIFTY", "FINNIFTY"):
         if k not in updated_ticks and k in nse_data:
             updated_ticks[k], updated_chgs[k] = nse_data[k]
@@ -450,7 +495,7 @@ def sync_market_data_once(include_news=True):
     news_items = []
     if news_fut:
         try:
-            news_items = news_fut.result(timeout=10)
+            news_items = news_fut.result(timeout=10) or []
         except Exception:
             news_items = []
 
@@ -463,7 +508,8 @@ def sync_market_data_once(include_news=True):
             news_score -= 5
 
     with state_lock:
-        runtime["last_market_fetch_ts"] = time.time()
+        if updated_ticks:
+            runtime["last_market_fetch_ts"] = time.time()
         runtime["market_source"] = source_used
         for k, v in updated_ticks.items():
             old_val = runtime["ticks"].get(k)
@@ -503,24 +549,30 @@ def sync_market_data_once(include_news=True):
 
 
 def real_market_data_loop():
-    last_err_log = 0.0
+    last_note, was_down = 0.0, False
     while True:
         try:
-            ticks, _src = sync_market_data_once(include_news=True)
-            if not ticks and time.time() - last_err_log > 300:
-                last_err_log = time.time()
-                with state_lock:
-                    add_log("Market feed: Yahoo/NSE se naya data nahi mila (5 min me dobara check).", "WARN")
+            ticks, src = sync_market_data_once(include_news=True)
+            if ticks:
+                if was_down:
+                    was_down = False
+                    with state_lock:
+                        add_log(f"Market feed wapas chalu ({src}).", "SUCCESS")
+            else:
+                was_down = True
+                if time.time() - last_note > 180:
+                    last_note = time.time()
+                    with state_lock:
+                        add_log(f"Market feed nahi mila — Yahoo: {FEED_DIAG['yahoo']} | NSE: {FEED_DIAG['nse']}. Dobara try ho raha hai.", "WARN")
         except Exception as e:
             print(f"Market loop error: {e}")
-            if time.time() - last_err_log > 300:
-                last_err_log = time.time()
+            if time.time() - last_note > 180:
+                last_note = time.time()
                 with state_lock:
                     add_log(f"Market loop error: {str(e)[:80]}", "ERROR")
         time.sleep(15)
 
 
-# ---------------------------------------------------------------- RISK & SIGNALS
 def get_effective_risk(s):
     sl = float(s.get("stop_loss_pct", 6.0))
     tgt = float(s.get("target_pct", 18.0))
