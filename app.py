@@ -502,11 +502,20 @@ def sync_market_data_once(include_news=True):
 
 
 def real_market_data_loop():
+    last_err_log = 0.0
     while True:
         try:
-            sync_market_data_once(include_news=True)
+            ticks, _src = sync_market_data_once(include_news=True)
+            if not ticks and time.time() - last_err_log > 300:
+                last_err_log = time.time()
+                with state_lock:
+                    add_log("Market feed: Yahoo/NSE se naya data nahi mila (5 min me dobara check).", "WARN")
         except Exception as e:
             print(f"Market loop error: {e}")
+            if time.time() - last_err_log > 300:
+                last_err_log = time.time()
+                with state_lock:
+                    add_log(f"Market loop error: {str(e)[:80]}", "ERROR")
         time.sleep(15)
 
 
@@ -917,24 +926,37 @@ def _acquire_engine_lock():
         return False
 
 
+SCRIP_STATUS = {"ok": False, "msg": "Kotak demat ON nahi hai (LIVE ke liye zaroori).", "at": "--"}
+
+
 def scrip_master_loop():
-    """Kotak scrip master background me load (trading lock ke bahar, taaki app slow na ho)."""
-    last_msg = ""
+    """Kotak scrip master background me load (trading lock ke bahar).
+    Safal hone par din me ek baar; fail hone par 15 min baad dobara (Free CPU bachane ke liye)."""
     warm = getattr(UniversalBrokerEngine, "warm_scrip_master", None)
+    loaded_day = ""
     while callable(warm):
+        wait = 120
         try:
-            for b in db_get("brokers", []):
-                if b.get("trade_permission") and str(b.get("broker_type", "")).upper() == "KOTAK_NEO":
-                    res = warm(decrypt_broker(b))
-                    msg = res.get("msg", "")
-                    if msg != last_msg and msg != "Scrip master already loaded.":
-                        last_msg = msg
-                        with state_lock:
-                            add_log(f"Kotak {msg}", "SUCCESS" if res.get("ok") else "WARN")
-                    break
+            today = now_ist().strftime("%Y-%m-%d")
+            kotak = [b for b in db_get("brokers", []) if b.get("trade_permission")
+                     and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"]
+            if not kotak:
+                SCRIP_STATUS.update(ok=False, msg="Kotak demat ON nahi hai (LIVE ke liye zaroori).", at="--")
+            elif loaded_day != today:
+                SCRIP_STATUS.update(ok=False, msg="Kotak scrip master load ho raha hai...", at=now_ist().strftime("%H:%M:%S"))
+                res = warm(decrypt_broker(kotak[0]))
+                ok = bool(res.get("ok"))
+                SCRIP_STATUS.update(ok=ok, msg="Kotak " + str(res.get("msg", "")), at=now_ist().strftime("%H:%M:%S"))
+                with state_lock:
+                    add_log(SCRIP_STATUS["msg"], "SUCCESS" if ok else "WARN")
+                if ok:
+                    loaded_day = today
+                else:
+                    wait = 900
         except Exception as e:
-            print(f"Scrip loop error: {e}")
-        time.sleep(120)
+            SCRIP_STATUS.update(ok=False, msg=f"Kotak scrip error: {str(e)[:80]}", at=now_ist().strftime("%H:%M:%S"))
+            wait = 900
+        time.sleep(wait)
 
 
 ENGINE_OWNER = _acquire_engine_lock()
@@ -1249,7 +1271,8 @@ def api_status():
             "market_intel": runtime["market_intel"],
             "effective_risk": {"sl": eff_sl, "tgt": eff_tgt, "tsl": eff_tsl},
             "settings": s, "brokers": [public_broker(b) for b in brokers],
-            "encryption": "ON" if _fernet else "OFF (requirements.txt me cryptography daalein)"
+            "encryption": "ON" if _fernet else "OFF (requirements.txt me cryptography daalein)",
+            "scrip_status": dict(SCRIP_STATUS)
         })
 
 
@@ -1271,6 +1294,11 @@ def api_manual_order():
         return jsonify({"error": f"{inst} ki quantity {LOT_MAP[inst]} ke multiple me honi chahiye (1 lot = {LOT_MAP[inst]})."}), 400
 
     with state_lock:
+        now_ts = time.time()
+        dup_key = f"{inst}|{opt_type}|{qty}"
+        if runtime.get("last_manual_key") == dup_key and now_ts - runtime.get("last_manual_ts", 0) < 5:
+            return jsonify({"error": "Same order abhi-abhi laga hai. Double order se bachne ke liye 5 second rukein."}), 429
+        runtime["last_manual_key"], runtime["last_manual_ts"] = dup_key, now_ts
         s = db_get("settings", DEFAULT_SETTINGS)
         brokers = db_get("brokers", DEFAULT_BROKERS)
         mode = s.get("mode", "PAPER")
