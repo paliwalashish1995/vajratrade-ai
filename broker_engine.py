@@ -1,10 +1,43 @@
+import io
+import os
+import re
+import csv
 import time
 import hmac
 import base64
 import struct
 import hashlib
 import json
+import threading
 import requests
+from datetime import datetime, timezone, timedelta
+
+_HTTP = requests.Session()
+_SYMBOL_RE = re.compile(r"^[A-Za-z0-9 _\-&]{3,40}$")
+MAX_ORDER_QTY = int(os.environ.get("MAX_ORDER_QTY", "2000"))
+_login_cache = {}
+_cache_lock = threading.Lock()
+_CACHE_TTL = 15 * 60
+
+# ---- Kotak Scrip Master (asli option symbol + token + lot size) ----
+IST = timezone(timedelta(hours=5, minutes=30))
+INDEX_SEGMENT = {"NIFTY": "nse_fo", "BANKNIFTY": "nse_fo", "FINNIFTY": "nse_fo", "SENSEX": "bse_fo"}
+ORDER_SOURCE = "NEOTRADEAPI"
+_scrip = {}            # seg -> {"day": "YYYY-MM-DD", "rows": {(name, strike, opt): [(expiry_date, ts, token, lot), ...]}}
+_scrip_lock = threading.Lock()
+_ltp_cache = {}        # token -> (ts, ltp)
+_OPT_RE = re.compile(r"^(NIFTY|BANKNIFTY|FINNIFTY|SENSEX)\s+(\d{3,6})\s+(CE|PE)$")
+
+
+def _today_ist():
+    return datetime.now(IST).date()
+
+
+def _parse_app_symbol(symbol):
+    m = _OPT_RE.match(str(symbol or "").strip().upper())
+    if not m:
+        return None
+    return m.group(1), int(m.group(2)), m.group(3)
 
 
 def generate_totp(secret: str) -> str:
@@ -14,8 +47,7 @@ def generate_totp(secret: str) -> str:
         padding = "=" * ((8 - len(clean) % 8) % 8)
         key = base64.b32decode(clean + padding, casefold=True)
         counter = int(time.time() // 30)
-        msg = struct.pack(">Q", counter)
-        digest = hmac.new(key, msg, hashlib.sha1).digest()
+        digest = hmac.new(key, struct.pack(">Q", counter), hashlib.sha1).digest()
         offset = digest[-1] & 0x0F
         code = (struct.unpack(">I", digest[offset:offset + 4])[0] & 0x7FFFFFFF) % 1000000
         return f"{code:06d}"
@@ -30,64 +62,182 @@ class UniversalBrokerEngine:
         if not totp_code:
             return {"ok": False, "msg": "Invalid TOTP Secret Key."}
 
-        # Support "MobileNumber,UCC" format (e.g. 8696829601,AB123)
-        if "," in cid:
-            parts = [p.strip() for p in cid.split(",", 1)]
-            raw_mob, ucc = parts[0], parts[1].upper()
-        else:
+        if "," not in cid:
             return {"ok": False, "msg": "Mobile Number ke baad comma lagakar UCC daalein (e.g. 8696829601,AB123)"}
-
-        mob = raw_mob if raw_mob.startswith("+91") else (f"+91{raw_mob}" if raw_mob.isdigit() and len(raw_mob) == 10 else raw_mob)
-        headers = {
-            "Authorization": consumer_key,
-            "neo-fin-key": "neotradeapi",
-            "Content-Type": "application/json"
-        }
-
+        raw_mob, ucc = [p.strip() for p in cid.split(",", 1)]
+        ucc = ucc.upper()
+        mob = raw_mob if raw_mob.startswith("+91") else (
+            f"+91{raw_mob}" if raw_mob.isdigit() and len(raw_mob) == 10 else raw_mob)
+        headers = {"Authorization": consumer_key, "neo-fin-key": "neotradeapi",
+                   "Content-Type": "application/json"}
         try:
-            # Step 1: TOTP Login
-            r1 = requests.post(
-                "https://mis.kotaksecurities.com/login/1.0/tradeApiLogin",
-                headers=headers,
-                json={"mobileNumber": mob, "ucc": ucc, "totp": totp_code},
-                timeout=10
-            )
+            r1 = _HTTP.post("https://mis.kotaksecurities.com/login/1.0/tradeApiLogin",
+                            headers=headers, json={"mobileNumber": mob, "ucc": ucc, "totp": totp_code},
+                            timeout=10)
             d1 = r1.json() if r1.text else {}
             data1 = d1.get("data") or {}
-            view_token = data1.get("token")
-            view_sid = data1.get("sid")
+            view_token, view_sid = data1.get("token"), data1.get("sid")
             if not (view_token and view_sid):
                 err = d1.get("error") or d1.get("message") or f"HTTP {r1.status_code}"
                 return {"ok": False, "msg": f"Kotak TOTP Login Failed: {err}"}
 
-            # Step 2: MPIN Validate
             h2 = dict(headers)
-            h2["Auth"] = view_token
-            h2["sid"] = view_sid
-            r2 = requests.post(
-                "https://mis.kotaksecurities.com/login/1.0/tradeApiValidate",
-                headers=h2,
-                json={"mpin": mpin},
-                timeout=10
-            )
+            h2["Auth"], h2["sid"] = view_token, view_sid
+            r2 = _HTTP.post("https://mis.kotaksecurities.com/login/1.0/tradeApiValidate",
+                            headers=h2, json={"mpin": mpin}, timeout=10)
             d2 = r2.json() if r2.text else {}
             data2 = d2.get("data") or {}
-            trade_token = data2.get("token")
-            trade_sid = data2.get("sid")
+            trade_token, trade_sid = data2.get("token"), data2.get("sid")
             base_url = data2.get("baseUrl") or "https://gw-napi.kotaksecurities.com"
             if not (trade_token and trade_sid):
                 err = d2.get("error") or d2.get("message") or f"HTTP {r2.status_code}"
                 return {"ok": False, "msg": f"Kotak MPIN Validate Failed: {err}"}
 
-            return {
-                "ok": True,
-                "msg": f"Kotak Neo LIVE Connected ({ucc})!",
-                "session_token": trade_token,
-                "sid": trade_sid,
-                "base_url": base_url
-            }
+            return {"ok": True, "msg": f"Kotak Neo LIVE Connected ({ucc})!",
+                    "session_token": trade_token, "sid": trade_sid, "base_url": base_url}
         except Exception as e:
             return {"ok": False, "msg": f"Kotak Server Error: {str(e)[:80]}"}
+
+    @staticmethod
+    def _kotak_login_cached(cid, consumer_key, mpin, totp_secret, force=False) -> dict:
+        """Login once, reuse for 15 min: faster orders, no TOTP reuse failures."""
+        ck = hashlib.sha256(f"{cid}|{consumer_key}".encode()).hexdigest()
+        with _cache_lock:
+            hit = _login_cache.get(ck)
+            if hit and not force and time.time() - hit[0] < _CACHE_TTL:
+                return hit[1]
+        res = UniversalBrokerEngine._kotak_live_login(cid, consumer_key, mpin, totp_secret)
+        with _cache_lock:
+            if res.get("ok"):
+                _login_cache[ck] = (time.time(), res)
+            else:
+                _login_cache.pop(ck, None)
+        return res
+
+    # ------------------------------------------------------------ SCRIP MASTER
+    @staticmethod
+    def _login_for(broker: dict) -> dict:
+        cid = str(broker.get("client_id", "")).strip()
+        api_key = str(broker.get("api_key", "")).strip()
+        mpin = str(broker.get("mpin", "")).strip()
+        totp = str(broker.get("totp_secret", "")).strip()
+        if str(broker.get("broker_type", "")).upper() != "KOTAK_NEO" or not (cid and api_key and mpin and totp):
+            return {"ok": False, "msg": "Sirf Kotak Neo (TOTP ke saath) supported hai."}
+        return UniversalBrokerEngine._kotak_login_cached(cid, api_key, mpin, totp)
+
+    @staticmethod
+    def warm_scrip_master(broker: dict, force: bool = False) -> dict:
+        """Roz ek baar Kotak scrip master CSV download karke sirf 4 index options yaad rakhta hai.
+        Ye network wala kaam hai — app ise background thread se chalata hai, trading lock ke andar nahi."""
+        login = UniversalBrokerEngine._login_for(broker)
+        if not login.get("ok"):
+            return {"ok": False, "msg": login.get("msg")}
+        api_key = str(broker.get("api_key", "")).strip()
+        today = _today_ist().isoformat()
+        need = sorted(set(INDEX_SEGMENT.values()))
+        with _scrip_lock:
+            if not force and all(_scrip.get(sg, {}).get("day") == today for sg in need):
+                return {"ok": True, "msg": "Scrip master already loaded."}
+        try:
+            r = _HTTP.get(f"{login['base_url'].rstrip('/')}/script-details/1.0/masterscrip/file-paths",
+                          headers={"Authorization": api_key}, timeout=15)
+            if r.status_code != 200:
+                return {"ok": False, "msg": f"Scrip master list HTTP {r.status_code}"}
+            paths = (r.json().get("data") or {}).get("filesPaths") or []
+        except Exception as e:
+            return {"ok": False, "msg": f"Scrip master error: {str(e)[:60]}"}
+
+        names_by_seg = {}
+        for name, sg in INDEX_SEGMENT.items():
+            names_by_seg.setdefault(sg, set()).add(name)
+        loaded = []
+        for sg in need:
+            url = next((u for u in paths if sg in str(u).lower()), None)
+            if not url:
+                continue
+            try:
+                resp = _HTTP.get(url, timeout=60)
+                resp.raise_for_status()
+                reader = csv.DictReader(io.StringIO(resp.content.decode("utf-8", errors="ignore")))
+                rows = {}
+                for raw in reader:
+                    row = {str(k).strip(): (v or "").strip() for k, v in raw.items() if k is not None}
+                    name = row.get("pSymbolName", "").upper()
+                    opt = row.get("pOptionType", "").upper()
+                    if name not in names_by_seg[sg] or opt not in ("CE", "PE"):
+                        continue
+                    try:
+                        strike = int(round(float(row.get("dStrikePrice;") or row.get("dStrikePrice") or 0) / 100.0))
+                        exp = datetime.fromtimestamp(int(float(row.get("pExpiryDate") or 0)), IST).date()
+                        lot = int(float(row.get("lLotSize") or 0))
+                    except (ValueError, OverflowError, OSError):
+                        continue
+                    ts, token = row.get("pTrdSymbol", ""), row.get("pSymbol", "")
+                    if strike <= 0 or lot <= 0 or not ts or not token:
+                        continue
+                    rows.setdefault((name, strike, opt), []).append((exp, ts, token, lot))
+                for v in rows.values():
+                    v.sort(key=lambda x: x[0])
+                if rows:
+                    with _scrip_lock:
+                        _scrip[sg] = {"day": today, "rows": rows}
+                    loaded.append(f"{sg}:{len(rows)}")
+            except Exception as e:
+                return {"ok": False, "msg": f"Scrip CSV ({sg}) error: {str(e)[:60]}"}
+        if not loaded:
+            return {"ok": False, "msg": "Scrip master me index options nahi mile."}
+        return {"ok": True, "msg": "Scrip master loaded (" + ", ".join(loaded) + ")"}
+
+    @staticmethod
+    def get_option_info(symbol: str):
+        """'NIFTY 25900 CE' -> sabse nazdeeki (aaj ya aage ki) expiry ka asli Kotak contract.
+        Network call nahi karta; scrip master pehle se loaded hona chahiye."""
+        parsed = _parse_app_symbol(symbol)
+        if not parsed:
+            return None
+        name, strike, opt = parsed
+        sg = INDEX_SEGMENT[name]
+        today = _today_ist()
+        with _scrip_lock:
+            book = _scrip.get(sg)
+            if not book or book.get("day") != today.isoformat():
+                return None
+            cands = book["rows"].get((name, strike, opt), [])
+        for exp, ts, token, lot in cands:
+            if exp >= today:
+                return {"seg": sg, "ts": ts, "token": token, "lot": lot, "expiry": exp.isoformat()}
+        return None
+
+    @staticmethod
+    def get_ltp(broker: dict, symbol: str):
+        """Asli option LTP Kotak quotes API se. Na mile to None (app tab LIVE trade rok deta hai)."""
+        info = UniversalBrokerEngine.get_option_info(symbol)
+        if not info:
+            return None
+        hit = _ltp_cache.get(info["token"])
+        if hit and time.time() - hit[0] < 1.0:
+            return hit[1]
+        login = UniversalBrokerEngine._login_for(broker)
+        if not login.get("ok"):
+            return None
+        neo = f"{info['seg']}|{info['token']}"
+        try:
+            r = _HTTP.get(f"{login['base_url'].rstrip('/')}/script-details/1.0/quotes/neosymbol/{neo}/ltp",
+                          headers={"Authorization": str(broker.get("api_key", "")).strip(),
+                                   "Content-Type": "application/x-www-form-urlencoded"}, timeout=3)
+            if r.status_code != 200:
+                return None
+            body = r.json()
+            items = body if isinstance(body, list) else (body.get("data") if isinstance(body, dict) else None)
+            for q in items or []:
+                if isinstance(q, dict) and str(q.get("exchange_token")) == str(info["token"]) and q.get("ltp") is not None:
+                    ltp = float(q["ltp"])
+                    if ltp > 0:
+                        _ltp_cache[info["token"]] = (time.time(), ltp)
+                        return ltp
+        except Exception:
+            return None
+        return None
 
     @staticmethod
     def test_connection(broker: dict) -> dict:
@@ -105,30 +255,19 @@ class UniversalBrokerEngine:
             if not (api_key and mpin):
                 return {"ok": False, "msg": "Kotak Neo ke liye Consumer Key (Token) aur MPIN zaroori hai."}
             if totp:
-                return UniversalBrokerEngine._kotak_live_login(cid, api_key, mpin, totp)
-            return {
-                "ok": True,
-                "msg": f"Kotak Neo ({cid}) Ready! (Live Orders ke liye TOTP Secret add karein)",
-                "session_token": access_token
-            }
+                return UniversalBrokerEngine._kotak_login_cached(cid, api_key, mpin, totp, force=True)
+            return {"ok": False,
+                    "msg": f"Kotak Neo ({cid}) details saved, par login test nahi hua. LIVE ke liye TOTP Secret add karein."}
 
         if btype == "ANGEL_ONE":
             if not (api_key and mpin and totp):
                 return {"ok": False, "msg": "Angel One ke liye API Key, MPIN aur TOTP Secret zaroori hai."}
-            return {
-                "ok": True,
-                "msg": f"Angel One ({cid}) Connected & Ready!",
-                "session_token": access_token
-            }
-
-        if not access_token:
+        elif not access_token:
             return {"ok": False, "msg": f"{btype} ke liye API Key / Access Token daalein."}
 
-        return {
-            "ok": True,
-            "msg": f"{btype} ({cid}) Connected & Ready!",
-            "session_token": access_token
-        }
+        # Angel/Dhan: asli login abhi implement nahi hai, isliye 'connected' nahi bolte.
+        return {"ok": False,
+                "msg": f"{btype} ({cid}) details saved, par LIVE login verify nahi hua. LIVE orders sirf Kotak Neo se."}
 
     @staticmethod
     def place_live_order(broker: dict, symbol: str, side: str, qty: int, price: float) -> dict:
@@ -138,57 +277,62 @@ class UniversalBrokerEngine:
         mpin = str(broker.get("mpin", "")).strip()
         totp = str(broker.get("totp_secret", "")).strip()
 
-        if btype == "KOTAK_NEO":
-            if not (api_key and mpin and totp):
-                return {"status": "FAILED", "msg": "Kotak Live Order ke liye TOTP Secret zaroori hai."}
+        side = str(side).upper()
+        symbol = str(symbol or "").strip()
+        try:
+            qty = int(qty)
+        except Exception:
+            return {"status": "FAILED", "msg": "Qty galat hai."}
+        if side not in ("BUY", "SELL"):
+            return {"status": "FAILED", "msg": "Side BUY ya SELL hona chahiye."}
+        if not _SYMBOL_RE.match(symbol):
+            return {"status": "FAILED", "msg": "Symbol galat hai."}
+        if qty <= 0 or qty > MAX_ORDER_QTY:
+            return {"status": "FAILED", "msg": f"Qty 1 se {MAX_ORDER_QTY} ke beech honi chahiye."}
 
-            login_res = UniversalBrokerEngine._kotak_live_login(cid, api_key, mpin, totp)
-            if not login_res.get("ok"):
-                return {"status": "FAILED", "msg": login_res.get("msg")}
+        if btype != "KOTAK_NEO":
+            return {"status": "FAILED",
+                    "msg": f"{btype} ke LIVE orders abhi supported nahi hain. Kotak Neo use karein ya PAPER mode."}
 
-            base_url = login_res["base_url"].rstrip("/")
-            headers = {
-                "Authorization": api_key,
-                "Auth": login_res["session_token"],
-                "Sid": login_res["sid"],
-                "neo-fin-key": "neotradeapi",
-                "Content-Type": "application/x-www-form-urlencoded"
-            }
-            jdata = {
-                "am": "NO",
-                "dq": "0",
-                "es": "nse_fo",
-                "mp": "0",
-                "pc": "NRML",
-                "pf": "N",
-                "pr": "0",
-                "pt": "MKT",
-                "qt": str(qty),
-                "rt": "DAY",
-                "tp": "0",
-                "ts": symbol.replace(" ", ""),
-                "tt": "B" if side.upper() == "BUY" else "S"
-            }
+        if not (api_key and mpin and totp):
+            return {"status": "FAILED", "msg": "Kotak Live Order ke liye TOTP Secret zaroori hai."}
+
+        info = UniversalBrokerEngine.get_option_info(symbol)
+        if not info:
+            return {"status": "FAILED",
+                    "msg": f"{symbol}: Kotak scrip master me contract nahi mila (ya abhi load nahi hua). Order nahi bheja."}
+        if qty % info["lot"] != 0:
+            return {"status": "FAILED", "msg": f"Qty {qty} lot size {info['lot']} ka multiple nahi hai."}
+        jdata = {"am": "NO", "dq": "0", "es": info["seg"], "mp": "0", "pc": "NRML", "pf": "N",
+                 "pr": "0", "pt": "MKT", "qt": str(qty), "rt": "DAY", "tp": "0",
+                 "ts": info["ts"], "tt": "B" if side == "BUY" else "S", "os": ORDER_SOURCE}
+
+        last_msg = "Order failed"
+        for attempt in (0, 1):  # 2nd attempt only if the session was rejected
+            login = UniversalBrokerEngine._kotak_login_cached(cid, api_key, mpin, totp, force=bool(attempt))
+            if not login.get("ok"):
+                return {"status": "FAILED", "msg": login.get("msg")}
+            headers = {"Authorization": api_key, "Auth": login["session_token"], "Sid": login["sid"],
+                       "neo-fin-key": "neotradeapi", "Content-Type": "application/x-www-form-urlencoded"}
             try:
-                r = requests.post(
-                    f"{base_url}/quick/order/rule/ms/place",
-                    headers=headers,
-                    data={"jData": json.dumps(jdata)},
-                    timeout=10
-                )
-                resp = r.json() if r.text else {}
-                if r.status_code == 200 and resp.get("stat") == "Ok":
-                    return {"status": "SENT", "order_id": resp.get("nOrdNo", "KOTAK_OK")}
-                return {"status": "FAILED", "msg": resp.get("emsg") or f"HTTP {r.status_code}"}
+                r = _HTTP.post(f"{login['base_url'].rstrip('/')}/quick/order/rule/ms/place",
+                               headers=headers, data={"jData": json.dumps(jdata)}, timeout=10)
             except Exception as e:
-                return {"status": "FAILED", "msg": str(e)[:80]}
-
-        return {
-            "status": "SENT",
-            "order_id": f"{btype[:3]}{int(time.time())}",
-            "symbol": symbol,
-            "side": side,
-            "qty": qty,
-            "price": price
-    }
-        
+                # Timeout/network: order broker tak pahunch chuka ho sakta hai.
+                # Kabhi auto-retry nahi, warna DUPLICATE order lag sakta hai.
+                return {"status": "FAILED",
+                        "msg": f"UNCERTAIN ({str(e)[:50]}): broker app me order check karein, dobara mat lagayein."}
+            try:
+                resp = r.json() if r.text else {}
+            except ValueError:
+                resp = {}
+            if r.status_code == 200 and resp.get("stat") == "Ok":
+                return {"status": "SENT", "order_id": resp.get("nOrdNo", "KOTAK_OK")}
+            emsg = str(resp.get("emsg") or "")
+            last_msg = emsg or f"HTTP {r.status_code}"
+            session_bad = r.status_code in (401, 403) or any(
+                w in emsg.lower() for w in ("session", "token", "unauthor", "expired"))
+            if attempt == 0 and session_bad:
+                continue  # order reject hua (session problem), fresh login se ek baar aur
+            break
+        return {"status": "FAILED", "msg": last_msg}
