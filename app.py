@@ -32,8 +32,8 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v2.9.2"
-APP_START_TS = __import__("time").time()
+APP_VERSION = "v2.9.3"
+APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DB_PATH", os.path.join(BASE_DIR, "vajratrade_universal.db"))
@@ -63,7 +63,7 @@ def now_ist():
 
 # ---------------------------------------------------------------- DATABASE
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=5)
     conn.execute("CREATE TABLE IF NOT EXISTS kv_store (k TEXT PRIMARY KEY, v TEXT)")
     conn.commit()
     conn.close()
@@ -87,7 +87,7 @@ def db_get(key, default):
                 return default
             except Exception as e:
                 print(f"Firestore read error ({key}): {e}")
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=5)
         row = conn.execute("SELECT v FROM kv_store WHERE k = ?", (key,)).fetchone()
         conn.close()
         if row:
@@ -108,7 +108,7 @@ def db_set(key, value):
                 fs_db.collection("vajratrade_store").document(key).set({"v": raw})
             except Exception as e:
                 print(f"Firestore write error ({key}): {e}")
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=5)
         conn.execute("REPLACE INTO kv_store (k, v) VALUES (?, ?)", (key, raw))
         conn.commit()
         conn.close()
@@ -117,8 +117,6 @@ def db_set(key, value):
 init_db()
 
 # ---------------------------------------------------------------- SECRET KEY & SESSION
-# SECRET_KEY Render env me set karein. Na ho to ek random key bana kar DB me rakhi jati hai
-# (purani hardcoded key hata di gayi hai, kyunki wo GitHub par sabko dikhti thi).
 _secret = os.environ.get("SECRET_KEY", "").strip()
 if not _secret or _secret == "vajratrade_ai_universal_secret_2026":
     _secret = db_get("_app_secret", None)
@@ -128,9 +126,9 @@ if not _secret or _secret == "vajratrade_ai_universal_secret_2026":
 app.secret_key = _secret
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SAMESITE="Strict",
+    SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "1") != "0",
-    PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=24),
     MAX_CONTENT_LENGTH=600 * 1024,
 )
 
@@ -209,6 +207,14 @@ def decrypt_broker(b):
     return out
 
 
+def mask_client_id(cid):
+    parts = [p.strip() for p in str(cid or "").split(",")]
+    masked = []
+    for p in parts:
+        masked.append(p if len(p) <= 4 else ("•" * (len(p) - 4)) + p[-4:])
+    return ",".join(masked)
+
+
 def public_broker(b):
     return {
         "id": b.get("id"), "broker_type": b.get("broker_type", "CUSTOM"),
@@ -217,14 +223,6 @@ def public_broker(b):
         "trade_permission": bool(b.get("trade_permission", False)),
         "verified": bool(b.get("verified", False)),
     }
-
-
-def mask_client_id(cid):
-    parts = [p.strip() for p in str(cid or "").split(",")]
-    masked = []
-    for p in parts:
-        masked.append(p if len(p) <= 4 else ("•" * (len(p) - 4)) + p[-4:])
-    return ",".join(masked)
 
 
 # ---------------------------------------------------------------- DEFAULTS
@@ -268,7 +266,6 @@ if db_get("settings", None) is None:
 if db_get("brokers", None) is None:
     db_set("brokers", DEFAULT_BROKERS)
 
-# Purane plain-text broker keys ko ek baar encrypt kar do
 _brk = db_get("brokers", [])
 _brk_enc = [encrypt_broker(b) for b in _brk]
 if _brk_enc != _brk:
@@ -338,8 +335,8 @@ HTTP_HEADERS = {
 }
 _http = requests.Session()
 _http.headers.update(HTTP_HEADERS)
-_pool = ThreadPoolExecutor(max_workers=8)       # sirf Yahoo quotes
-_slow_pool = ThreadPoolExecutor(max_workers=3)  # NSE / News (ye kabhi-kabhi latak jaate hain)
+_pool = ThreadPoolExecutor(max_workers=8)
+_slow_pool = ThreadPoolExecutor(max_workers=3)
 FEED_DIAG = {"yahoo": "--", "nse": "--", "yahoo_block_until": 0.0}
 _feed_times = {"extras": 0.0, "news": 0.0}
 
@@ -376,7 +373,6 @@ def fetch_yahoo_quote(symbol):
             else:
                 FEED_DIAG["yahoo"] = f"HTTP {r.status_code}"
                 if r.status_code == 429:
-                    # Yahoo ne rok diya: 2 minute ke liye request band (warna block lamba ho jata hai)
                     FEED_DIAG["yahoo_block_until"] = time.time() + 120
                     return None, None
         except Exception as e:
@@ -402,7 +398,6 @@ _pending = {}
 
 
 def _with_deadline(fn, seconds, label):
-    """Function ko alag thread me chalao; atak jaye to chhod kar aage badho (loop kabhi nahi atkega)."""
     old = _pending.get(label)
     if old is not None and not old.done():
         FEED_DIAG[label] = "STILL STUCK"
@@ -459,11 +454,11 @@ def fetch_live_news():
 def sync_market_data_once(include_news=True):
     now = time.time()
     want = dict(INDEX_YAHOO)
-    if now - _feed_times["extras"] > 120:   # VIX/Nasdaq/Crude/USDINR har 2 min (Yahoo par kam bojh)
+    if now - _feed_times["extras"] > 120:
         want.update(EXTRA_YAHOO)
         _feed_times["extras"] = now
     news_fut = None
-    if include_news and now - _feed_times["news"] > 300:  # news har 5 min
+    if include_news and now - _feed_times["news"] > 300:
         _feed_times["news"] = now
         news_fut = _slow_pool.submit(fetch_live_news)
     q = fast_quotes(want)
@@ -644,7 +639,6 @@ def _order_ok(res):
 
 
 def get_live_option_ltp(brokers, symbol):
-    """Asli option LTP sirf broker engine se. Agar broker_engine me get_ltp nahi hai to None."""
     fn = getattr(UniversalBrokerEngine, "get_ltp", None) or getattr(UniversalBrokerEngine, "fetch_ltp", None)
     if not callable(fn):
         return None
@@ -662,7 +656,6 @@ def get_live_option_ltp(brokers, symbol):
 
 
 def dispatch_order(mode, brokers, symbol, side, qty, price):
-    """Return (tag, all_ok). PAPER me kabhi asli order nahi jata."""
     permitted = [b for b in brokers if b.get("trade_permission")]
     if mode == "PAPER":
         tag = ", ".join(b.get("broker_name", "Demat").split()[0] for b in permitted) or "PAPER"
@@ -691,7 +684,6 @@ def _close_position(p, mode, brokers, reason, closed):
     if mode == "LIVE" and p.get("contract"):
         info = live_contract(p["symbol"])
         if not info or info["ts"] != p["contract"]:
-            # Expiry badal gayi ya scrip load nahi — galat contract par SELL kabhi nahi bhejte
             p["exit_price"], p["exit_time"] = p["ltp"], now_ist().strftime("%H:%M:%S")
             p["exit_reason"] = "CONTRACT MISMATCH - BROKER APP SE EXIT KAREIN"
             runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
@@ -706,8 +698,6 @@ def _close_position(p, mode, brokers, reason, closed):
         if not give_up:
             add_log(f"EXIT FAILED {p['symbol']} ({reason}) — 10s baad dobara try ({p['exit_fail_count']}/3).", "ERROR")
             return False
-        # Timeout (UNCERTAIN) par dobara SELL bhejna khatarnak hai: pehla SELL lag chuka ho to
-        # doosra SELL option WRITE (short) kar dega. Isliye auto-retry band, app se hata kar alert.
         reason = "EXIT UNCERTAIN - BROKER APP CHECK KAREIN" if _dispatch_flags.get("uncertain") else "EXIT FAILED 3x - MANUAL EXIT KAREIN"
         add_log(f"⚠️ {p['symbol']}: {reason}. Auto-retry band kiya (double SELL se bachne ke liye).", "ERROR")
     p["exit_price"] = p["ltp"]
@@ -787,7 +777,7 @@ def monitor_positions_locked(s, brokers, mode):
             reason = "MAX TARGET ACHIEVED"
 
         if reason and now - p.get("exit_failed_ts", 0) < 10:
-            reason = None  # failed exit ke baad 10s ruk kar dobara try
+            reason = None
 
         if reason and _close_position(p, p.get("mode", mode), brokers, reason, closed):
             closed_changed = True
@@ -812,7 +802,6 @@ def live_contract(symbol):
 
 
 def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
-    """Entry price: LIVE me sirf asli broker LTP + asli lot size; PAPER me capital se study price."""
     info = None
     if mode == "LIVE":
         info = live_contract(symbol)
@@ -966,7 +955,6 @@ def cloud_trading_loop():
 
 
 def _acquire_engine_lock():
-    """Sirf ek process trading engine chalaye (gunicorn multi-worker me double order na ho)."""
     try:
         import fcntl
         fh = open(os.path.join(os.environ.get("TMPDIR", "/tmp"), "vajratrade_engine.lock"), "w")
@@ -983,8 +971,6 @@ SCRIP_STATUS = {"ok": False, "msg": "Kotak demat ON nahi hai (LIVE ke liye zaroo
 
 
 def scrip_master_loop():
-    """Kotak scrip master background me load (trading lock ke bahar).
-    Safal hone par din me ek baar; fail hone par 15 min baad dobara (Free CPU bachane ke liye)."""
     warm = getattr(UniversalBrokerEngine, "warm_scrip_master", None)
     loaded_day = ""
     while callable(warm):
@@ -1083,7 +1069,6 @@ def auth_required(fn):
 
 
 def fast_api_response(ttl_seconds=1.0):
-    """Sirf logged-in user ke liye short cache. Auth check is decorator se PEHLE lagta hai."""
     def decorator(fn):
         cache = {}
         lock = threading.Lock()
@@ -1132,20 +1117,20 @@ def index():
 @app.route("/ping", methods=["GET"])
 def ping():
     with state_lock:
-        if ENGINE_OWNER and runtime["auto_armed"] and (time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2):
-            try:
+        try:
+            if ENGINE_OWNER and runtime["auto_armed"] and (time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2):
                 step_engine_locked()
-            except Exception:
-                pass
+        except Exception:
+            pass
         return jsonify({"status": "ALIVE", "ist": now_ist().strftime("%H:%M:%S"), "version": APP_VERSION})
 
 
 @app.route("/api/market/refresh", methods=["POST"])
 @auth_required
 def api_market_refresh():
-    if time.time() - runtime.get("last_market_fetch_ts", 0.0) < 4:
-        return jsonify({"ok": True, "source": runtime.get("market_source"), "ticks": runtime["ticks"], "cached": True})
     try:
+        if time.time() - runtime.get("last_market_fetch_ts", 0.0) < 4:
+            return jsonify({"ok": True, "source": runtime.get("market_source"), "ticks": runtime["ticks"], "cached": True})
         ticks, src = sync_market_data_once(include_news=False)
         return jsonify({"ok": True, "source": src, "ticks": ticks, "updated_at": now_ist().strftime("%H:%M:%S")})
     except Exception as e:
@@ -1222,7 +1207,6 @@ def api_chart():
         except Exception:
             continue
 
-    # Feed na mile to demo candles — UI par "DEMO" likha aayega, asli samajh kar trade na karein
     base = runtime["ticks"].get(sym, 2500.0)
     step_sec = {"5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
     now_t = int(time.time()) + 19800
@@ -1251,7 +1235,6 @@ def api_register():
         return jsonify({"error": "Bahut zyada koshish. Baad me try karein."}), 429
     auth = db_get("auth", {"registered": False})
     if auth.get("registered"):
-        # Pehle koi bhi Register daba kar aapka account overwrite kar sakta tha — ab band
         return jsonify({"error": "Account pehle se bana hua hai. Login karein."}), 403
     d = request.json or {}
     lid, pin = str(d.get("loginId", "")).strip()[:40], str(d.get("pin", "")).strip()
@@ -1534,7 +1517,7 @@ def api_brokers():
             "broker_name": str(d.get("broker_name", btype))[:40],
             "account_label": (str(d.get("account_label", "")).strip() or "My Demat")[:40],
             "client_id": str(d.get("client_id", "")).strip()[:60],
-            "trade_permission": False,  # naya account default OFF — test ke baad khud ON karein
+            "trade_permission": False,
             "verified": False
         }
         for f in SECRET_FIELDS:
