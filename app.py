@@ -1,24 +1,24 @@
-import os
-import re
+import base64
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from functools import wraps
+import gzip
+import hashlib
 import hmac
 import json
-import time
-import gzip
-import base64
+import os
 import random
+import re
 import secrets
-import hashlib
 import sqlite3
 import threading
-import requests
+import time
 import xml.etree.ElementTree as ET
-from functools import wraps
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone, timedelta
-from flask import Flask, render_template, request, jsonify, session, make_response
-from werkzeug.security import generate_password_hash, check_password_hash
-from broker_engine import UniversalBrokerEngine
+from flask import Flask, jsonify, make_response, render_template, request, session
+import requests
+from werkzeug.security import check_password_hash, generate_password_hash
 from ai_agent import VajraMultiRoleAgent
+from broker_engine import UniversalBrokerEngine
 
 try:
     import firebase_admin
@@ -32,8 +32,8 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v2.9.2"
-APP_START_TS = __import__("time").time()
+APP_VERSION = "v2.9.5"
+APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DB_PATH", os.path.join(BASE_DIR, "vajratrade_universal.db"))
@@ -63,7 +63,7 @@ def now_ist():
 
 # ---------------------------------------------------------------- DATABASE
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=5)
     conn.execute("CREATE TABLE IF NOT EXISTS kv_store (k TEXT PRIMARY KEY, v TEXT)")
     conn.commit()
     conn.close()
@@ -87,7 +87,7 @@ def db_get(key, default):
                 return default
             except Exception as e:
                 print(f"Firestore read error ({key}): {e}")
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=5)
         row = conn.execute("SELECT v FROM kv_store WHERE k = ?", (key,)).fetchone()
         conn.close()
         if row:
@@ -108,7 +108,7 @@ def db_set(key, value):
                 fs_db.collection("vajratrade_store").document(key).set({"v": raw})
             except Exception as e:
                 print(f"Firestore write error ({key}): {e}")
-        conn = sqlite3.connect(DB_PATH)
+        conn = sqlite3.connect(DB_PATH, timeout=5)
         conn.execute("REPLACE INTO kv_store (k, v) VALUES (?, ?)", (key, raw))
         conn.commit()
         conn.close()
@@ -117,8 +117,6 @@ def db_set(key, value):
 init_db()
 
 # ---------------------------------------------------------------- SECRET KEY & SESSION
-# SECRET_KEY Render env me set karein. Na ho to ek random key bana kar DB me rakhi jati hai
-# (purani hardcoded key hata di gayi hai, kyunki wo GitHub par sabko dikhti thi).
 _secret = os.environ.get("SECRET_KEY", "").strip()
 if not _secret or _secret == "vajratrade_ai_universal_secret_2026":
     _secret = db_get("_app_secret", None)
@@ -128,9 +126,9 @@ if not _secret or _secret == "vajratrade_ai_universal_secret_2026":
 app.secret_key = _secret
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
-    SESSION_COOKIE_SAMESITE="Strict",
+    SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "1") != "0",
-    PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=24),
     MAX_CONTENT_LENGTH=600 * 1024,
 )
 
@@ -209,22 +207,24 @@ def decrypt_broker(b):
     return out
 
 
-def public_broker(b):
-    return {
-        "id": b.get("id"), "broker_type": b.get("broker_type", "CUSTOM"),
-        "broker_name": b.get("broker_name", "Broker"), "account_label": b.get("account_label", ""),
-        "client_id": mask_client_id(b.get("client_id", "")),
-        "trade_permission": bool(b.get("trade_permission", False)),
-        "verified": bool(b.get("verified", False)),
-    }
-
-
 def mask_client_id(cid):
     parts = [p.strip() for p in str(cid or "").split(",")]
     masked = []
     for p in parts:
         masked.append(p if len(p) <= 4 else ("•" * (len(p) - 4)) + p[-4:])
     return ",".join(masked)
+
+
+def public_broker(b):
+    return {
+        "id": b.get("id"),
+        "broker_type": b.get("broker_type", "CUSTOM"),
+        "broker_name": b.get("broker_name", "Broker"),
+        "account_label": b.get("account_label", ""),
+        "client_id": mask_client_id(b.get("client_id", "")),
+        "trade_permission": bool(b.get("trade_permission", False)),
+        "verified": bool(b.get("verified", False)),
+    }
 
 
 # ---------------------------------------------------------------- DEFAULTS
@@ -244,23 +244,28 @@ DEFAULT_SETTINGS = {
     "breakeven_lock": True,
     "max_open_positions": 2,
     "strategies": {
-        "vwap_supertrend": {"name": "VWAP + Supertrend Momentum", "inst": "NIFTY", "lot": 75, "enabled": True},
+        "vwap_supertrend": {"name": "VWAP + Supertrend Momentum", "inst": "NIFTY", "lot": 65, "enabled": True},
         "oi_breakout": {"name": "Option Chain OI Breakout", "inst": "BANKNIFTY", "lot": 30, "enabled": True},
-        "rsi_ema": {"name": "RSI + EMA Scalping", "inst": "FINNIFTY", "lot": 65, "enabled": True},
-        "auto_hedge": {"name": "Sensex Momentum Scalp", "inst": "SENSEX", "lot": 20, "enabled": True}
-    }
+        "rsi_ema": {"name": "RSI + EMA Scalping", "inst": "FINNIFTY", "lot": 60, "enabled": True},
+        "auto_hedge": {"name": "Sensex Momentum Scalp", "inst": "SENSEX", "lot": 20, "enabled": True},
+    },
 }
 
 DEFAULT_BROKERS = []
-LOT_MAP = {"NIFTY": 75, "BANKNIFTY": 30, "FINNIFTY": 65, "SENSEX": 20}
+# NSE ne Dec 30, 2025 se lot badle: NIFTY 65, BANKNIFTY 30, FINNIFTY 60 (SENSEX 20). LIVE me Kotak ka asli lot hi lagta hai.
+LOT_MAP = {"NIFTY": 65, "BANKNIFTY": 30, "FINNIFTY": 60, "SENSEX": 20}
 STEP_MAP = {"NIFTY": 50, "BANKNIFTY": 100, "FINNIFTY": 50, "SENSEX": 100}
 
 ENV_USER = os.environ.get("VAJRA_LOGIN_ID", "").strip()
 ENV_PIN = os.environ.get("VAJRA_LOGIN_PIN", "").strip()
 if ENV_USER and ENV_PIN and not db_get("auth", {}).get("registered"):
     db_set("auth", {
-        "registered": True, "name": os.environ.get("VAJRA_USER_NAME", "Trader"),
-        "loginId": ENV_USER, "pinHash": hash_pin(ENV_PIN), "failedAttempts": 0, "lockUntil": 0
+        "registered": True,
+        "name": os.environ.get("VAJRA_USER_NAME", "Trader"),
+        "loginId": ENV_USER,
+        "pinHash": hash_pin(ENV_PIN),
+        "failedAttempts": 0,
+        "lockUntil": 0,
     })
 
 if db_get("settings", None) is None:
@@ -268,7 +273,6 @@ if db_get("settings", None) is None:
 if db_get("brokers", None) is None:
     db_set("brokers", DEFAULT_BROKERS)
 
-# Purane plain-text broker keys ko ek baar encrypt kar do
 _brk = db_get("brokers", [])
 _brk_enc = [encrypt_broker(b) for b in _brk]
 if _brk_enc != _brk:
@@ -296,12 +300,18 @@ runtime = {
     "prev_ticks": {"NIFTY": 25836.05, "BANKNIFTY": 63825.70, "FINNIFTY": 28337.15, "SENSEX": 84219.45},
     "tick_changes": {"NIFTY": 0.0, "BANKNIFTY": 0.0, "FINNIFTY": 0.0, "SENSEX": 0.0},
     "market_intel": {
-        "gift_nifty": "--", "us_nasdaq": "--", "india_vix": 14.0, "crude_oil": "--", "usd_inr": "--",
-        "sentiment": "NEUTRAL", "ai_score": 50,
+        "gift_nifty": "--",
+        "us_nasdaq": "--",
+        "india_vix": 14.0,
+        "crude_oil": "--",
+        "usd_inr": "--",
+        "sentiment": "NEUTRAL",
+        "ai_score": 50,
         "ai_note": "Market data sync ho raha hai...",
         "headline": "Market data syncing with live feeds...",
-        "news_list": [], "last_updated": "--:--"
-    }
+        "news_list": [],
+        "last_updated": "--:--",
+    },
 }
 
 if runtime["open_positions"]:
@@ -319,7 +329,7 @@ def persist_engine_state_locked(force=True):
         "trade_date": runtime["trade_date"],
         "realized_pnl": runtime["realized_pnl"],
         "open_positions": runtime["open_positions"][:10],
-        "saved_at": now_ist().strftime("%H:%M:%S")
+        "saved_at": now_ist().strftime("%H:%M:%S"),
     })
 
 
@@ -334,13 +344,14 @@ BEAR_WORDS = ("crash", "fall", "drop", "plunge", "bear", "war", "inflation", "fi
 
 HTTP_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Accept": "application/json,text/plain,*/*"
+    "Accept": "application/json,text/plain,*/*",
 }
 _http = requests.Session()
 _http.headers.update(HTTP_HEADERS)
-_pool = ThreadPoolExecutor(max_workers=8)       # sirf Yahoo quotes
-_slow_pool = ThreadPoolExecutor(max_workers=3)  # NSE / News (ye kabhi-kabhi latak jaate hain)
-FEED_DIAG = {"yahoo": "--", "nse": "--", "yahoo_block_until": 0.0}
+_pool = ThreadPoolExecutor(max_workers=8)
+_slow_pool = ThreadPoolExecutor(max_workers=3)
+FEED_DIAG = {"yahoo": "--", "nse": "--", "yahoo_block_until": 0.0, "stage": "start", "beat": 0.0, "restarts": 0}
+FEED_GEN = {"n": 0}
 _feed_times = {"extras": 0.0, "news": 0.0}
 
 INDEX_YAHOO = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "FINNIFTY": "NIFTY_FIN_SERVICE.NS", "SENSEX": "^BSESN"}
@@ -376,13 +387,14 @@ def fetch_yahoo_quote(symbol):
             else:
                 FEED_DIAG["yahoo"] = f"HTTP {r.status_code}"
                 if r.status_code == 429:
-                    # Yahoo ne rok diya: 2 minute ke liye request band (warna block lamba ho jata hai)
                     FEED_DIAG["yahoo_block_until"] = time.time() + 120
                     return None, None
         except Exception as e:
             FEED_DIAG["yahoo"] = type(e).__name__
             continue
     return None, None
+
+
 
 
 def fast_quotes(sym_map):
@@ -402,7 +414,6 @@ _pending = {}
 
 
 def _with_deadline(fn, seconds, label):
-    """Function ko alag thread me chalao; atak jaye to chhod kar aage badho (loop kabhi nahi atkega)."""
     old = _pending.get(label)
     if old is not None and not old.done():
         FEED_DIAG[label] = "STILL STUCK"
@@ -423,7 +434,12 @@ def fetch_nse_indices():
         s.get("https://www.nseindia.com", headers=HTTP_HEADERS, timeout=4)
         r = s.get("https://www.nseindia.com/api/allIndices", headers=HTTP_HEADERS, timeout=5)
         if r.status_code == 200:
-            names = {"NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY FINANCIAL SERVICES": "FINNIFTY", "INDIA VIX": "VIX"}
+            names = {
+                "NIFTY 50": "NIFTY",
+                "NIFTY BANK": "BANKNIFTY",
+                "NIFTY FINANCIAL SERVICES": "FINNIFTY",
+                "INDIA VIX": "VIX",
+            }
             for item in r.json().get("data", []):
                 k = names.get(item.get("index"))
                 if k and item.get("last"):
@@ -437,7 +453,7 @@ def fetch_live_news():
     items, seen = [], set()
     urls = [
         "https://news.google.com/rss/search?q=NIFTY+OR+Sensex+OR+RBI+stock+market+India&hl=en-IN&gl=IN&ceid=IN:en",
-        "https://news.google.com/rss/search?q=US+Fed+OR+Nasdaq+OR+Crude+Oil+global+markets&hl=en-IN&gl=IN&ceid=IN:en"
+        "https://news.google.com/rss/search?q=US+Fed+OR+Nasdaq+OR+Crude+Oil+global+markets&hl=en-IN&gl=IN&ceid=IN:en",
     ]
     for url in urls:
         try:
@@ -459,13 +475,14 @@ def fetch_live_news():
 def sync_market_data_once(include_news=True):
     now = time.time()
     want = dict(INDEX_YAHOO)
-    if now - _feed_times["extras"] > 120:   # VIX/Nasdaq/Crude/USDINR har 2 min (Yahoo par kam bojh)
+    if now - _feed_times["extras"] > 120:
         want.update(EXTRA_YAHOO)
         _feed_times["extras"] = now
     news_fut = None
-    if include_news and now - _feed_times["news"] > 300:  # news har 5 min
+    if include_news and now - _feed_times["news"] > 300:
         _feed_times["news"] = now
         news_fut = _slow_pool.submit(fetch_live_news)
+    FEED_DIAG["stage"] = "yahoo"
     q = fast_quotes(want)
 
     updated_ticks, updated_chgs = {}, {}
@@ -476,6 +493,7 @@ def sync_market_data_once(include_news=True):
             source_used = "YAHOO"
 
     nse_data = {}
+    FEED_DIAG["stage"] = "nse"
     if len(updated_ticks) < 3:
         nse_data = _with_deadline(fetch_nse_indices, 12, "nse") or {}
         if nse_data:
@@ -493,6 +511,7 @@ def sync_market_data_once(include_news=True):
     crude_p, crude_chg = q.get("CRUDE") or (None, None)
     usdinr_p = (q.get("USDINR") or (None, None))[0]
     news_items = []
+    FEED_DIAG["stage"] = "news"
     if news_fut:
         try:
             news_items = news_fut.result(timeout=10) or []
@@ -507,7 +526,11 @@ def sync_market_data_once(include_news=True):
         if any(w in tl for w in BEAR_WORDS):
             news_score -= 5
 
-    with state_lock:
+    FEED_DIAG["stage"] = "lock"
+    if not state_lock.acquire(timeout=8):
+        FEED_DIAG["stage"] = "lock-timeout"
+        return updated_ticks, source_used
+    try:
         if updated_ticks:
             runtime["last_market_fetch_ts"] = time.time()
         runtime["market_source"] = source_used
@@ -545,32 +568,58 @@ def sync_market_data_once(include_news=True):
         else:
             mi["sentiment"], mi["ai_note"] = "NEUTRAL", f"Study Score {score}/100: Range-bound market."
         mi["last_updated"] = now_ist().strftime("%H:%M:%S")
+    finally:
+        state_lock.release()
+    FEED_DIAG["stage"] = "done"
     return updated_ticks, source_used
 
 
-def real_market_data_loop():
+def _safe_log(msg, level):
+    if state_lock.acquire(timeout=5):
+        try:
+            add_log(msg, level)
+        finally:
+            state_lock.release()
+
+
+def real_market_data_loop(gen=0):
     last_note, was_down = 0.0, False
-    while True:
+    while FEED_GEN["n"] == gen:
+        FEED_DIAG["beat"] = time.time()
         try:
             ticks, src = sync_market_data_once(include_news=True)
             if ticks:
                 if was_down:
                     was_down = False
-                    with state_lock:
-                        add_log(f"Market feed wapas chalu ({src}).", "SUCCESS")
+                    _safe_log(f"Market feed wapas chalu ({src}).", "SUCCESS")
             else:
                 was_down = True
                 if time.time() - last_note > 180:
                     last_note = time.time()
-                    with state_lock:
-                        add_log(f"Market feed nahi mila — Yahoo: {FEED_DIAG['yahoo']} | NSE: {FEED_DIAG['nse']}. Dobara try ho raha hai.", "WARN")
+                    _safe_log(f"Market feed nahi mila — Yahoo: {FEED_DIAG['yahoo']} | NSE: {FEED_DIAG['nse']}. Dobara try ho raha hai.", "WARN")
         except Exception as e:
             print(f"Market loop error: {e}")
             if time.time() - last_note > 180:
                 last_note = time.time()
-                with state_lock:
-                    add_log(f"Market loop error: {str(e)[:80]}", "ERROR")
+                _safe_log(f"Market loop error: {str(e)[:80]}", "ERROR")
+        FEED_DIAG["beat"] = time.time()
         time.sleep(15)
+
+
+def feed_watchdog_loop():
+    """Feed loop 90s tak na chale to naya loop chalu karo aur log me batao kis step par atka tha."""
+    while True:
+        time.sleep(20)
+        try:
+            if time.time() - FEED_DIAG.get("beat", 0) > 90:
+                stuck_at = FEED_DIAG.get("stage")
+                FEED_GEN["n"] += 1
+                FEED_DIAG["restarts"] += 1
+                FEED_DIAG["beat"] = time.time()
+                threading.Thread(target=real_market_data_loop, args=(FEED_GEN["n"],), daemon=True).start()
+                _safe_log(f"Feed loop atka tha (step: {stuck_at}) — watchdog ne naya loop chalu kiya (#{FEED_DIAG['restarts']}).", "WARN")
+        except Exception as e:
+            print(f"Watchdog error: {e}")
 
 
 def get_effective_risk(s):
@@ -644,7 +693,6 @@ def _order_ok(res):
 
 
 def get_live_option_ltp(brokers, symbol):
-    """Asli option LTP sirf broker engine se. Agar broker_engine me get_ltp nahi hai to None."""
     fn = getattr(UniversalBrokerEngine, "get_ltp", None) or getattr(UniversalBrokerEngine, "fetch_ltp", None)
     if not callable(fn):
         return None
@@ -662,7 +710,6 @@ def get_live_option_ltp(brokers, symbol):
 
 
 def dispatch_order(mode, brokers, symbol, side, qty, price):
-    """Return (tag, all_ok). PAPER me kabhi asli order nahi jata."""
     permitted = [b for b in brokers if b.get("trade_permission")]
     if mode == "PAPER":
         tag = ", ".join(b.get("broker_name", "Demat").split()[0] for b in permitted) or "PAPER"
@@ -691,7 +738,6 @@ def _close_position(p, mode, brokers, reason, closed):
     if mode == "LIVE" and p.get("contract"):
         info = live_contract(p["symbol"])
         if not info or info["ts"] != p["contract"]:
-            # Expiry badal gayi ya scrip load nahi — galat contract par SELL kabhi nahi bhejte
             p["exit_price"], p["exit_time"] = p["ltp"], now_ist().strftime("%H:%M:%S")
             p["exit_reason"] = "CONTRACT MISMATCH - BROKER APP SE EXIT KAREIN"
             runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
@@ -706,8 +752,6 @@ def _close_position(p, mode, brokers, reason, closed):
         if not give_up:
             add_log(f"EXIT FAILED {p['symbol']} ({reason}) — 10s baad dobara try ({p['exit_fail_count']}/3).", "ERROR")
             return False
-        # Timeout (UNCERTAIN) par dobara SELL bhejna khatarnak hai: pehla SELL lag chuka ho to
-        # doosra SELL option WRITE (short) kar dega. Isliye auto-retry band, app se hata kar alert.
         reason = "EXIT UNCERTAIN - BROKER APP CHECK KAREIN" if _dispatch_flags.get("uncertain") else "EXIT FAILED 3x - MANUAL EXIT KAREIN"
         add_log(f"⚠️ {p['symbol']}: {reason}. Auto-retry band kiya (double SELL se bachne ke liye).", "ERROR")
     p["exit_price"] = p["ltp"]
@@ -717,6 +761,8 @@ def _close_position(p, mode, brokers, reason, closed):
     closed.insert(0, p)
     return True
 
+
+                                      
 
 def close_all_locked(mode, brokers, reason):
     closed = db_get("closed_trades", [])
@@ -787,7 +833,7 @@ def monitor_positions_locked(s, brokers, mode):
             reason = "MAX TARGET ACHIEVED"
 
         if reason and now - p.get("exit_failed_ts", 0) < 10:
-            reason = None  # failed exit ke baad 10s ruk kar dobara try
+            reason = None
 
         if reason and _close_position(p, p.get("mode", mode), brokers, reason, closed):
             closed_changed = True
@@ -812,7 +858,6 @@ def live_contract(symbol):
 
 
 def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
-    """Entry price: LIVE me sirf asli broker LTP + asli lot size; PAPER me capital se study price."""
     info = None
     if mode == "LIVE":
         info = live_contract(symbol)
@@ -944,12 +989,21 @@ def step_engine_locked():
     if not ok:
         return
     runtime["open_positions"].append({
-        "id": f"STD{int(time.time() * 1000)}", "mode": mode,
-        "contract": plan["contract"], "expiry": plan["expiry"],
-        "strategy": strat_name, "broker": acc_tag, "symbol": symbol,
-        "qty": lot, "entry_price": plan["entry"], "ltp": plan["entry"],
-        "high_ltp": plan["entry"], "sl_price": plan["sl"], "target_price": plan["tgt"], "pnl": 0.0,
-        "entry_time": now_ist().strftime("%H:%M:%S")
+        "id": f"STD{int(time.time() * 1000)}",
+        "mode": mode,
+        "contract": plan["contract"],
+        "expiry": plan["expiry"],
+        "strategy": strat_name,
+        "broker": acc_tag,
+        "symbol": symbol,
+        "qty": lot,
+        "entry_price": plan["entry"],
+        "ltp": plan["entry"],
+        "high_ltp": plan["entry"],
+        "sl_price": plan["sl"],
+        "target_price": plan["tgt"],
+        "pnl": 0.0,
+        "entry_time": now_ist().strftime("%H:%M:%S"),
     })
     persist_engine_state_locked()
     add_log(f"{'LIVE' if mode == 'LIVE' else 'STUDY'} BUY [{acc_tag}] {symbol} x{lot} @ Rs.{plan['entry']} (Spot {inst} {runtime['ticks'].get(inst)})", "INFO")
@@ -966,7 +1020,6 @@ def cloud_trading_loop():
 
 
 def _acquire_engine_lock():
-    """Sirf ek process trading engine chalaye (gunicorn multi-worker me double order na ho)."""
     try:
         import fcntl
         fh = open(os.path.join(os.environ.get("TMPDIR", "/tmp"), "vajratrade_engine.lock"), "w")
@@ -983,16 +1036,16 @@ SCRIP_STATUS = {"ok": False, "msg": "Kotak demat ON nahi hai (LIVE ke liye zaroo
 
 
 def scrip_master_loop():
-    """Kotak scrip master background me load (trading lock ke bahar).
-    Safal hone par din me ek baar; fail hone par 15 min baad dobara (Free CPU bachane ke liye)."""
     warm = getattr(UniversalBrokerEngine, "warm_scrip_master", None)
     loaded_day = ""
     while callable(warm):
         wait = 120
         try:
             today = now_ist().strftime("%Y-%m-%d")
-            kotak = [b for b in db_get("brokers", []) if b.get("trade_permission")
-                     and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"]
+            kotak = [
+                b for b in db_get("brokers", [])
+                if b.get("trade_permission") and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"
+            ]
             if not kotak:
                 SCRIP_STATUS.update(ok=False, msg="Kotak demat ON nahi hai (LIVE ke liye zaroori).", at="--")
             elif loaded_day != today:
@@ -1015,7 +1068,9 @@ def scrip_master_loop():
 ENGINE_OWNER = _acquire_engine_lock()
 if ENGINE_OWNER:
     threading.Thread(target=scrip_master_loop, daemon=True).start()
-    threading.Thread(target=real_market_data_loop, daemon=True).start()
+    FEED_DIAG["beat"] = time.time()
+    threading.Thread(target=real_market_data_loop, args=(0,), daemon=True).start()
+    threading.Thread(target=feed_watchdog_loop, daemon=True).start()
     threading.Thread(target=cloud_trading_loop, daemon=True).start()
 else:
     print("Engine lock dusre worker ke paas hai — is worker me trading loop band. Render par --workers 1 rakhein.")
@@ -1048,6 +1103,8 @@ def security_guard():
             return jsonify({"error": "Blocked: invalid request origin."}), 403
         if rate_limited("api_write", 60, 60):
             return jsonify({"error": "Bahut zyada requests. 1 minute ruk kar try karein."}), 429
+
+
 
 
 @app.after_request
@@ -1083,7 +1140,6 @@ def auth_required(fn):
 
 
 def fast_api_response(ttl_seconds=1.0):
-    """Sirf logged-in user ke liye short cache. Auth check is decorator se PEHLE lagta hai."""
     def decorator(fn):
         cache = {}
         lock = threading.Lock()
@@ -1132,20 +1188,20 @@ def index():
 @app.route("/ping", methods=["GET"])
 def ping():
     with state_lock:
-        if ENGINE_OWNER and runtime["auto_armed"] and (time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2):
-            try:
+        try:
+            if ENGINE_OWNER and runtime["auto_armed"] and (time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2):
                 step_engine_locked()
-            except Exception:
-                pass
+        except Exception:
+            pass
         return jsonify({"status": "ALIVE", "ist": now_ist().strftime("%H:%M:%S"), "version": APP_VERSION})
 
 
 @app.route("/api/market/refresh", methods=["POST"])
 @auth_required
 def api_market_refresh():
-    if time.time() - runtime.get("last_market_fetch_ts", 0.0) < 4:
-        return jsonify({"ok": True, "source": runtime.get("market_source"), "ticks": runtime["ticks"], "cached": True})
     try:
+        if time.time() - runtime.get("last_market_fetch_ts", 0.0) < 4:
+            return jsonify({"ok": True, "source": runtime.get("market_source"), "ticks": runtime["ticks"], "cached": True})
         ticks, src = sync_market_data_once(include_news=False)
         return jsonify({"ok": True, "source": src, "ticks": ticks, "updated_at": now_ist().strftime("%H:%M:%S")})
     except Exception as e:
@@ -1166,7 +1222,7 @@ def api_send_otp():
         r = requests.post(
             f"https://api.telegram.org/bot{bot_token}/sendMessage",
             json={"chat_id": chat_id, "text": f"🔐 VajraTrade Pro Login OTP: {code}\n(Valid for 5 minutes. Kisi ko na batayein.)"},
-            timeout=8
+            timeout=8,
         )
         if r.status_code == 200:
             return jsonify({"status": "OK", "msg": "Telegram par 6-digit OTP bhej diya gaya hai!"})
@@ -1222,7 +1278,6 @@ def api_chart():
         except Exception:
             continue
 
-    # Feed na mile to demo candles — UI par "DEMO" likha aayega, asli samajh kar trade na karein
     base = runtime["ticks"].get(sym, 2500.0)
     step_sec = {"5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
     now_t = int(time.time()) + 19800
@@ -1240,8 +1295,11 @@ def api_auth_state():
     auth = db_get("auth", {"registered": False})
     tg_ready = bool(os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"))
     return jsonify({
-        "registered": bool(auth.get("registered")), "authenticated": require_auth(),
-        "name": auth.get("name", "") if require_auth() else "", "telegram_otp": tg_ready, "version": APP_VERSION
+        "registered": bool(auth.get("registered")),
+        "authenticated": require_auth(),
+        "name": auth.get("name", "") if require_auth() else "",
+        "telegram_otp": tg_ready,
+        "version": APP_VERSION,
     })
 
 
@@ -1251,14 +1309,19 @@ def api_register():
         return jsonify({"error": "Bahut zyada koshish. Baad me try karein."}), 429
     auth = db_get("auth", {"registered": False})
     if auth.get("registered"):
-        # Pehle koi bhi Register daba kar aapka account overwrite kar sakta tha — ab band
         return jsonify({"error": "Account pehle se bana hua hai. Login karein."}), 403
     d = request.json or {}
     lid, pin = str(d.get("loginId", "")).strip()[:40], str(d.get("pin", "")).strip()
     if not lid or not re.fullmatch(r"\d{4,8}", pin):
         return jsonify({"error": "Login ID aur 4-8 digit PIN (sirf number) daalein."}), 400
-    db_set("auth", {"registered": True, "name": (str(d.get("name", "")).strip() or "Trader")[:40], "loginId": lid,
-                    "pinHash": hash_pin(pin), "failedAttempts": 0, "lockUntil": 0})
+    db_set("auth", {
+        "registered": True,
+        "name": (str(d.get("name", "")).strip() or "Trader")[:40],
+        "loginId": lid,
+        "pinHash": hash_pin(pin),
+        "failedAttempts": 0,
+        "lockUntil": 0,
+    })
     start_session()
     return jsonify({"status": "OK"})
 
@@ -1310,22 +1373,48 @@ def api_status():
         brokers = db_get("brokers", DEFAULT_BROKERS)
         closed_all = db_get("closed_trades", [])
         eff_sl, eff_tgt, eff_tsl = get_effective_risk(s)
+        kotak_active = any(
+            b.get("trade_permission") and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"
+            for b in brokers
+        )
+        kotak_verified = any(
+            b.get("trade_permission") and str(b.get("broker_type", "")).upper() == "KOTAK_NEO" and b.get("verified")
+            for b in brokers
+        )
+        last_fetch = runtime.get("last_market_fetch_ts") or 0.0
+        feed_age = int(time.time() - (last_fetch if last_fetch > 0 else APP_START_TS))
         return jsonify({
-            "version": APP_VERSION, "engine_owner": ENGINE_OWNER,
-            "auto_armed": runtime["auto_armed"], "running": runtime["running"], "status_text": runtime["status_text"],
-            "server_time": now_ist().strftime("%H:%M:%S"), "realized_pnl": runtime["realized_pnl"],
-            "unrealized_pnl": runtime["unrealized_pnl"], "total_pnl": round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2),
+            "version": APP_VERSION,
+            "engine_owner": ENGINE_OWNER,
+            "auto_armed": runtime["auto_armed"],
+            "running": runtime["running"],
+            "status_text": runtime["status_text"],
+            "server_time": now_ist().strftime("%H:%M:%S"),
+            "realized_pnl": runtime["realized_pnl"],
+            "unrealized_pnl": runtime["unrealized_pnl"],
+            "total_pnl": round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2),
             "open_positions": runtime["open_positions"],
             "recent_closed": closed_all[:8],
             "closed_trades": closed_all[:30],
-            "logs": runtime["logs"][:40], "ticks": runtime["ticks"], "tick_changes": runtime["tick_changes"],
+            "logs": runtime["logs"][:40],
+            "ticks": runtime["ticks"],
+            "tick_changes": runtime["tick_changes"],
             "market_source": runtime.get("market_source", "LIVE"),
-            "feed_age_sec": int(time.time() - (runtime.get("last_market_fetch_ts") or APP_START_TS)),
+            "feed_age_sec": feed_age,
             "market_intel": runtime["market_intel"],
             "effective_risk": {"sl": eff_sl, "tgt": eff_tgt, "tsl": eff_tsl},
-            "settings": s, "brokers": [public_broker(b) for b in brokers],
+            "settings": s,
+            "brokers": [public_broker(b) for b in brokers],
             "encryption": "ON" if _fernet else "OFF (requirements.txt me cryptography daalein)",
-            "scrip_status": dict(SCRIP_STATUS)
+            "scrip_status": dict(SCRIP_STATUS),
+            "kotak_live": {
+                "active": kotak_active,
+                "verified": kotak_verified,
+                "scrip_ok": bool(SCRIP_STATUS.get("ok")),
+                "scrip_msg": SCRIP_STATUS.get("msg", "--"),
+            },
+            "feed_diag": {"yahoo": FEED_DIAG.get("yahoo"), "nse": FEED_DIAG.get("nse"),
+                          "stage": FEED_DIAG.get("stage"), "restarts": FEED_DIAG.get("restarts", 0)},
         })
 
 
@@ -1345,6 +1434,8 @@ def api_manual_order():
         return jsonify({"error": f"Quantity 1 se {LOT_MAP[inst] * 20} ke beech rakhein."}), 400
     if db_get("settings", DEFAULT_SETTINGS).get("mode") != "LIVE" and qty % LOT_MAP[inst] != 0:
         return jsonify({"error": f"{inst} ki quantity {LOT_MAP[inst]} ke multiple me honi chahiye (1 lot = {LOT_MAP[inst]})."}), 400
+
+
 
     with state_lock:
         now_ts = time.time()
@@ -1376,12 +1467,21 @@ def api_manual_order():
             return jsonify({"error": f"Broker ne order reject kiya: {acc_tag}"}), 502
 
         runtime["open_positions"].insert(0, {
-            "id": f"MAN{int(time.time() * 1000)}", "mode": mode,
-            "contract": plan["contract"], "expiry": plan["expiry"],
-            "strategy": "Manual Order", "broker": acc_tag, "symbol": symbol,
-            "qty": qty, "entry_price": plan["entry"], "ltp": plan["entry"],
-            "high_ltp": plan["entry"], "sl_price": plan["sl"], "target_price": plan["tgt"], "pnl": 0.0,
-            "entry_time": now_ist().strftime("%H:%M:%S")
+            "id": f"MAN{int(time.time() * 1000)}",
+            "mode": mode,
+            "contract": plan["contract"],
+            "expiry": plan["expiry"],
+            "strategy": "Manual Order",
+            "broker": acc_tag,
+            "symbol": symbol,
+            "qty": qty,
+            "entry_price": plan["entry"],
+            "ltp": plan["entry"],
+            "high_ltp": plan["entry"],
+            "sl_price": plan["sl"],
+            "target_price": plan["tgt"],
+            "pnl": 0.0,
+            "entry_time": now_ist().strftime("%H:%M:%S"),
         })
         persist_engine_state_locked()
         add_log(f"MANUAL BUY [{acc_tag}] {symbol} x{qty} @ Rs.{plan['entry']} | SL: Rs.{plan['sl']}", "SUCCESS")
@@ -1457,8 +1557,13 @@ def api_reset():
 
 _HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _NUM_RULES = {
-    "daily_capital": (1000, 10000000), "daily_profit_target": (1, 10000000), "daily_max_loss": (1, 10000000),
-    "stop_loss_pct": (0.5, 50), "target_pct": (0.5, 300), "trailing_sl_pct": (0.5, 50), "max_open_positions": (1, 5),
+    "daily_capital": (1000, 10000000),
+    "daily_profit_target": (1, 10000000),
+    "daily_max_loss": (1, 10000000),
+    "stop_loss_pct": (0.5, 50),
+    "target_pct": (0.5, 300),
+    "trailing_sl_pct": (0.5, 50),
+    "max_open_positions": (1, 5),
 }
 _BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock")
 
@@ -1534,8 +1639,8 @@ def api_brokers():
             "broker_name": str(d.get("broker_name", btype))[:40],
             "account_label": (str(d.get("account_label", "")).strip() or "My Demat")[:40],
             "client_id": str(d.get("client_id", "")).strip()[:60],
-            "trade_permission": False,  # naya account default OFF — test ke baad khud ON karein
-            "verified": False
+            "trade_permission": False,
+            "verified": False,
         }
         for f in SECRET_FIELDS:
             if f != "session_token":
@@ -1592,7 +1697,7 @@ def api_agent_audit():
             "db_backend": "Firebase" if fs_db else "SQLite",
             "keep_alive_active": True,
             "auto_armed": runtime["auto_armed"],
-            "vix_level": "HIGH" if vix >= 18 else "NORMAL"
+            "vix_level": "HIGH" if vix >= 18 else "NORMAL",
         }
     return jsonify(VajraMultiRoleAgent.run_cloud_audit(enabled, provider, meta))
 
@@ -1633,6 +1738,8 @@ def api_agent_autocommit():
     data = request.json or {}
     file_path = str(data.get("file_path", "")).strip()
     new_code = str(data.get("new_code", ""))
+    for _ch in ("\u200b", "\u200c", "\u200d", "\ufeff", "\u2060"):
+        new_code = new_code.replace(_ch, "")  # mobile copy-paste ke chhupe characters hatao
     commit_msg = (str(data.get("commit_msg", "AI Agent Auto-Fix")).strip() or "AI Agent Auto-Fix")[:120]
     if file_path not in COMMIT_ALLOWED:
         return jsonify({"ok": False, "msg": "Sirf app ki 4 files me commit ho sakta hai."}), 400
@@ -1645,6 +1752,8 @@ def api_agent_autocommit():
     with state_lock:
         add_log(f"AUTO-COMMIT {file_path}: {'OK' if res.get('ok') else 'FAIL'}", "SUCCESS" if res.get("ok") else "ERROR")
     return jsonify(res)
+
+
 
 
 @app.route("/api/brokers/test", methods=["POST"])
@@ -1671,3 +1780,4 @@ def api_test_broker():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), debug=False)
+
