@@ -19,1435 +19,1655 @@ from flask import Flask, render_template, request, jsonify, session, make_respon
 from werkzeug.security import generate_password_hash, check_password_hash
 from broker_engine import UniversalBrokerEngine
 from ai_agent import VajraMultiRoleAgent
-​try:
-import firebase_admin
-from firebase_admin import credentials, firestore
+
+try:
+    import firebase_admin
+    from firebase_admin import credentials, firestore
 except ImportError:
-firebase_admin = None
-​try:
-from cryptography.fernet import Fernet, InvalidToken
+    firebase_admin = None
+
+try:
+    from cryptography.fernet import Fernet, InvalidToken
 except ImportError:
-Fernet = None
-InvalidToken = Exception
-​APP_VERSION = "v2.9.5"
-APP_START_TS = time.time()
+    Fernet = None
+    InvalidToken = Exception
+
+APP_VERSION = "v2.9.2"
+APP_START_TS = __import__("time").time()
 IST = timezone(timedelta(hours=5, minutes=30))
-BASE_DIR = os.path.dirname(os.path.abspath(file))
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.environ.get("DB_PATH", os.path.join(BASE_DIR, "vajratrade_universal.db"))
-​app = Flask(name)
-​fs_db = None
+
+app = Flask(__name__)
+
+fs_db = None
 _mem_cache = {}
 _db_lock = threading.Lock()
 _otp_store = {"code": None, "expires": 0, "attempts": 0, "last_sent": 0}
-​_fb_key_raw = os.environ.get("FIREBASE_KEY", "").strip()
+
+_fb_key_raw = os.environ.get("FIREBASE_KEY", "").strip()
 if _fb_key_raw and firebase_admin is not None:
-try:
-cred_dict = json.loads(_fb_key_raw)
-if not firebase_admin._apps:
-firebase_admin.initialize_app(credentials.Certificate(cred_dict))
-fs_db = firestore.client()
-except Exception as e:
-print(f"Firebase init failed: {e}")
-fs_db = None
-​def now_ist():
-return datetime.now(IST)
-​---------------------------------------------------------------- DATABASE
-​def init_db():
-conn = sqlite3.connect(DB_PATH, timeout=5)
-conn.execute("CREATE TABLE IF NOT EXISTS kv_store (k TEXT PRIMARY KEY, v TEXT)")
-conn.commit()
-conn.close()
-​def db_get(key, default):
-with _db_lock:
-if key in _mem_cache:
-try:
-return json.loads(_mem_cache[key])
-except Exception:
-return default
-if fs_db is not None:
-try:
-doc = fs_db.collection("vajratrade_store").document(key).get()
-if doc.exists:
-raw = doc.to_dict().get("v")
-if raw is not None:
-_mem_cache[key] = raw
-return json.loads(raw)
-return default
-except Exception as e:
-print(f"Firestore read error ({key}): {e}")
-conn = sqlite3.connect(DB_PATH, timeout=5)
-row = conn.execute("SELECT v FROM kv_store WHERE k = ?", (key,)).fetchone()
-conn.close()
-if row:
-try:
-_mem_cache[key] = row[0]
-return json.loads(row[0])
-except Exception:
-return default
-return default
-​def db_set(key, value):
-raw = json.dumps(value, ensure_ascii=False)
-with _db_lock:
-_mem_cache[key] = raw
-if fs_db is not None:
-try:
-fs_db.collection("vajratrade_store").document(key).set({"v": raw})
-except Exception as e:
-print(f"Firestore write error ({key}): {e}")
-conn = sqlite3.connect(DB_PATH, timeout=5)
-conn.execute("REPLACE INTO kv_store (k, v) VALUES (?, ?)", (key, raw))
-conn.commit()
-conn.close()
-​init_db()
-​---------------------------------------------------------------- SECRET KEY & SESSION
-​_secret = os.environ.get("SECRET_KEY", "").strip()
+    try:
+        cred_dict = json.loads(_fb_key_raw)
+        if not firebase_admin._apps:
+            firebase_admin.initialize_app(credentials.Certificate(cred_dict))
+        fs_db = firestore.client()
+    except Exception as e:
+        print(f"Firebase init failed: {e}")
+        fs_db = None
+
+
+def now_ist():
+    return datetime.now(IST)
+
+
+# ---------------------------------------------------------------- DATABASE
+def init_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute("CREATE TABLE IF NOT EXISTS kv_store (k TEXT PRIMARY KEY, v TEXT)")
+    conn.commit()
+    conn.close()
+
+
+def db_get(key, default):
+    with _db_lock:
+        if key in _mem_cache:
+            try:
+                return json.loads(_mem_cache[key])
+            except Exception:
+                return default
+        if fs_db is not None:
+            try:
+                doc = fs_db.collection("vajratrade_store").document(key).get()
+                if doc.exists:
+                    raw = doc.to_dict().get("v")
+                    if raw is not None:
+                        _mem_cache[key] = raw
+                        return json.loads(raw)
+                return default
+            except Exception as e:
+                print(f"Firestore read error ({key}): {e}")
+        conn = sqlite3.connect(DB_PATH)
+        row = conn.execute("SELECT v FROM kv_store WHERE k = ?", (key,)).fetchone()
+        conn.close()
+        if row:
+            try:
+                _mem_cache[key] = row[0]
+                return json.loads(row[0])
+            except Exception:
+                return default
+        return default
+
+
+def db_set(key, value):
+    raw = json.dumps(value, ensure_ascii=False)
+    with _db_lock:
+        _mem_cache[key] = raw
+        if fs_db is not None:
+            try:
+                fs_db.collection("vajratrade_store").document(key).set({"v": raw})
+            except Exception as e:
+                print(f"Firestore write error ({key}): {e}")
+        conn = sqlite3.connect(DB_PATH)
+        conn.execute("REPLACE INTO kv_store (k, v) VALUES (?, ?)", (key, raw))
+        conn.commit()
+        conn.close()
+
+
+init_db()
+
+# ---------------------------------------------------------------- SECRET KEY & SESSION
+# SECRET_KEY Render env me set karein. Na ho to ek random key bana kar DB me rakhi jati hai
+# (purani hardcoded key hata di gayi hai, kyunki wo GitHub par sabko dikhti thi).
+_secret = os.environ.get("SECRET_KEY", "").strip()
 if not _secret or _secret == "vajratrade_ai_universal_secret_2026":
-_secret = db_get("_app_secret", None)
-if not _secret:
-_secret = secrets.token_hex(32)
-db_set("_app_secret", _secret)
+    _secret = db_get("_app_secret", None)
+    if not _secret:
+        _secret = secrets.token_hex(32)
+        db_set("_app_secret", _secret)
 app.secret_key = _secret
 app.config.update(
-SESSION_COOKIE_HTTPONLY=True,
-SESSION_COOKIE_SAMESITE="Lax",
-SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "1") != "0",
-PERMANENT_SESSION_LIFETIME=timedelta(hours=24),
-MAX_CONTENT_LENGTH=600 * 1024,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Strict",
+    SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "1") != "0",
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+    MAX_CONTENT_LENGTH=600 * 1024,
 )
-​---------------------------------------------------------------- PIN HASHING
-​LEGACY_SALT = "VT_UNI_SALT_99"
-​def hash_pin(pin: str) -> str:
-return generate_password_hash(str(pin), method="pbkdf2:sha256:600000", salt_length=16)
-​def verify_pin(pin: str, stored: str) -> bool:
-if not stored:
-return False
-if stored.startswith(("pbkdf2:", "scrypt:")):
-try:
-return check_password_hash(stored, str(pin))
-except Exception:
-return False
-legacy = hashlib.sha256((_LEGACY_SALT + str(pin)).encode("utf-8")).hexdigest()
-return hmac.compare_digest(legacy, stored)
-​def needs_rehash(stored: str) -> bool:
-return not str(stored or "").startswith(("pbkdf2:", "scrypt:"))
-​---------------------------------------------------------------- BROKER KEY ENCRYPTION
-​SECRET_FIELDS = ("api_key", "api_secret", "access_token", "mpin", "totp_secret", "session_token", "webhook_url")
+
+# ---------------------------------------------------------------- PIN HASHING
+_LEGACY_SALT = "VT_UNI_SALT_99_"
+
+
+def hash_pin(pin: str) -> str:
+    return generate_password_hash(str(pin), method="pbkdf2:sha256:600000", salt_length=16)
+
+
+def verify_pin(pin: str, stored: str) -> bool:
+    if not stored:
+        return False
+    if stored.startswith(("pbkdf2:", "scrypt:")):
+        try:
+            return check_password_hash(stored, str(pin))
+        except Exception:
+            return False
+    legacy = hashlib.sha256((_LEGACY_SALT + str(pin)).encode("utf-8")).hexdigest()
+    return hmac.compare_digest(legacy, stored)
+
+
+def needs_rehash(stored: str) -> bool:
+    return not str(stored or "").startswith(("pbkdf2:", "scrypt:"))
+
+
+# ---------------------------------------------------------------- BROKER KEY ENCRYPTION
+SECRET_FIELDS = ("api_key", "api_secret", "access_token", "mpin", "totp_secret", "session_token", "webhook_url")
 _ENC_PREFIX = "enc1:"
-​def make_fernet():
-if Fernet is None:
-return None
-raw = os.environ.get("BROKER_ENC_KEY", "").strip() or app.secret_key
-key = base64.urlsafe_b64encode(hashlib.sha256(("VT_BRK" + raw).encode()).digest())
-return Fernet(key)
-​_fernet = _make_fernet()
-​def enc_val(v):
-v = "" if v is None else str(v)
-if not v or v.startswith(_ENC_PREFIX) or _fernet is None:
-return v
-return _ENC_PREFIX + _fernet.encrypt(v.encode()).decode()
-​def dec_val(v):
-v = "" if v is None else str(v)
-if not v.startswith(_ENC_PREFIX):
-return v
-if _fernet is None:
-return ""
-try:
-return _fernet.decrypt(v[len(_ENC_PREFIX):].encode()).decode()
-except InvalidToken:
-return ""
-​def encrypt_broker(b):
-out = dict(b)
-for f in SECRET_FIELDS:
-if f in out:
-out[f] = enc_val(out[f])
-return out
-​def decrypt_broker(b):
-out = dict(b)
-for f in SECRET_FIELDS:
-if f in out:
-out[f] = dec_val(out[f])
-return out
-​def mask_client_id(cid):
-parts = [p.strip() for p in str(cid or "").split(",")]
-masked = []
-for p in parts:
-masked.append(p if len(p) <= 4 else ("•" * (len(p) - 4)) + p[-4:])
-return ",".join(masked)
-​def public_broker(b):
-return {
-"id": b.get("id"), "broker_type": b.get("broker_type", "CUSTOM"),
-"broker_name": b.get("broker_name", "Broker"), "account_label": b.get("account_label", ""),
-"client_id": mask_client_id(b.get("client_id", "")),
-"trade_permission": bool(b.get("trade_permission", False)),
-"verified": bool(b.get("verified", False)),
+
+
+def _make_fernet():
+    if Fernet is None:
+        return None
+    raw = os.environ.get("BROKER_ENC_KEY", "").strip() or app.secret_key
+    key = base64.urlsafe_b64encode(hashlib.sha256(("VT_BRK_" + raw).encode()).digest())
+    return Fernet(key)
+
+
+_fernet = _make_fernet()
+
+
+def enc_val(v):
+    v = "" if v is None else str(v)
+    if not v or v.startswith(_ENC_PREFIX) or _fernet is None:
+        return v
+    return _ENC_PREFIX + _fernet.encrypt(v.encode()).decode()
+
+
+def dec_val(v):
+    v = "" if v is None else str(v)
+    if not v.startswith(_ENC_PREFIX):
+        return v
+    if _fernet is None:
+        return ""
+    try:
+        return _fernet.decrypt(v[len(_ENC_PREFIX):].encode()).decode()
+    except InvalidToken:
+        return ""
+
+
+def encrypt_broker(b):
+    out = dict(b)
+    for f in SECRET_FIELDS:
+        if f in out:
+            out[f] = enc_val(out[f])
+    return out
+
+
+def decrypt_broker(b):
+    out = dict(b)
+    for f in SECRET_FIELDS:
+        if f in out:
+            out[f] = dec_val(out[f])
+    return out
+
+
+def public_broker(b):
+    return {
+        "id": b.get("id"), "broker_type": b.get("broker_type", "CUSTOM"),
+        "broker_name": b.get("broker_name", "Broker"), "account_label": b.get("account_label", ""),
+        "client_id": mask_client_id(b.get("client_id", "")),
+        "trade_permission": bool(b.get("trade_permission", False)),
+        "verified": bool(b.get("verified", False)),
+    }
+
+
+def mask_client_id(cid):
+    parts = [p.strip() for p in str(cid or "").split(",")]
+    masked = []
+    for p in parts:
+        masked.append(p if len(p) <= 4 else ("•" * (len(p) - 4)) + p[-4:])
+    return ",".join(masked)
+
+
+# ---------------------------------------------------------------- DEFAULTS
+DEFAULT_SETTINGS = {
+    "mode": "PAPER",
+    "allow_24x7": True,
+    "news_guard": True,
+    "ai_dynamic_risk": True,
+    "market_open": "09:15",
+    "market_close": "15:15",
+    "daily_capital": 5000.0,
+    "daily_profit_target": 1500.0,
+    "daily_max_loss": 500.0,
+    "stop_loss_pct": 6.0,
+    "target_pct": 18.0,
+    "trailing_sl_pct": 3.0,
+    "breakeven_lock": True,
+    "max_open_positions": 2,
+    "strategies": {
+        "vwap_supertrend": {"name": "VWAP + Supertrend Momentum", "inst": "NIFTY", "lot": 75, "enabled": True},
+        "oi_breakout": {"name": "Option Chain OI Breakout", "inst": "BANKNIFTY", "lot": 30, "enabled": True},
+        "rsi_ema": {"name": "RSI + EMA Scalping", "inst": "FINNIFTY", "lot": 65, "enabled": True},
+        "auto_hedge": {"name": "Sensex Momentum Scalp", "inst": "SENSEX", "lot": 20, "enabled": True}
+    }
 }
-​---------------------------------------------------------------- DEFAULTS
-​DEFAULT_SETTINGS = {
-"mode": "PAPER",
-"allow_24x7": True,
-"news_guard": True,
-"ai_dynamic_risk": True,
-"market_open": "09:15",
-"market_close": "15:15",
-"daily_capital": 5000.0,
-"daily_profit_target": 1500.0,
-"daily_max_loss": 500.0,
-"stop_loss_pct": 6.0,
-"target_pct": 18.0,
-"trailing_sl_pct": 3.0,
-"breakeven_lock": True,
-"max_open_positions": 2,
-"strategies": {
-"vwap_supertrend": {"name": "VWAP + Supertrend Momentum", "inst": "NIFTY", "lot": 75, "enabled": True},
-"oi_breakout": {"name": "Option Chain OI Breakout", "inst": "BANKNIFTY", "lot": 30, "enabled": True},
-"rsi_ema": {"name": "RSI + EMA Scalping", "inst": "FINNIFTY", "lot": 65, "enabled": True},
-"auto_hedge": {"name": "Sensex Momentum Scalp", "inst": "SENSEX", "lot": 20, "enabled": True}
-}
-}
-​DEFAULT_BROKERS = []
+
+DEFAULT_BROKERS = []
 LOT_MAP = {"NIFTY": 75, "BANKNIFTY": 30, "FINNIFTY": 65, "SENSEX": 20}
 STEP_MAP = {"NIFTY": 50, "BANKNIFTY": 100, "FINNIFTY": 50, "SENSEX": 100}
-​ENV_USER = os.environ.get("VAJRA_LOGIN_ID", "").strip()
+
+ENV_USER = os.environ.get("VAJRA_LOGIN_ID", "").strip()
 ENV_PIN = os.environ.get("VAJRA_LOGIN_PIN", "").strip()
 if ENV_USER and ENV_PIN and not db_get("auth", {}).get("registered"):
-db_set("auth", {
-"registered": True, "name": os.environ.get("VAJRA_USER_NAME", "Trader"),
-"loginId": ENV_USER, "pinHash": hash_pin(ENV_PIN), "failedAttempts": 0, "lockUntil": 0
-})
-​if db_get("settings", None) is None:
-db_set("settings", DEFAULT_SETTINGS)
+    db_set("auth", {
+        "registered": True, "name": os.environ.get("VAJRA_USER_NAME", "Trader"),
+        "loginId": ENV_USER, "pinHash": hash_pin(ENV_PIN), "failedAttempts": 0, "lockUntil": 0
+    })
+
+if db_get("settings", None) is None:
+    db_set("settings", DEFAULT_SETTINGS)
 if db_get("brokers", None) is None:
-db_set("brokers", DEFAULT_BROKERS)
-​_brk = db_get("brokers", [])
+    db_set("brokers", DEFAULT_BROKERS)
+
+# Purane plain-text broker keys ko ek baar encrypt kar do
+_brk = db_get("brokers", [])
 _brk_enc = [encrypt_broker(b) for b in _brk]
 if _brk_enc != _brk:
-db_set("brokers", _brk_enc)
-​saved_engine = db_get("engine_state", {})
-​state_lock = threading.Lock()
+    db_set("brokers", _brk_enc)
+
+saved_engine = db_get("engine_state", {})
+
+state_lock = threading.Lock()
 runtime = {
-"auto_armed": bool(saved_engine.get("auto_armed", False)),
-"running": False,
-"status_text": saved_engine.get("status_text", "STOPPED"),
-"trade_date": saved_engine.get("trade_date", now_ist().strftime("%Y-%m-%d")),
-"realized_pnl": round(float(saved_engine.get("realized_pnl", 0.0)), 2),
-"unrealized_pnl": 0.0,
-"open_positions": saved_engine.get("open_positions", []) if isinstance(saved_engine.get("open_positions"), list) else [],
-"tick_counter": 0,
-"last_tick_ts": 0.0,
-"last_entry_ts": 0.0,
-"last_persist_ts": 0.0,
-"last_market_fetch_ts": 0.0,
-"market_source": "INIT",
-"logs": [{"time": now_ist().strftime("%H:%M:%S"), "level": "INFO", "msg": f"VajraTrade Pro AI {APP_VERSION} Ready ({'Firebase DB' if fs_db else 'Local DB'})."}],
-"ticks": {"NIFTY": 25836.05, "BANKNIFTY": 63825.70, "FINNIFTY": 28337.15, "SENSEX": 84219.45},
-"prev_ticks": {"NIFTY": 25836.05, "BANKNIFTY": 63825.70, "FINNIFTY": 28337.15, "SENSEX": 84219.45},
-"tick_changes": {"NIFTY": 0.0, "BANKNIFTY": 0.0, "FINNIFTY": 0.0, "SENSEX": 0.0},
-"market_intel": {
-"gift_nifty": "--", "us_nasdaq": "--", "india_vix": 14.0, "crude_oil": "--", "usd_inr": "--",
-"sentiment": "NEUTRAL", "ai_score": 50,
-"ai_note": "Market data sync ho raha hai...",
-"headline": "Market data syncing with live feeds...",
-"news_list": [], "last_updated": "--:--"
+    "auto_armed": bool(saved_engine.get("auto_armed", False)),
+    "running": False,
+    "status_text": saved_engine.get("status_text", "STOPPED"),
+    "trade_date": saved_engine.get("trade_date", now_ist().strftime("%Y-%m-%d")),
+    "realized_pnl": round(float(saved_engine.get("realized_pnl", 0.0)), 2),
+    "unrealized_pnl": 0.0,
+    "open_positions": saved_engine.get("open_positions", []) if isinstance(saved_engine.get("open_positions"), list) else [],
+    "tick_counter": 0,
+    "last_tick_ts": 0.0,
+    "last_entry_ts": 0.0,
+    "last_persist_ts": 0.0,
+    "last_market_fetch_ts": 0.0,
+    "market_source": "INIT",
+    "logs": [{"time": now_ist().strftime("%H:%M:%S"), "level": "INFO", "msg": f"VajraTrade Pro AI {APP_VERSION} Ready ({'Firebase DB' if fs_db else 'Local DB'})."}],
+    "ticks": {"NIFTY": 25836.05, "BANKNIFTY": 63825.70, "FINNIFTY": 28337.15, "SENSEX": 84219.45},
+    "prev_ticks": {"NIFTY": 25836.05, "BANKNIFTY": 63825.70, "FINNIFTY": 28337.15, "SENSEX": 84219.45},
+    "tick_changes": {"NIFTY": 0.0, "BANKNIFTY": 0.0, "FINNIFTY": 0.0, "SENSEX": 0.0},
+    "market_intel": {
+        "gift_nifty": "--", "us_nasdaq": "--", "india_vix": 14.0, "crude_oil": "--", "usd_inr": "--",
+        "sentiment": "NEUTRAL", "ai_score": 50,
+        "ai_note": "Market data sync ho raha hai...",
+        "headline": "Market data syncing with live feeds...",
+        "news_list": [], "last_updated": "--:--"
+    }
 }
-}
-​if runtime["open_positions"]:
-runtime["unrealized_pnl"] = round(sum(float(p.get("pnl", 0.0)) for p in runtime["open_positions"]), 2)
-​def persist_engine_state_locked(force=True):
-now = time.time()
-if not force and now - runtime.get("last_persist_ts", 0.0) < 5.0:
-return
-runtime["last_persist_ts"] = now
-db_set("engine_state", {
-"auto_armed": runtime["auto_armed"],
-"status_text": runtime["status_text"],
-"trade_date": runtime["trade_date"],
-"realized_pnl": runtime["realized_pnl"],
-"open_positions": runtime["open_positions"][:10],
-"saved_at": now_ist().strftime("%H:%M:%S")
-})
-​def add_log(msg, level="INFO"):
-runtime["logs"].insert(0, {"time": now_ist().strftime("%H:%M:%S"), "level": level, "msg": str(msg)[:300]})
-runtime["logs"] = runtime["logs"][:80]
-​---------------------------------------------------------------- MARKET DATA (FAST, PARALLEL)
-​BULL_WORDS = ("rally", "surge", "gain", "high", "bull", "jump", "fii buy", "rate cut", "growth", "strong", "positive")
+
+if runtime["open_positions"]:
+    runtime["unrealized_pnl"] = round(sum(float(p.get("pnl", 0.0)) for p in runtime["open_positions"]), 2)
+
+
+def persist_engine_state_locked(force=True):
+    now = time.time()
+    if not force and now - runtime.get("last_persist_ts", 0.0) < 5.0:
+        return
+    runtime["last_persist_ts"] = now
+    db_set("engine_state", {
+        "auto_armed": runtime["auto_armed"],
+        "status_text": runtime["status_text"],
+        "trade_date": runtime["trade_date"],
+        "realized_pnl": runtime["realized_pnl"],
+        "open_positions": runtime["open_positions"][:10],
+        "saved_at": now_ist().strftime("%H:%M:%S")
+    })
+
+
+def add_log(msg, level="INFO"):
+    runtime["logs"].insert(0, {"time": now_ist().strftime("%H:%M:%S"), "level": level, "msg": str(msg)[:300]})
+    runtime["logs"] = runtime["logs"][:80]
+
+
+# ---------------------------------------------------------------- MARKET DATA (FAST, PARALLEL)
+BULL_WORDS = ("rally", "surge", "gain", "high", "bull", "jump", "fii buy", "rate cut", "growth", "strong", "positive")
 BEAR_WORDS = ("crash", "fall", "drop", "plunge", "bear", "war", "inflation", "fii sell", "rate hike", "weak", "slump", "tariff")
-​HTTP_HEADERS = {
-"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-"Accept": "application/json,text/plain,/"
+
+HTTP_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+    "Accept": "application/json,text/plain,*/*"
 }
 _http = requests.Session()
 _http.headers.update(HTTP_HEADERS)
-_pool = ThreadPoolExecutor(max_workers=8)
-_slow_pool = ThreadPoolExecutor(max_workers=3)
+_pool = ThreadPoolExecutor(max_workers=8)       # sirf Yahoo quotes
+_slow_pool = ThreadPoolExecutor(max_workers=3)  # NSE / News (ye kabhi-kabhi latak jaate hain)
 FEED_DIAG = {"yahoo": "--", "nse": "--", "yahoo_block_until": 0.0}
 _feed_times = {"extras": 0.0, "news": 0.0}
-​INDEX_YAHOO = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "FINNIFTY": "NIFTY_FIN_SERVICE.NS", "SENSEX": "^BSESN"}
+
+INDEX_YAHOO = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "FINNIFTY": "NIFTY_FIN_SERVICE.NS", "SENSEX": "^BSESN"}
 EXTRA_YAHOO = {"VIX": "^INDIAVIX", "NAS": "^IXIC", "CRUDE": "CL=F", "USDINR": "INR=X"}
-​def map_yahoo_symbol(sym):
-u = str(sym).upper().strip()
-if u in INDEX_YAHOO:
-return INDEX_YAHOO[u]
-if not re.fullmatch(r"[A-Z0-9^._=-&]{1,30}", u):
-return "^NSEI"
-if u.endswith(".NS") or u.endswith(".BO") or u.startswith("^"):
-return u
-return u + ".NS"
-​def fetch_yahoo_quote(symbol):
-if time.time() < FEED_DIAG["yahoo_block_until"]:
-return None, None
-encoded = requests.utils.quote(symbol, safe="")
-for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
-try:
-r = _http.get(f"https://{host}/v8/finance/chart/{encoded}?interval=1d&range=5d", timeout=(3, 4))
-if r.status_code == 200:
-meta = r.json()["chart"]["result"][0]["meta"]
-price = meta.get("regularMarketPrice")
-prev = meta.get("chartPreviousClose") or meta.get("previousClose") or price
-if price and float(price) > 0:
-FEED_DIAG["yahoo"] = "OK"
-chg_pct = round(((price - prev) / prev) * 100.0, 2) if prev else 0.0
-return round(float(price), 2), chg_pct
-else:
-FEED_DIAG["yahoo"] = f"HTTP {r.status_code}"
-if r.status_code == 429:
-FEED_DIAG["yahoo_block_until"] = time.time() + 120
-return None, None
-except Exception as e:
-FEED_DIAG["yahoo"] = type(e).name
-continue
-return None, None
-​def fast_quotes(sym_map):
-futures = {name: _pool.submit(fetch_yahoo_quote, ysym) for name, ysym in sym_map.items()}
-out, deadline = {}, time.time() + 12
-for name, fut in futures.items():
-try:
-p, c = fut.result(timeout=max(0.1, deadline - time.time()))
-if p:
-out[name] = (p, c)
-except Exception:
-pass
-return out
-​_pending = {}
-​def _with_deadline(fn, seconds, label):
-old = _pending.get(label)
-if old is not None and not old.done():
-FEED_DIAG[label] = "STILL STUCK"
-return None
-fut = _slow_pool.submit(fn)
-_pending[label] = fut
-try:
-return fut.result(timeout=seconds)
-except Exception:
-FEED_DIAG[label] = "TIMEOUT"
-return None
-​def fetch_nse_indices():
-out = {}
-try:
-s = requests.Session()
-s.get("https://www.nseindia.com", headers=HTTP_HEADERS, timeout=4)
-r = s.get("https://www.nseindia.com/api/allIndices", headers=HTTP_HEADERS, timeout=5)
-if r.status_code == 200:
-names = {"NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY FINANCIAL SERVICES": "FINNIFTY", "INDIA VIX": "VIX"}
-for item in r.json().get("data", []):
-k = names.get(item.get("index"))
-if k and item.get("last"):
-out[k] = (round(float(item["last"]), 2), round(float(item.get("percentChange") or 0), 2))
-except Exception:
-pass
-return out
-​def fetch_live_news():
-items, seen = [], set()
-urls = [
-"https://news.google.com/rss/search?q=NIFTY+OR+Sensex+OR+RBI+stock+market+India&hl=en-IN&gl=IN&ceid=IN:en",
-"https://news.google.com/rss/search?q=US+Fed+OR+Nasdaq+OR+Crude+Oil+global+markets&hl=en-IN&gl=IN&ceid=IN:en"
-]
-for url in urls:
-try:
-r = _http.get(url, timeout=5)
-if r.status_code == 200:
-root = ET.fromstring(r.content)
-for item in root.findall(".//item")[:5]:
-t = item.find("title")
-p = item.find("pubDate")
-title = t.text if t is not None and t.text else ""
-if title and title not in seen:
-seen.add(title)
-items.append({"title": title[:200], "time": (p.text or "")[:16] if p is not None else ""})
-except Exception:
-pass
-return items[:8]
-​def sync_market_data_once(include_news=True):
-now = time.time()
-want = dict(INDEX_YAHOO)
-if now - _feed_times["extras"] > 120:
-want.update(EXTRA_YAHOO)
-_feed_times["extras"] = now
-news_fut = None
-if include_news and now - _feed_times["news"] > 300:
-_feed_times["news"] = now
-news_fut = _slow_pool.submit(fetch_live_news)
-q = fast_quotes(want)
-​updated_ticks, updated_chgs = {}, {}
-source_used = "CACHED"
-for n in INDEX_YAHOO:
-if q.get(n):
-updated_ticks[n], updated_chgs[n] = q[n][0], (q[n][1] or 0.0)
-source_used = "YAHOO"
-​nse_data = {}
-if len(updated_ticks) < 3:
-nse_data = _with_deadline(fetch_nse_indices, 12, "nse") or {}
-if nse_data:
-FEED_DIAG["nse"] = "OK"
-elif FEED_DIAG["nse"] != "TIMEOUT":
-FEED_DIAG["nse"] = "NO DATA"
-for k in ("NIFTY", "BANKNIFTY", "FINNIFTY"):
-if k not in updated_ticks and k in nse_data:
-updated_ticks[k], updated_chgs[k] = nse_data[k]
-source_used = "NSE+YAHOO" if source_used == "YAHOO" else "NSE"
-​nifty_chg = updated_chgs.get("NIFTY")
-vix_p = (q.get("VIX") or nse_data.get("VIX") or (None, None))[0]
-nas_chg = (q.get("NAS") or (None, None))[1]
-crude_p, crude_chg = q.get("CRUDE") or (None, None)
-usdinr_p = (q.get("USDINR") or (None, None))[0]
-news_items = []
-if news_fut:
-try:
-news_items = news_fut.result(timeout=10) or []
-except Exception:
-news_items = []
-​news_score = 0
-for n in news_items:
-tl = n["title"].lower()
-if any(w in tl for w in BULL_WORDS):
-news_score += 5
-if any(w in tl for w in BEAR_WORDS):
-news_score -= 5
-​with state_lock:
-if updated_ticks:
-runtime["last_market_fetch_ts"] = time.time()
-runtime["market_source"] = source_used
-for k, v in updated_ticks.items():
-old_val = runtime["ticks"].get(k)
-if old_val:
-runtime["prev_ticks"][k] = old_val
-runtime["ticks"][k] = v
-for k, c in updated_chgs.items():
-runtime["tick_changes"][k] = c
-mi = runtime["market_intel"]
-if vix_p:
-mi["india_vix"] = vix_p
-if nas_chg is not None:
-mi["us_nasdaq"] = f"{'+' if nas_chg >= 0 else ''}{nas_chg}%"
-if nifty_chg is not None:
-mi["gift_nifty"] = f"{'+' if nifty_chg >= 0 else ''}{nifty_chg}%"
-if crude_p:
-mi["crude_oil"] = f"${crude_p} ({'+' if (crude_chg or 0) >= 0 else ''}{crude_chg or 0}%)"
-if usdinr_p:
-mi["usd_inr"] = f"₹{usdinr_p}"
-if news_items:
-mi["news_list"] = news_items
-mi["headline"] = news_items[0]["title"]
-​vix_val = mi["india_vix"] or 14.0
-score = max(5, min(95, 50 + int((nifty_chg or 0) * 12) + int((nas_chg or 0) * 10) + news_score))
-mi["ai_score"] = score
-if vix_val >= 20.0:
-mi["sentiment"], mi["ai_note"] = "HIGH_RISK", "India VIX > 20! Heavy volatility. Study Guard protecting entries."
-elif score >= 60:
-mi["sentiment"], mi["ai_note"] = "BULLISH", f"Study Score {score}/100: Bullish bias."
-elif score <= 40:
-mi["sentiment"], mi["ai_note"] = "BEARISH", f"Study Score {score}/100: Bearish bias."
-else:
-mi["sentiment"], mi["ai_note"] = "NEUTRAL", f"Study Score {score}/100: Range-bound market."
-mi["last_updated"] = now_ist().strftime("%H:%M:%S")
-return updated_ticks, source_used
-​def real_market_data_loop():
-last_note, was_down = 0.0, False
-while True:
-try:
-ticks, src = sync_market_data_once(include_news=True)
-if ticks:
-if was_down:
-was_down = False
-with state_lock:
-add_log(f"Market feed wapas chalu ({src}).", "SUCCESS")
-else:
-was_down = True
-if time.time() - last_note > 180:
-last_note = time.time()
-with state_lock:
-add_log(f"Market feed nahi mila — Yahoo: {FEED_DIAG['yahoo']} | NSE: {FEED_DIAG['nse']}. Dobara try ho raha hai.", "WARN")
-except Exception as e:
-print(f"Market loop error: {e}")
-if time.time() - last_note > 180:
-last_note = time.time()
-with state_lock:
-add_log(f"Market loop error: {str(e)[:80]}", "ERROR")
-time.sleep(15)
-​def get_effective_risk(s):
-sl = float(s.get("stop_loss_pct", 6.0))
-tgt = float(s.get("target_pct", 18.0))
-tsl = float(s.get("trailing_sl_pct", 3.0))
-if not s.get("ai_dynamic_risk", True):
-return sl, tgt, tsl
-vix = runtime["market_intel"].get("india_vix") or 14.0
-sent = runtime["market_intel"].get("sentiment", "NEUTRAL")
-if vix >= 18.0 or sent == "HIGH_RISK":
-return min(sl, 4.0), min(tgt, 12.0), 2.0
-if sent in ("BULLISH", "BEARISH"):
-return min(sl, 5.5), max(tgt, 18.0), 3.0
-return min(sl, 4.5), min(tgt, 14.0), 2.5
-​def get_index_spot_move_pct(inst):
-cur = float(runtime["ticks"].get(inst) or 0.0)
-prev = float(runtime["prev_ticks"].get(inst) or cur)
-if cur > 0 and prev > 0 and cur != prev:
-return ((cur - prev) / prev) * 100.0
-return float(runtime["tick_changes"].get(inst) or 0.0) * 0.04
-​def infer_instrument_and_side(symbol):
-parts = str(symbol or "").upper().split()
-inst = parts[0] if parts else "NIFTY"
-side = parts[-1] if len(parts) >= 2 and parts[-1] in ("CE", "PE") else "CE"
-return inst, side
-​def pick_best_trade_opportunity(s):
-scored = []
-for inst in ("NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"):
-spot_chg = float(runtime["tick_changes"].get(inst, 0.0))
-step_move = get_index_spot_move_pct(inst)
-scored.append((abs(spot_chg) + abs(step_move) * 10.0, spot_chg + step_move * 5.0, inst))
-scored.sort(key=lambda x: x[0], reverse=True)
-_, dir_bias, inst = scored[0]
-spot = runtime["ticks"].get(inst) or 25800.0
-step = STEP_MAP[inst]
-atm = int(round(spot / step) * step)
-opt_type = "CE" if dir_bias >= 0 else "PE"
-return f"{inst} {atm} {opt_type}", LOT_MAP[inst], f"Market Study ({inst} {opt_type})"
-​def is_market_session(s):
-t = now_ist()
-if t.weekday() >= 5:
-return False, "WEEKEND"
-hm = t.strftime("%H:%M")
-if hm < s.get("market_open", "09:15"):
-return False, "PRE_OPEN"
-if hm >= s.get("market_close", "15:15"):
-return False, "CLOSED"
-return True, "OPEN"
-​---------------------------------------------------------------- ORDER ROUTING
-​_OK_STATUS = {"OK", "SENT", "SUCCESS", "COMPLETE", "COMPLETED", "PLACED", "FILLED", "TRADED", "OPEN"}
+
+
+def map_yahoo_symbol(sym):
+    u = str(sym).upper().strip()
+    if u in INDEX_YAHOO:
+        return INDEX_YAHOO[u]
+    if not re.fullmatch(r"[A-Z0-9^._=\-&]{1,30}", u):
+        return "^NSEI"
+    if u.endswith(".NS") or u.endswith(".BO") or u.startswith("^"):
+        return u
+    return u + ".NS"
+
+
+def fetch_yahoo_quote(symbol):
+    if time.time() < FEED_DIAG["yahoo_block_until"]:
+        return None, None
+    encoded = requests.utils.quote(symbol, safe="")
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        try:
+            r = _http.get(f"https://{host}/v8/finance/chart/{encoded}?interval=1d&range=5d", timeout=(3, 4))
+            if r.status_code == 200:
+                meta = r.json()["chart"]["result"][0]["meta"]
+                price = meta.get("regularMarketPrice")
+                prev = meta.get("chartPreviousClose") or meta.get("previousClose") or price
+                if price and float(price) > 0:
+                    FEED_DIAG["yahoo"] = "OK"
+                    chg_pct = round(((price - prev) / prev) * 100.0, 2) if prev else 0.0
+                    return round(float(price), 2), chg_pct
+            else:
+                FEED_DIAG["yahoo"] = f"HTTP {r.status_code}"
+                if r.status_code == 429:
+                    # Yahoo ne rok diya: 2 minute ke liye request band (warna block lamba ho jata hai)
+                    FEED_DIAG["yahoo_block_until"] = time.time() + 120
+                    return None, None
+        except Exception as e:
+            FEED_DIAG["yahoo"] = type(e).__name__
+            continue
+    return None, None
+
+
+def fast_quotes(sym_map):
+    futures = {name: _pool.submit(fetch_yahoo_quote, ysym) for name, ysym in sym_map.items()}
+    out, deadline = {}, time.time() + 12
+    for name, fut in futures.items():
+        try:
+            p, c = fut.result(timeout=max(0.1, deadline - time.time()))
+            if p:
+                out[name] = (p, c)
+        except Exception:
+            pass
+    return out
+
+
+_pending = {}
+
+
+def _with_deadline(fn, seconds, label):
+    """Function ko alag thread me chalao; atak jaye to chhod kar aage badho (loop kabhi nahi atkega)."""
+    old = _pending.get(label)
+    if old is not None and not old.done():
+        FEED_DIAG[label] = "STILL STUCK"
+        return None
+    fut = _slow_pool.submit(fn)
+    _pending[label] = fut
+    try:
+        return fut.result(timeout=seconds)
+    except Exception:
+        FEED_DIAG[label] = "TIMEOUT"
+        return None
+
+
+def fetch_nse_indices():
+    out = {}
+    try:
+        s = requests.Session()
+        s.get("https://www.nseindia.com", headers=HTTP_HEADERS, timeout=4)
+        r = s.get("https://www.nseindia.com/api/allIndices", headers=HTTP_HEADERS, timeout=5)
+        if r.status_code == 200:
+            names = {"NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY FINANCIAL SERVICES": "FINNIFTY", "INDIA VIX": "VIX"}
+            for item in r.json().get("data", []):
+                k = names.get(item.get("index"))
+                if k and item.get("last"):
+                    out[k] = (round(float(item["last"]), 2), round(float(item.get("percentChange") or 0), 2))
+    except Exception:
+        pass
+    return out
+
+
+def fetch_live_news():
+    items, seen = [], set()
+    urls = [
+        "https://news.google.com/rss/search?q=NIFTY+OR+Sensex+OR+RBI+stock+market+India&hl=en-IN&gl=IN&ceid=IN:en",
+        "https://news.google.com/rss/search?q=US+Fed+OR+Nasdaq+OR+Crude+Oil+global+markets&hl=en-IN&gl=IN&ceid=IN:en"
+    ]
+    for url in urls:
+        try:
+            r = _http.get(url, timeout=5)
+            if r.status_code == 200:
+                root = ET.fromstring(r.content)
+                for item in root.findall(".//item")[:5]:
+                    t = item.find("title")
+                    p = item.find("pubDate")
+                    title = t.text if t is not None and t.text else ""
+                    if title and title not in seen:
+                        seen.add(title)
+                        items.append({"title": title[:200], "time": (p.text or "")[:16] if p is not None else ""})
+        except Exception:
+            pass
+    return items[:8]
+
+
+def sync_market_data_once(include_news=True):
+    now = time.time()
+    want = dict(INDEX_YAHOO)
+    if now - _feed_times["extras"] > 120:   # VIX/Nasdaq/Crude/USDINR har 2 min (Yahoo par kam bojh)
+        want.update(EXTRA_YAHOO)
+        _feed_times["extras"] = now
+    news_fut = None
+    if include_news and now - _feed_times["news"] > 300:  # news har 5 min
+        _feed_times["news"] = now
+        news_fut = _slow_pool.submit(fetch_live_news)
+    q = fast_quotes(want)
+
+    updated_ticks, updated_chgs = {}, {}
+    source_used = "CACHED"
+    for n in INDEX_YAHOO:
+        if q.get(n):
+            updated_ticks[n], updated_chgs[n] = q[n][0], (q[n][1] or 0.0)
+            source_used = "YAHOO"
+
+    nse_data = {}
+    if len(updated_ticks) < 3:
+        nse_data = _with_deadline(fetch_nse_indices, 12, "nse") or {}
+        if nse_data:
+            FEED_DIAG["nse"] = "OK"
+        elif FEED_DIAG["nse"] != "TIMEOUT":
+            FEED_DIAG["nse"] = "NO DATA"
+    for k in ("NIFTY", "BANKNIFTY", "FINNIFTY"):
+        if k not in updated_ticks and k in nse_data:
+            updated_ticks[k], updated_chgs[k] = nse_data[k]
+            source_used = "NSE+YAHOO" if source_used == "YAHOO" else "NSE"
+
+    nifty_chg = updated_chgs.get("NIFTY")
+    vix_p = (q.get("VIX") or nse_data.get("VIX") or (None, None))[0]
+    nas_chg = (q.get("NAS") or (None, None))[1]
+    crude_p, crude_chg = q.get("CRUDE") or (None, None)
+    usdinr_p = (q.get("USDINR") or (None, None))[0]
+    news_items = []
+    if news_fut:
+        try:
+            news_items = news_fut.result(timeout=10) or []
+        except Exception:
+            news_items = []
+
+    news_score = 0
+    for n in news_items:
+        tl = n["title"].lower()
+        if any(w in tl for w in BULL_WORDS):
+            news_score += 5
+        if any(w in tl for w in BEAR_WORDS):
+            news_score -= 5
+
+    with state_lock:
+        if updated_ticks:
+            runtime["last_market_fetch_ts"] = time.time()
+        runtime["market_source"] = source_used
+        for k, v in updated_ticks.items():
+            old_val = runtime["ticks"].get(k)
+            if old_val:
+                runtime["prev_ticks"][k] = old_val
+            runtime["ticks"][k] = v
+        for k, c in updated_chgs.items():
+            runtime["tick_changes"][k] = c
+        mi = runtime["market_intel"]
+        if vix_p:
+            mi["india_vix"] = vix_p
+        if nas_chg is not None:
+            mi["us_nasdaq"] = f"{'+' if nas_chg >= 0 else ''}{nas_chg}%"
+        if nifty_chg is not None:
+            mi["gift_nifty"] = f"{'+' if nifty_chg >= 0 else ''}{nifty_chg}%"
+        if crude_p:
+            mi["crude_oil"] = f"${crude_p} ({'+' if (crude_chg or 0) >= 0 else ''}{crude_chg or 0}%)"
+        if usdinr_p:
+            mi["usd_inr"] = f"₹{usdinr_p}"
+        if news_items:
+            mi["news_list"] = news_items
+            mi["headline"] = news_items[0]["title"]
+
+        vix_val = mi["india_vix"] or 14.0
+        score = max(5, min(95, 50 + int((nifty_chg or 0) * 12) + int((nas_chg or 0) * 10) + news_score))
+        mi["ai_score"] = score
+        if vix_val >= 20.0:
+            mi["sentiment"], mi["ai_note"] = "HIGH_RISK", "India VIX > 20! Heavy volatility. Study Guard protecting entries."
+        elif score >= 60:
+            mi["sentiment"], mi["ai_note"] = "BULLISH", f"Study Score {score}/100: Bullish bias."
+        elif score <= 40:
+            mi["sentiment"], mi["ai_note"] = "BEARISH", f"Study Score {score}/100: Bearish bias."
+        else:
+            mi["sentiment"], mi["ai_note"] = "NEUTRAL", f"Study Score {score}/100: Range-bound market."
+        mi["last_updated"] = now_ist().strftime("%H:%M:%S")
+    return updated_ticks, source_used
+
+
+def real_market_data_loop():
+    last_note, was_down = 0.0, False
+    while True:
+        try:
+            ticks, src = sync_market_data_once(include_news=True)
+            if ticks:
+                if was_down:
+                    was_down = False
+                    with state_lock:
+                        add_log(f"Market feed wapas chalu ({src}).", "SUCCESS")
+            else:
+                was_down = True
+                if time.time() - last_note > 180:
+                    last_note = time.time()
+                    with state_lock:
+                        add_log(f"Market feed nahi mila — Yahoo: {FEED_DIAG['yahoo']} | NSE: {FEED_DIAG['nse']}. Dobara try ho raha hai.", "WARN")
+        except Exception as e:
+            print(f"Market loop error: {e}")
+            if time.time() - last_note > 180:
+                last_note = time.time()
+                with state_lock:
+                    add_log(f"Market loop error: {str(e)[:80]}", "ERROR")
+        time.sleep(15)
+
+
+def get_effective_risk(s):
+    sl = float(s.get("stop_loss_pct", 6.0))
+    tgt = float(s.get("target_pct", 18.0))
+    tsl = float(s.get("trailing_sl_pct", 3.0))
+    if not s.get("ai_dynamic_risk", True):
+        return sl, tgt, tsl
+    vix = runtime["market_intel"].get("india_vix") or 14.0
+    sent = runtime["market_intel"].get("sentiment", "NEUTRAL")
+    if vix >= 18.0 or sent == "HIGH_RISK":
+        return min(sl, 4.0), min(tgt, 12.0), 2.0
+    if sent in ("BULLISH", "BEARISH"):
+        return min(sl, 5.5), max(tgt, 18.0), 3.0
+    return min(sl, 4.5), min(tgt, 14.0), 2.5
+
+
+def get_index_spot_move_pct(inst):
+    cur = float(runtime["ticks"].get(inst) or 0.0)
+    prev = float(runtime["prev_ticks"].get(inst) or cur)
+    if cur > 0 and prev > 0 and cur != prev:
+        return ((cur - prev) / prev) * 100.0
+    return float(runtime["tick_changes"].get(inst) or 0.0) * 0.04
+
+
+def infer_instrument_and_side(symbol):
+    parts = str(symbol or "").upper().split()
+    inst = parts[0] if parts else "NIFTY"
+    side = parts[-1] if len(parts) >= 2 and parts[-1] in ("CE", "PE") else "CE"
+    return inst, side
+
+
+def pick_best_trade_opportunity(s):
+    scored = []
+    for inst in ("NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"):
+        spot_chg = float(runtime["tick_changes"].get(inst, 0.0))
+        step_move = get_index_spot_move_pct(inst)
+        scored.append((abs(spot_chg) + abs(step_move) * 10.0, spot_chg + step_move * 5.0, inst))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    _, dir_bias, inst = scored[0]
+    spot = runtime["ticks"].get(inst) or 25800.0
+    step = STEP_MAP[inst]
+    atm = int(round(spot / step) * step)
+    opt_type = "CE" if dir_bias >= 0 else "PE"
+    return f"{inst} {atm} {opt_type}", LOT_MAP[inst], f"Market Study ({inst} {opt_type})"
+
+
+def is_market_session(s):
+    t = now_ist()
+    if t.weekday() >= 5:
+        return False, "WEEKEND"
+    hm = t.strftime("%H:%M")
+    if hm < s.get("market_open", "09:15"):
+        return False, "PRE_OPEN"
+    if hm >= s.get("market_close", "15:15"):
+        return False, "CLOSED"
+    return True, "OPEN"
+
+
+# ---------------------------------------------------------------- ORDER ROUTING
+_OK_STATUS = {"OK", "SENT", "SUCCESS", "COMPLETE", "COMPLETED", "PLACED", "FILLED", "TRADED", "OPEN"}
 _dispatch_flags = {"uncertain": False}
-​def _order_ok(res):
-if not isinstance(res, dict):
-return False
-if res.get("ok") is True:
-return True
-return str(res.get("status", "")).upper() in _OK_STATUS
-​def get_live_option_ltp(brokers, symbol):
-fn = getattr(UniversalBrokerEngine, "get_ltp", None) or getattr(UniversalBrokerEngine, "fetch_ltp", None)
-if not callable(fn):
-return None
-for b in brokers:
-if not b.get("trade_permission"):
-continue
-try:
-v = fn(decrypt_broker(b), symbol)
-v = float(v.get("ltp")) if isinstance(v, dict) else float(v)
-if v > 0:
-return round(v, 2)
-except Exception:
-continue
-return None
-​def dispatch_order(mode, brokers, symbol, side, qty, price):
-permitted = [b for b in brokers if b.get("trade_permission")]
-if mode == "PAPER":
-tag = ", ".join(b.get("broker_name", "Demat").split()[0] for b in permitted) or "PAPER"
-return f"PAPER:{tag}", True
-if not permitted:
-return None, False
-routed, all_ok = [], True
-_dispatch_flags["uncertain"] = False
-for b in permitted:
-name = b.get("broker_name", "Broker").split()[0]
-try:
-res = UniversalBrokerEngine.place_live_order(decrypt_broker(b), symbol, side, qty, price)
-except Exception as e:
-res = {"ok": False, "status": "ERROR", "msg": str(e)[:80]}
-ok = _order_ok(res)
-all_ok = all_ok and ok
-routed.append(f"{name}:{'OK' if ok else res.get('status', 'FAIL')}")
-if not ok:
-if str(res.get("msg", "")).upper().startswith("UNCERTAIN"):
-_dispatch_flags["uncertain"] = True
-add_log(f"ORDER FAIL [{name}] {side} {symbol}: {res.get('msg') or res.get('status')}", "ERROR")
-return ", ".join(routed), all_ok
-​def _close_position(p, mode, brokers, reason, closed):
-if mode == "LIVE" and p.get("contract"):
-info = live_contract(p["symbol"])
-if not info or info["ts"] != p["contract"]:
-p["exit_price"], p["exit_time"] = p["ltp"], now_ist().strftime("%H:%M:%S")
-p["exit_reason"] = "CONTRACT MISMATCH - BROKER APP SE EXIT KAREIN"
-runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
-closed.insert(0, p)
-add_log(f"⚠️ {p['symbol']} ({p['contract']}): contract match nahi hua, SELL nahi bheja. Broker app se exit karein!", "ERROR")
-return True
-tag, ok = dispatch_order(mode, brokers, p["symbol"], "SELL", p["qty"], p["ltp"])
-if mode == "LIVE" and not ok:
-p["exit_failed_ts"] = time.time()
-p["exit_fail_count"] = int(p.get("exit_fail_count", 0)) + 1
-give_up = _dispatch_flags.get("uncertain") or p["exit_fail_count"] >= 3
-if not give_up:
-add_log(f"EXIT FAILED {p['symbol']} ({reason}) — 10s baad dobara try ({p['exit_fail_count']}/3).", "ERROR")
-return False
-reason = "EXIT UNCERTAIN - BROKER APP CHECK KAREIN" if _dispatch_flags.get("uncertain") else "EXIT FAILED 3x - MANUAL EXIT KAREIN"
-add_log(f"⚠️ {p['symbol']}: {reason}. Auto-retry band kiya (double SELL se bachne ke liye).", "ERROR")
-p["exit_price"] = p["ltp"]
-p["exit_time"] = now_ist().strftime("%H:%M:%S")
-p["exit_reason"] = reason
-runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
-closed.insert(0, p)
-return True
-​def close_all_locked(mode, brokers, reason):
-closed = db_get("closed_trades", [])
-remaining = []
-for p in runtime["open_positions"]:
-if not _close_position(p, mode, brokers, reason, closed):
-remaining.append(p)
-db_set("closed_trades", closed[:100])
-runtime["open_positions"] = remaining
-runtime["unrealized_pnl"] = round(sum(float(x.get("pnl", 0.0)) for x in remaining), 2)
-persist_engine_state_locked()
-return len(remaining) == 0
-​def monitor_positions_locked(s, brokers, mode):
-unreal, remaining = 0.0, []
-closed = db_get("closed_trades", [])
-closed_changed = False
-_, _, eff_tsl = get_effective_risk(s)
-now = time.time()
-​for p in runtime["open_positions"]:
-is_live = str(p.get("mode", mode)) == "LIVE"
-if is_live:
-real = get_live_option_ltp(brokers, p["symbol"])
-if real:
-p["ltp"], p["price_src"] = real, "BROKER"
-else:
-p["price_src"] = "NO_FEED"
-if now - p.get("feed_warn_ts", 0) > 60:
-p["feed_warn_ts"] = now
-add_log(f"LIVE {p['symbol']}: asli LTP nahi mil raha — SL broker app me khud lagayein.", "WARN")
-else:
-inst, opt_type = infer_instrument_and_side(p.get("symbol"))
-dir_mult = 1.0 if opt_type == "CE" else -1.0
-opt_pct = (get_index_spot_move_pct(inst) * 3.5 * dir_mult) + random.uniform(-0.004, 0.004)
-opt_pct = max(-0.025, min(0.025, opt_pct))
-p["ltp"] = max(1.0, round(float(p["ltp"]) * (1.0 + opt_pct), 2))
-p["price_src"] = "SIMULATED"
-​entry = float(p["entry_price"])
-p["high_ltp"] = max(float(p.get("high_ltp", p["ltp"])), p["ltp"])
-p["pnl"] = round((p["ltp"] - entry) * int(p["qty"]), 2)
-​if p.get("price_src") == "NO_FEED":
-unreal += float(p["pnl"])
-remaining.append(p)
-continue
-​profit_pct = ((p["ltp"] - entry) / entry) * 100.0
-if s.get("breakeven_lock", True):
-if profit_pct >= 5.0 and float(p["sl_price"]) < entry:
-p["sl_price"] = round(entry * 1.005, 2)
-add_log(f"BREAKEVEN LOCK (+0.5%): {p['symbol']} SL -> Rs.{p['sl_price']}", "SUCCESS")
-if profit_pct >= 10.0 and float(p["sl_price"]) < round(entry * 1.06, 2):
-p["sl_price"] = round(entry * 1.06, 2)
-add_log(f"PROFIT LOCK (+6%): {p['symbol']} SL -> Rs.{p['sl_price']}", "SUCCESS")
-​trail_pct = 2.5 if profit_pct >= 15.0 else eff_tsl
-tsl = round(float(p["high_ltp"]) * (1.0 - trail_pct / 100.0), 2)
-if tsl > float(p["sl_price"]):
-p["sl_price"] = tsl
-​reason = None
-if p["ltp"] <= float(p["sl_price"]):
-reason = "PROFIT LOCK SL HIT" if float(p["sl_price"]) >= entry else "STOP-LOSS HIT"
-elif p["ltp"] >= float(p["target_price"]):
-reason = "MAX TARGET ACHIEVED"
-​if reason and now - p.get("exit_failed_ts", 0) < 10:
-reason = None
-​if reason and _close_position(p, p.get("mode", mode), brokers, reason, closed):
-closed_changed = True
-add_log(f"EXIT {p['symbol']} @ Rs.{p['ltp']} ({reason}) | P&L: Rs.{p['pnl']}", "SUCCESS" if p["pnl"] >= 0 else "WARN")
-else:
-unreal += float(p["pnl"])
-remaining.append(p)
-​if closed_changed:
-db_set("closed_trades", closed[:100])
-runtime["open_positions"] = remaining
-runtime["unrealized_pnl"] = round(unreal, 2)
-persist_engine_state_locked(force=closed_changed)
-​def live_contract(symbol):
-fn = getattr(UniversalBrokerEngine, "get_option_info", None)
-try:
-return fn(symbol) if callable(fn) else None
-except Exception:
-return None
-​def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
-info = None
-if mode == "LIVE":
-info = live_contract(symbol)
-if not info:
-return None, "LIVE order roka: Kotak scrip master abhi load nahi hua (Demat ON + Test Login karein, 1-2 min ruken)."
-if auto_lot:
-qty = info["lot"]
-elif qty % info["lot"] != 0:
-return None, f"LIVE order roka: {symbol.split()[0]} ka asli lot size {info['lot']} hai. Qty uske multiple me daalein."
-ltp = get_live_option_ltp(brokers, symbol)
-if not ltp:
-return None, "LIVE order roka: broker se asli option price nahi mila (broker_engine me get_ltp chahiye)."
-entry = ltp
-cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
-if entry * qty > cap:
-return None, f"LIVE order roka: Rs.{round(entry * qty)} capital Rs.{round(cap)} se zyada hai."
-else:
-cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
-entry = max(25.0, min(220.0, round((cap * 0.35) / max(1, qty), 2)))
-eff_sl, eff_tgt, _ = get_effective_risk(s)
-return {
-"qty": qty,
-"contract": info["ts"] if info else "",
-"expiry": info["expiry"] if info else "",
-"entry": entry,
-"sl": round(entry * (1.0 - eff_sl / 100.0), 2),
-"tgt": round(entry * (1.0 + eff_tgt / 100.0), 2),
-}, None
-​def rollover_day_locked():
-today = now_ist().strftime("%Y-%m-%d")
-if runtime["trade_date"] != today:
-runtime["trade_date"] = today
-runtime["realized_pnl"] = 0.0
-if runtime["status_text"] in ("TARGET_HIT", "KILL_SWITCH", "MARKET_CLOSED"):
-runtime["status_text"] = "STOPPED"
-add_log(f"Naya trading din ({today}): Realized P&L reset.", "INFO")
-persist_engine_state_locked()
-​def step_engine_locked():
-runtime["last_tick_ts"] = time.time()
-rollover_day_locked()
-s = db_get("settings", DEFAULT_SETTINGS)
-brokers = db_get("brokers", DEFAULT_BROKERS)
-mode = s.get("mode", "PAPER")
-​if runtime["open_positions"]:
-monitor_positions_locked(s, brokers, mode)
-​if not runtime["auto_armed"]:
-runtime["running"] = False
-if runtime["status_text"] not in ("TARGET_HIT", "KILL_SWITCH", "MARKET_CLOSED"):
-runtime["status_text"] = "STOPPED"
-return
-​bypass = (mode == "PAPER" and s.get("allow_24x7", True))
-if not bypass:
-is_open, why = is_market_session(s)
-if why in ("PRE_OPEN", "WEEKEND"):
-if runtime["status_text"] != "WAITING_FOR_MARKET_OPEN":
-add_log(f"ARMED: Market band hai ({why}). Open ({s.get('market_open')} IST) ka wait...", "INFO")
-runtime["running"] = False
-runtime["status_text"] = "WAITING_FOR_MARKET_OPEN"
-return
-if why == "CLOSED":
-if runtime["open_positions"]:
-close_all_locked(mode, brokers, "MARKET CLOSE SQUAREOFF")
-add_log(f"Market Closed ({s.get('market_close')} IST). Positions squared-off.", "WARN")
-runtime["running"] = False
-runtime["auto_armed"] = False
-runtime["status_text"] = "MARKET_CLOSED"
-persist_engine_state_locked()
-return
-​if not runtime["running"]:
-runtime["running"] = True
-runtime["status_text"] = "AUTO_RUNNING"
-add_log(f"AUTO-ENGINE STARTED ({mode} MODE).", "SUCCESS")
-​total_pnl = round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2)
-if total_pnl >= float(s.get("daily_profit_target", 1500.0)):
-close_all_locked(mode, brokers, "DAILY TARGET HIT")
-runtime["running"], runtime["auto_armed"], runtime["status_text"] = False, False, "TARGET_HIT"
-add_log(f"DAILY TARGET ACHIEVED (Rs.{total_pnl})! Engine stopped.", "SUCCESS")
-persist_engine_state_locked()
-return
-if total_pnl <= -abs(float(s.get("daily_max_loss", 500.0))):
-close_all_locked(mode, brokers, "MAX LOSS KILL-SWITCH")
-runtime["running"], runtime["auto_armed"], runtime["status_text"] = False, False, "KILL_SWITCH"
-add_log(f"KILL-SWITCH HIT (Rs.{total_pnl})! All positions closed.", "ERROR")
-persist_engine_state_locked()
-return
-​runtime["tick_counter"] += 1
-now_ts = time.time()
-max_open = int(s.get("max_open_positions", 2))
-if (now_ts - runtime.get("last_entry_ts", 0.0)) < 25.0 or len(runtime["open_positions"]) >= max_open:
-return
-if time.time() - runtime.get("last_market_fetch_ts", 0.0) > 90:
-if runtime["tick_counter"] % 30 == 0:
-add_log("Market feed purana hai (90s+). Nayi entry ruki hui hai.", "WARN")
-return
-if s.get("news_guard", True) and runtime["market_intel"]["sentiment"] == "HIGH_RISK":
-if runtime["tick_counter"] % 15 == 0:
-add_log("STUDY GUARD: High VIX detected, pausing new entries.", "WARN")
-return
-​permitted = [b for b in brokers if b.get("trade_permission")]
-if not permitted and mode != "PAPER":
-if runtime["tick_counter"] % 15 == 0:
-add_log("LIVE ke liye kam se kam 1 Demat account ON karein.", "WARN")
-return
-​symbol, lot, strat_name = pick_best_trade_opportunity(s)
-inst, _ = infer_instrument_and_side(symbol)
-if abs(float(runtime["tick_changes"].get(inst, 0.0))) < 0.05:
-return
-​plan, err = build_entry(s, brokers, mode, symbol, lot, auto_lot=True)
-if err:
-runtime["last_entry_ts"] = now_ts
-add_log(err, "WARN")
-return
-lot = plan["qty"]
-acc_tag, ok = dispatch_order(mode, brokers, symbol, "BUY", lot, plan["entry"])
-runtime["last_entry_ts"] = now_ts
-if not ok:
-return
-runtime["open_positions"].append({
-"id": f"STD{int(time.time() * 1000)}", "mode": mode,
-"contract": plan["contract"], "expiry": plan["expiry"],
-"strategy": strat_name, "broker": acc_tag, "symbol": symbol,
-"qty": lot, "entry_price": plan["entry"], "ltp": plan["entry"],
-"high_ltp": plan["entry"], "sl_price": plan["sl"], "target_price": plan["tgt"], "pnl": 0.0,
-"entry_time": now_ist().strftime("%H:%M:%S")
-})
-persist_engine_state_locked()
-add_log(f"{'LIVE' if mode == 'LIVE' else 'STUDY'} BUY [{acc_tag}] {symbol} x{lot} @ Rs.{plan['entry']} (Spot {inst} {runtime['ticks'].get(inst)})", "INFO")
-​def cloud_trading_loop():
-while True:
-time.sleep(1.0)
-try:
-with state_lock:
-step_engine_locked()
-except Exception as e:
-print(f"Trading loop error: {e}")
-​def _acquire_engine_lock():
-try:
-import fcntl
-fh = open(os.path.join(os.environ.get("TMPDIR", "/tmp"), "vajratrade_engine.lock"), "w")
-fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-app.config["_ENGINE_LOCK_FH"] = fh
-return True
-except ImportError:
-return True
-except OSError:
-return False
-​SCRIP_STATUS = {"ok": False, "msg": "Kotak demat ON nahi hai (LIVE ke liye zaroori).", "at": "--"}
-​def scrip_master_loop():
-warm = getattr(UniversalBrokerEngine, "warm_scrip_master", None)
-loaded_day = ""
-while callable(warm):
-wait = 120
-try:
-today = now_ist().strftime("%Y-%m-%d")
-kotak = [b for b in db_get("brokers", []) if b.get("trade_permission")
-and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"]
-if not kotak:
-SCRIP_STATUS.update(ok=False, msg="Kotak demat ON nahi hai (LIVE ke liye zaroori).", at="--")
-elif loaded_day != today:
-SCRIP_STATUS.update(ok=False, msg="Kotak scrip master load ho raha hai...", at=now_ist().strftime("%H:%M:%S"))
-res = warm(decrypt_broker(kotak[0]))
-ok = bool(res.get("ok"))
-SCRIP_STATUS.update(ok=ok, msg="Kotak " + str(res.get("msg", "")), at=now_ist().strftime("%H:%M:%S"))
-with state_lock:
-add_log(SCRIP_STATUS["msg"], "SUCCESS" if ok else "WARN")
-if ok:
-loaded_day = today
-else:
-wait = 900
-except Exception as e:
-SCRIP_STATUS.update(ok=False, msg=f"Kotak scrip error: {str(e)[:80]}", at=now_ist().strftime("%H:%M:%S"))
-wait = 900
-time.sleep(wait)
-​ENGINE_OWNER = _acquire_engine_lock()
+
+
+def _order_ok(res):
+    if not isinstance(res, dict):
+        return False
+    if res.get("ok") is True:
+        return True
+    return str(res.get("status", "")).upper() in _OK_STATUS
+
+
+def get_live_option_ltp(brokers, symbol):
+    """Asli option LTP sirf broker engine se. Agar broker_engine me get_ltp nahi hai to None."""
+    fn = getattr(UniversalBrokerEngine, "get_ltp", None) or getattr(UniversalBrokerEngine, "fetch_ltp", None)
+    if not callable(fn):
+        return None
+    for b in brokers:
+        if not b.get("trade_permission"):
+            continue
+        try:
+            v = fn(decrypt_broker(b), symbol)
+            v = float(v.get("ltp")) if isinstance(v, dict) else float(v)
+            if v > 0:
+                return round(v, 2)
+        except Exception:
+            continue
+    return None
+
+
+def dispatch_order(mode, brokers, symbol, side, qty, price):
+    """Return (tag, all_ok). PAPER me kabhi asli order nahi jata."""
+    permitted = [b for b in brokers if b.get("trade_permission")]
+    if mode == "PAPER":
+        tag = ", ".join(b.get("broker_name", "Demat").split()[0] for b in permitted) or "PAPER"
+        return f"PAPER:{tag}", True
+    if not permitted:
+        return None, False
+    routed, all_ok = [], True
+    _dispatch_flags["uncertain"] = False
+    for b in permitted:
+        name = b.get("broker_name", "Broker").split()[0]
+        try:
+            res = UniversalBrokerEngine.place_live_order(decrypt_broker(b), symbol, side, qty, price)
+        except Exception as e:
+            res = {"ok": False, "status": "ERROR", "msg": str(e)[:80]}
+        ok = _order_ok(res)
+        all_ok = all_ok and ok
+        routed.append(f"{name}:{'OK' if ok else res.get('status', 'FAIL')}")
+        if not ok:
+            if str(res.get("msg", "")).upper().startswith("UNCERTAIN"):
+                _dispatch_flags["uncertain"] = True
+            add_log(f"ORDER FAIL [{name}] {side} {symbol}: {res.get('msg') or res.get('status')}", "ERROR")
+    return ", ".join(routed), all_ok
+
+
+def _close_position(p, mode, brokers, reason, closed):
+    if mode == "LIVE" and p.get("contract"):
+        info = live_contract(p["symbol"])
+        if not info or info["ts"] != p["contract"]:
+            # Expiry badal gayi ya scrip load nahi — galat contract par SELL kabhi nahi bhejte
+            p["exit_price"], p["exit_time"] = p["ltp"], now_ist().strftime("%H:%M:%S")
+            p["exit_reason"] = "CONTRACT MISMATCH - BROKER APP SE EXIT KAREIN"
+            runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
+            closed.insert(0, p)
+            add_log(f"⚠️ {p['symbol']} ({p['contract']}): contract match nahi hua, SELL nahi bheja. Broker app se exit karein!", "ERROR")
+            return True
+    tag, ok = dispatch_order(mode, brokers, p["symbol"], "SELL", p["qty"], p["ltp"])
+    if mode == "LIVE" and not ok:
+        p["exit_failed_ts"] = time.time()
+        p["exit_fail_count"] = int(p.get("exit_fail_count", 0)) + 1
+        give_up = _dispatch_flags.get("uncertain") or p["exit_fail_count"] >= 3
+        if not give_up:
+            add_log(f"EXIT FAILED {p['symbol']} ({reason}) — 10s baad dobara try ({p['exit_fail_count']}/3).", "ERROR")
+            return False
+        # Timeout (UNCERTAIN) par dobara SELL bhejna khatarnak hai: pehla SELL lag chuka ho to
+        # doosra SELL option WRITE (short) kar dega. Isliye auto-retry band, app se hata kar alert.
+        reason = "EXIT UNCERTAIN - BROKER APP CHECK KAREIN" if _dispatch_flags.get("uncertain") else "EXIT FAILED 3x - MANUAL EXIT KAREIN"
+        add_log(f"⚠️ {p['symbol']}: {reason}. Auto-retry band kiya (double SELL se bachne ke liye).", "ERROR")
+    p["exit_price"] = p["ltp"]
+    p["exit_time"] = now_ist().strftime("%H:%M:%S")
+    p["exit_reason"] = reason
+    runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
+    closed.insert(0, p)
+    return True
+
+
+def close_all_locked(mode, brokers, reason):
+    closed = db_get("closed_trades", [])
+    remaining = []
+    for p in runtime["open_positions"]:
+        if not _close_position(p, mode, brokers, reason, closed):
+            remaining.append(p)
+    db_set("closed_trades", closed[:100])
+    runtime["open_positions"] = remaining
+    runtime["unrealized_pnl"] = round(sum(float(x.get("pnl", 0.0)) for x in remaining), 2)
+    persist_engine_state_locked()
+    return len(remaining) == 0
+
+
+def monitor_positions_locked(s, brokers, mode):
+    unreal, remaining = 0.0, []
+    closed = db_get("closed_trades", [])
+    closed_changed = False
+    _, _, eff_tsl = get_effective_risk(s)
+    now = time.time()
+
+    for p in runtime["open_positions"]:
+        is_live = str(p.get("mode", mode)) == "LIVE"
+        if is_live:
+            real = get_live_option_ltp(brokers, p["symbol"])
+            if real:
+                p["ltp"], p["price_src"] = real, "BROKER"
+            else:
+                p["price_src"] = "NO_FEED"
+                if now - p.get("feed_warn_ts", 0) > 60:
+                    p["feed_warn_ts"] = now
+                    add_log(f"LIVE {p['symbol']}: asli LTP nahi mil raha — SL broker app me khud lagayein.", "WARN")
+        else:
+            inst, opt_type = infer_instrument_and_side(p.get("symbol"))
+            dir_mult = 1.0 if opt_type == "CE" else -1.0
+            opt_pct = (get_index_spot_move_pct(inst) * 3.5 * dir_mult) + random.uniform(-0.004, 0.004)
+            opt_pct = max(-0.025, min(0.025, opt_pct))
+            p["ltp"] = max(1.0, round(float(p["ltp"]) * (1.0 + opt_pct), 2))
+            p["price_src"] = "SIMULATED"
+
+        entry = float(p["entry_price"])
+        p["high_ltp"] = max(float(p.get("high_ltp", p["ltp"])), p["ltp"])
+        p["pnl"] = round((p["ltp"] - entry) * int(p["qty"]), 2)
+
+        if p.get("price_src") == "NO_FEED":
+            unreal += float(p["pnl"])
+            remaining.append(p)
+            continue
+
+        profit_pct = ((p["ltp"] - entry) / entry) * 100.0
+        if s.get("breakeven_lock", True):
+            if profit_pct >= 5.0 and float(p["sl_price"]) < entry:
+                p["sl_price"] = round(entry * 1.005, 2)
+                add_log(f"BREAKEVEN LOCK (+0.5%): {p['symbol']} SL -> Rs.{p['sl_price']}", "SUCCESS")
+            if profit_pct >= 10.0 and float(p["sl_price"]) < round(entry * 1.06, 2):
+                p["sl_price"] = round(entry * 1.06, 2)
+                add_log(f"PROFIT LOCK (+6%): {p['symbol']} SL -> Rs.{p['sl_price']}", "SUCCESS")
+
+        trail_pct = 2.5 if profit_pct >= 15.0 else eff_tsl
+        tsl = round(float(p["high_ltp"]) * (1.0 - trail_pct / 100.0), 2)
+        if tsl > float(p["sl_price"]):
+            p["sl_price"] = tsl
+
+        reason = None
+        if p["ltp"] <= float(p["sl_price"]):
+            reason = "PROFIT LOCK SL HIT" if float(p["sl_price"]) >= entry else "STOP-LOSS HIT"
+        elif p["ltp"] >= float(p["target_price"]):
+            reason = "MAX TARGET ACHIEVED"
+
+        if reason and now - p.get("exit_failed_ts", 0) < 10:
+            reason = None  # failed exit ke baad 10s ruk kar dobara try
+
+        if reason and _close_position(p, p.get("mode", mode), brokers, reason, closed):
+            closed_changed = True
+            add_log(f"EXIT {p['symbol']} @ Rs.{p['ltp']} ({reason}) | P&L: Rs.{p['pnl']}", "SUCCESS" if p["pnl"] >= 0 else "WARN")
+        else:
+            unreal += float(p["pnl"])
+            remaining.append(p)
+
+    if closed_changed:
+        db_set("closed_trades", closed[:100])
+    runtime["open_positions"] = remaining
+    runtime["unrealized_pnl"] = round(unreal, 2)
+    persist_engine_state_locked(force=closed_changed)
+
+
+def live_contract(symbol):
+    fn = getattr(UniversalBrokerEngine, "get_option_info", None)
+    try:
+        return fn(symbol) if callable(fn) else None
+    except Exception:
+        return None
+
+
+def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
+    """Entry price: LIVE me sirf asli broker LTP + asli lot size; PAPER me capital se study price."""
+    info = None
+    if mode == "LIVE":
+        info = live_contract(symbol)
+        if not info:
+            return None, "LIVE order roka: Kotak scrip master abhi load nahi hua (Demat ON + Test Login karein, 1-2 min ruken)."
+        if auto_lot:
+            qty = info["lot"]
+        elif qty % info["lot"] != 0:
+            return None, f"LIVE order roka: {symbol.split()[0]} ka asli lot size {info['lot']} hai. Qty uske multiple me daalein."
+        ltp = get_live_option_ltp(brokers, symbol)
+        if not ltp:
+            return None, "LIVE order roka: broker se asli option price nahi mila (broker_engine me get_ltp chahiye)."
+        entry = ltp
+        cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
+        if entry * qty > cap:
+            return None, f"LIVE order roka: Rs.{round(entry * qty)} capital Rs.{round(cap)} se zyada hai."
+    else:
+        cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
+        entry = max(25.0, min(220.0, round((cap * 0.35) / max(1, qty), 2)))
+    eff_sl, eff_tgt, _ = get_effective_risk(s)
+    return {
+        "qty": qty,
+        "contract": info["ts"] if info else "",
+        "expiry": info["expiry"] if info else "",
+        "entry": entry,
+        "sl": round(entry * (1.0 - eff_sl / 100.0), 2),
+        "tgt": round(entry * (1.0 + eff_tgt / 100.0), 2),
+    }, None
+
+
+def rollover_day_locked():
+    today = now_ist().strftime("%Y-%m-%d")
+    if runtime["trade_date"] != today:
+        runtime["trade_date"] = today
+        runtime["realized_pnl"] = 0.0
+        if runtime["status_text"] in ("TARGET_HIT", "KILL_SWITCH", "MARKET_CLOSED"):
+            runtime["status_text"] = "STOPPED"
+        add_log(f"Naya trading din ({today}): Realized P&L reset.", "INFO")
+        persist_engine_state_locked()
+
+
+def step_engine_locked():
+    runtime["last_tick_ts"] = time.time()
+    rollover_day_locked()
+    s = db_get("settings", DEFAULT_SETTINGS)
+    brokers = db_get("brokers", DEFAULT_BROKERS)
+    mode = s.get("mode", "PAPER")
+
+    if runtime["open_positions"]:
+        monitor_positions_locked(s, brokers, mode)
+
+    if not runtime["auto_armed"]:
+        runtime["running"] = False
+        if runtime["status_text"] not in ("TARGET_HIT", "KILL_SWITCH", "MARKET_CLOSED"):
+            runtime["status_text"] = "STOPPED"
+        return
+
+    bypass = (mode == "PAPER" and s.get("allow_24x7", True))
+    if not bypass:
+        is_open, why = is_market_session(s)
+        if why in ("PRE_OPEN", "WEEKEND"):
+            if runtime["status_text"] != "WAITING_FOR_MARKET_OPEN":
+                add_log(f"ARMED: Market band hai ({why}). Open ({s.get('market_open')} IST) ka wait...", "INFO")
+            runtime["running"] = False
+            runtime["status_text"] = "WAITING_FOR_MARKET_OPEN"
+            return
+        if why == "CLOSED":
+            if runtime["open_positions"]:
+                close_all_locked(mode, brokers, "MARKET CLOSE SQUAREOFF")
+                add_log(f"Market Closed ({s.get('market_close')} IST). Positions squared-off.", "WARN")
+            runtime["running"] = False
+            runtime["auto_armed"] = False
+            runtime["status_text"] = "MARKET_CLOSED"
+            persist_engine_state_locked()
+            return
+
+    if not runtime["running"]:
+        runtime["running"] = True
+        runtime["status_text"] = "AUTO_RUNNING"
+        add_log(f"AUTO-ENGINE STARTED ({mode} MODE).", "SUCCESS")
+
+    total_pnl = round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2)
+    if total_pnl >= float(s.get("daily_profit_target", 1500.0)):
+        close_all_locked(mode, brokers, "DAILY TARGET HIT")
+        runtime["running"], runtime["auto_armed"], runtime["status_text"] = False, False, "TARGET_HIT"
+        add_log(f"DAILY TARGET ACHIEVED (Rs.{total_pnl})! Engine stopped.", "SUCCESS")
+        persist_engine_state_locked()
+        return
+    if total_pnl <= -abs(float(s.get("daily_max_loss", 500.0))):
+        close_all_locked(mode, brokers, "MAX LOSS KILL-SWITCH")
+        runtime["running"], runtime["auto_armed"], runtime["status_text"] = False, False, "KILL_SWITCH"
+        add_log(f"KILL-SWITCH HIT (Rs.{total_pnl})! All positions closed.", "ERROR")
+        persist_engine_state_locked()
+        return
+
+    runtime["tick_counter"] += 1
+    now_ts = time.time()
+    max_open = int(s.get("max_open_positions", 2))
+    if (now_ts - runtime.get("last_entry_ts", 0.0)) < 25.0 or len(runtime["open_positions"]) >= max_open:
+        return
+    if time.time() - runtime.get("last_market_fetch_ts", 0.0) > 90:
+        if runtime["tick_counter"] % 30 == 0:
+            add_log("Market feed purana hai (90s+). Nayi entry ruki hui hai.", "WARN")
+        return
+    if s.get("news_guard", True) and runtime["market_intel"]["sentiment"] == "HIGH_RISK":
+        if runtime["tick_counter"] % 15 == 0:
+            add_log("STUDY GUARD: High VIX detected, pausing new entries.", "WARN")
+        return
+
+    permitted = [b for b in brokers if b.get("trade_permission")]
+    if not permitted and mode != "PAPER":
+        if runtime["tick_counter"] % 15 == 0:
+            add_log("LIVE ke liye kam se kam 1 Demat account ON karein.", "WARN")
+        return
+
+    symbol, lot, strat_name = pick_best_trade_opportunity(s)
+    inst, _ = infer_instrument_and_side(symbol)
+    if abs(float(runtime["tick_changes"].get(inst, 0.0))) < 0.05:
+        return
+
+    plan, err = build_entry(s, brokers, mode, symbol, lot, auto_lot=True)
+    if err:
+        runtime["last_entry_ts"] = now_ts
+        add_log(err, "WARN")
+        return
+    lot = plan["qty"]
+    acc_tag, ok = dispatch_order(mode, brokers, symbol, "BUY", lot, plan["entry"])
+    runtime["last_entry_ts"] = now_ts
+    if not ok:
+        return
+    runtime["open_positions"].append({
+        "id": f"STD{int(time.time() * 1000)}", "mode": mode,
+        "contract": plan["contract"], "expiry": plan["expiry"],
+        "strategy": strat_name, "broker": acc_tag, "symbol": symbol,
+        "qty": lot, "entry_price": plan["entry"], "ltp": plan["entry"],
+        "high_ltp": plan["entry"], "sl_price": plan["sl"], "target_price": plan["tgt"], "pnl": 0.0,
+        "entry_time": now_ist().strftime("%H:%M:%S")
+    })
+    persist_engine_state_locked()
+    add_log(f"{'LIVE' if mode == 'LIVE' else 'STUDY'} BUY [{acc_tag}] {symbol} x{lot} @ Rs.{plan['entry']} (Spot {inst} {runtime['ticks'].get(inst)})", "INFO")
+
+
+def cloud_trading_loop():
+    while True:
+        time.sleep(1.0)
+        try:
+            with state_lock:
+                step_engine_locked()
+        except Exception as e:
+            print(f"Trading loop error: {e}")
+
+
+def _acquire_engine_lock():
+    """Sirf ek process trading engine chalaye (gunicorn multi-worker me double order na ho)."""
+    try:
+        import fcntl
+        fh = open(os.path.join(os.environ.get("TMPDIR", "/tmp"), "vajratrade_engine.lock"), "w")
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        app.config["_ENGINE_LOCK_FH"] = fh
+        return True
+    except ImportError:
+        return True
+    except OSError:
+        return False
+
+
+SCRIP_STATUS = {"ok": False, "msg": "Kotak demat ON nahi hai (LIVE ke liye zaroori).", "at": "--"}
+
+
+def scrip_master_loop():
+    """Kotak scrip master background me load (trading lock ke bahar).
+    Safal hone par din me ek baar; fail hone par 15 min baad dobara (Free CPU bachane ke liye)."""
+    warm = getattr(UniversalBrokerEngine, "warm_scrip_master", None)
+    loaded_day = ""
+    while callable(warm):
+        wait = 120
+        try:
+            today = now_ist().strftime("%Y-%m-%d")
+            kotak = [b for b in db_get("brokers", []) if b.get("trade_permission")
+                     and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"]
+            if not kotak:
+                SCRIP_STATUS.update(ok=False, msg="Kotak demat ON nahi hai (LIVE ke liye zaroori).", at="--")
+            elif loaded_day != today:
+                SCRIP_STATUS.update(ok=False, msg="Kotak scrip master load ho raha hai...", at=now_ist().strftime("%H:%M:%S"))
+                res = warm(decrypt_broker(kotak[0]))
+                ok = bool(res.get("ok"))
+                SCRIP_STATUS.update(ok=ok, msg="Kotak " + str(res.get("msg", "")), at=now_ist().strftime("%H:%M:%S"))
+                with state_lock:
+                    add_log(SCRIP_STATUS["msg"], "SUCCESS" if ok else "WARN")
+                if ok:
+                    loaded_day = today
+                else:
+                    wait = 900
+        except Exception as e:
+            SCRIP_STATUS.update(ok=False, msg=f"Kotak scrip error: {str(e)[:80]}", at=now_ist().strftime("%H:%M:%S"))
+            wait = 900
+        time.sleep(wait)
+
+
+ENGINE_OWNER = _acquire_engine_lock()
 if ENGINE_OWNER:
-threading.Thread(target=scrip_master_loop, daemon=True).start()
-threading.Thread(target=real_market_data_loop, daemon=True).start()
-threading.Thread(target=cloud_trading_loop, daemon=True).start()
+    threading.Thread(target=scrip_master_loop, daemon=True).start()
+    threading.Thread(target=real_market_data_loop, daemon=True).start()
+    threading.Thread(target=cloud_trading_loop, daemon=True).start()
 else:
-print("Engine lock dusre worker ke paas hai — is worker me trading loop band. Render par --workers 1 rakhein.")
-​---------------------------------------------------------------- SECURITY MIDDLEWARE
-​_rate = {}
+    print("Engine lock dusre worker ke paas hai — is worker me trading loop band. Render par --workers 1 rakhein.")
+
+
+# ---------------------------------------------------------------- SECURITY MIDDLEWARE
+_rate = {}
 _rate_lock = threading.Lock()
-​def rate_limited(bucket, limit, window):
-ip = (request.headers.get("X-Forwarded-For", request.remote_addr or "?").split(",")[0]).strip()
-key, now = f"{bucket}:{ip}", time.time()
-with _rate_lock:
-hits = [t for t in _rate.get(key, []) if now - t < window]
-if len(hits) >= limit:
-_rate[key] = hits
-return True
-hits.append(now)
-_rate[key] = hits
-if len(_rate) > 5000:
-_rate.clear()
-return False
-​@app.before_request
+
+
+def rate_limited(bucket, limit, window):
+    ip = (request.headers.get("X-Forwarded-For", request.remote_addr or "?").split(",")[0]).strip()
+    key, now = f"{bucket}:{ip}", time.time()
+    with _rate_lock:
+        hits = [t for t in _rate.get(key, []) if now - t < window]
+        if len(hits) >= limit:
+            _rate[key] = hits
+            return True
+        hits.append(now)
+        _rate[key] = hits
+        if len(_rate) > 5000:
+            _rate.clear()
+    return False
+
+
+@app.before_request
 def security_guard():
-if request.method in ("POST", "PUT", "DELETE", "PATCH") and request.path.startswith("/api/"):
-if request.headers.get("X-Requested-With") != "VajraTrade":
-return jsonify({"error": "Blocked: invalid request origin."}), 403
-if rate_limited("api_write", 60, 60):
-return jsonify({"error": "Bahut zyada requests. 1 minute ruk kar try karein."}), 429
-​@app.after_request
+    if request.method in ("POST", "PUT", "DELETE", "PATCH") and request.path.startswith("/api/"):
+        if request.headers.get("X-Requested-With") != "VajraTrade":
+            return jsonify({"error": "Blocked: invalid request origin."}), 403
+        if rate_limited("api_write", 60, 60):
+            return jsonify({"error": "Bahut zyada requests. 1 minute ruk kar try karein."}), 429
+
+
+@app.after_request
 def security_headers(resp):
-resp.headers["X-Content-Type-Options"] = "nosniff"
-resp.headers["X-Frame-Options"] = "DENY"
-resp.headers["Referrer-Policy"] = "no-referrer"
-resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-if request.is_secure or request.headers.get("X-Forwarded-Proto") == "https":
-resp.headers["Strict-Transport-Security"] = "max-age=31536000"
-if request.path.startswith("/api/"):
-resp.headers["Cache-Control"] = "no-store"
-else:
-resp.headers["Content-Security-Policy"] = (
-"default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; "
-"style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
-"frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-)
-return resp
-​def require_auth():
-return bool(session.get("authenticated"))
-​def auth_required(fn):
-@wraps(fn)
-def wrapper(*args, kwargs):
-if not require_auth():
-return jsonify({"error": "Unauthorized"}), 401
-return fn(*args, kwargs)
-return wrapper
-​def fast_api_response(ttl_seconds=1.0):
-def decorator(fn):
-cache = {}
-lock = threading.Lock()
-​@wraps(fn)
-def wrapper(*args, kwargs):
-key = f"{request.path}?{request.query_string.decode('utf-8', errors='ignore')}"
-now = time.time()
-with lock:
-hit = cache.get(key)
-if hit and now - hit[1] < ttl_seconds:
-body, status = hit[0], 200
-cache_state = "HIT"
-else:
-resp = make_response(fn(*args, kwargs))
-if resp.status_code != 200:
-return resp
-body, status, cache_state = resp.get_data(), resp.status_code, "MISS"
-with lock:
-cache[key] = (body, now)
-out = make_response(body, status)
-out.headers["Content-Type"] = "application/json"
-if len(body) > 1024 and "gzip" in request.headers.get("Accept-Encoding", ""):
-out.set_data(gzip.compress(body, compresslevel=5))
-out.headers["Content-Encoding"] = "gzip"
-out.headers["Vary"] = "Accept-Encoding"
-out.headers["X-Cache"] = cache_state
-return out
-return wrapper
-return decorator
-​def start_session(name=None):
-session.clear()
-session.permanent = True
-session["authenticated"] = True
-session["login_ts"] = int(time.time())
-​---------------------------------------------------------------- ROUTES
-​@app.route("/")
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.is_secure or request.headers.get("X-Forwarded-Proto") == "https":
+        resp.headers["Strict-Transport-Security"] = "max-age=31536000"
+    if request.path.startswith("/api/"):
+        resp.headers["Cache-Control"] = "no-store"
+    else:
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+            "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        )
+    return resp
+
+
+def require_auth():
+    return bool(session.get("authenticated"))
+
+
+def auth_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        if not require_auth():
+            return jsonify({"error": "Unauthorized"}), 401
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def fast_api_response(ttl_seconds=1.0):
+    """Sirf logged-in user ke liye short cache. Auth check is decorator se PEHLE lagta hai."""
+    def decorator(fn):
+        cache = {}
+        lock = threading.Lock()
+
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            key = f"{request.path}?{request.query_string.decode('utf-8', errors='ignore')}"
+            now = time.time()
+            with lock:
+                hit = cache.get(key)
+            if hit and now - hit[1] < ttl_seconds:
+                body, status = hit[0], 200
+                cache_state = "HIT"
+            else:
+                resp = make_response(fn(*args, **kwargs))
+                if resp.status_code != 200:
+                    return resp
+                body, status, cache_state = resp.get_data(), resp.status_code, "MISS"
+                with lock:
+                    cache[key] = (body, now)
+            out = make_response(body, status)
+            out.headers["Content-Type"] = "application/json"
+            if len(body) > 1024 and "gzip" in request.headers.get("Accept-Encoding", ""):
+                out.set_data(gzip.compress(body, compresslevel=5))
+                out.headers["Content-Encoding"] = "gzip"
+                out.headers["Vary"] = "Accept-Encoding"
+            out.headers["X-Cache"] = cache_state
+            return out
+        return wrapper
+    return decorator
+
+
+def start_session(name=None):
+    session.clear()
+    session.permanent = True
+    session["authenticated"] = True
+    session["login_ts"] = int(time.time())
+
+
+# ---------------------------------------------------------------- ROUTES
+@app.route("/")
 def index():
-return render_template("index.html")
-​@app.route("/ping", methods=["GET"])
+    return render_template("index.html")
+
+
+@app.route("/ping", methods=["GET"])
 def ping():
-with state_lock:
-try:
-if ENGINE_OWNER and runtime["auto_armed"] and (time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2):
-step_engine_locked()
-except Exception:
-pass
-return jsonify({"status": "ALIVE", "ist": now_ist().strftime("%H:%M:%S"), "version": APP_VERSION})
-​@app.route("/api/market/refresh", methods=["POST"])
+    with state_lock:
+        if ENGINE_OWNER and runtime["auto_armed"] and (time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2):
+            try:
+                step_engine_locked()
+            except Exception:
+                pass
+        return jsonify({"status": "ALIVE", "ist": now_ist().strftime("%H:%M:%S"), "version": APP_VERSION})
+
+
+@app.route("/api/market/refresh", methods=["POST"])
 @auth_required
 def api_market_refresh():
-try:
-if time.time() - runtime.get("last_market_fetch_ts", 0.0) < 4:
-return jsonify({"ok": True, "source": runtime.get("market_source"), "ticks": runtime["ticks"], "cached": True})
-ticks, src = sync_market_data_once(include_news=False)
-return jsonify({"ok": True, "source": src, "ticks": ticks, "updated_at": now_ist().strftime("%H:%M:%S")})
-except Exception as e:
-return jsonify({"ok": False, "error": str(e)[:80]}), 500
-​@app.route("/api/auth/send-otp", methods=["POST"])
+    if time.time() - runtime.get("last_market_fetch_ts", 0.0) < 4:
+        return jsonify({"ok": True, "source": runtime.get("market_source"), "ticks": runtime["ticks"], "cached": True})
+    try:
+        ticks, src = sync_market_data_once(include_news=False)
+        return jsonify({"ok": True, "source": src, "ticks": ticks, "updated_at": now_ist().strftime("%H:%M:%S")})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)[:80]}), 500
+
+
+@app.route("/api/auth/send-otp", methods=["POST"])
 def api_send_otp():
-bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-if not (bot_token and chat_id):
-return jsonify({"error": "Telegram Bot Token ya Chat ID Render par set nahi hai."}), 400
-if time.time() - _otp_store.get("last_sent", 0) < 60 or rate_limited("otp_send", 5, 3600):
-return jsonify({"error": "OTP abhi bheja gaya hai. 1 minute baad dobara try karein."}), 429
-code = f"{secrets.randbelow(900000) + 100000}"
-_otp_store.update({"code": code, "expires": time.time() + 300, "attempts": 0, "last_sent": time.time()})
-try:
-r = requests.post(
-f"https://api.telegram.org/bot{bot_token}/sendMessage",
-json={"chat_id": chat_id, "text": f"🔐 VajraTrade Pro Login OTP: {code}\n(Valid for 5 minutes. Kisi ko na batayein.)"},
-timeout=8
-)
-if r.status_code == 200:
-return jsonify({"status": "OK", "msg": "Telegram par 6-digit OTP bhej diya gaya hai!"})
-return jsonify({"error": f"Telegram error: {r.status_code}"}), 500
-except Exception as e:
-return jsonify({"error": str(e)[:80]}), 500
-​@app.route("/api/auth/verify-otp", methods=["POST"])
+    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not (bot_token and chat_id):
+        return jsonify({"error": "Telegram Bot Token ya Chat ID Render par set nahi hai."}), 400
+    if time.time() - _otp_store.get("last_sent", 0) < 60 or rate_limited("otp_send", 5, 3600):
+        return jsonify({"error": "OTP abhi bheja gaya hai. 1 minute baad dobara try karein."}), 429
+    code = f"{secrets.randbelow(900000) + 100000}"
+    _otp_store.update({"code": code, "expires": time.time() + 300, "attempts": 0, "last_sent": time.time()})
+    try:
+        r = requests.post(
+            f"https://api.telegram.org/bot{bot_token}/sendMessage",
+            json={"chat_id": chat_id, "text": f"🔐 VajraTrade Pro Login OTP: {code}\n(Valid for 5 minutes. Kisi ko na batayein.)"},
+            timeout=8
+        )
+        if r.status_code == 200:
+            return jsonify({"status": "OK", "msg": "Telegram par 6-digit OTP bhej diya gaya hai!"})
+        return jsonify({"error": f"Telegram error: {r.status_code}"}), 500
+    except Exception as e:
+        return jsonify({"error": str(e)[:80]}), 500
+
+
+@app.route("/api/auth/verify-otp", methods=["POST"])
 def api_verify_otp():
-if rate_limited("otp_verify", 10, 300):
-return jsonify({"error": "Bahut zyada koshish. 5 minute baad try karein."}), 429
-otp = str((request.json or {}).get("otp", "")).strip()
-if not _otp_store["code"] or time.time() > _otp_store["expires"]:
-return jsonify({"error": "OTP expire ho gaya hai. Dobara Send OTP karein."}), 401
-if _otp_store.get("attempts", 0) >= 5:
-_otp_store["code"] = None
-return jsonify({"error": "Too many wrong OTP attempts. Naya OTP bhejein."}), 429
-if hmac.compare_digest(otp, _otp_store["code"]):
-_otp_store["code"], _otp_store["attempts"] = None, 0
-start_session()
-return jsonify({"status": "OK"})
-_otp_store["attempts"] = _otp_store.get("attempts", 0) + 1
-return jsonify({"error": f"Galat OTP ({_otp_store['attempts']}/5)! Dobara check karein."}), 401
-​@app.route("/api/chart", methods=["GET"])
+    if rate_limited("otp_verify", 10, 300):
+        return jsonify({"error": "Bahut zyada koshish. 5 minute baad try karein."}), 429
+    otp = str((request.json or {}).get("otp", "")).strip()
+    if not _otp_store["code"] or time.time() > _otp_store["expires"]:
+        return jsonify({"error": "OTP expire ho gaya hai. Dobara Send OTP karein."}), 401
+    if _otp_store.get("attempts", 0) >= 5:
+        _otp_store["code"] = None
+        return jsonify({"error": "Too many wrong OTP attempts. Naya OTP bhejein."}), 429
+    if hmac.compare_digest(otp, _otp_store["code"]):
+        _otp_store["code"], _otp_store["attempts"] = None, 0
+        start_session()
+        return jsonify({"status": "OK"})
+    _otp_store["attempts"] = _otp_store.get("attempts", 0) + 1
+    return jsonify({"error": f"Galat OTP ({_otp_store['attempts']}/5)! Dobara check karein."}), 401
+
+
+@app.route("/api/chart", methods=["GET"])
 @auth_required
 @fast_api_response(ttl_seconds=3.0)
 def api_chart():
-sym = request.args.get("symbol", "NIFTY").upper().strip()[:30]
-interval = request.args.get("interval", "5m")
-range_map = {"5m": "5d", "15m": "5d", "1h": "1mo", "1d": "6mo"}
-if interval not in range_map:
-interval = "5m"
-ysym = requests.utils.quote(map_yahoo_symbol(sym), safe="")
-​for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
-try:
-r = _http.get(f"https://{host}/v8/finance/chart/{ysym}?interval={interval}&range={range_map[interval]}", timeout=6)
-if r.status_code == 200:
-data = r.json()["chart"]["result"][0]
-ts = data.get("timestamp", []) or []
-q = data["indicators"]["quote"][0]
-candles = []
-for i, t in enumerate(ts):
-o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
-if None in (o, h, l, c):
-continue
-candles.append({"time": int(t) + 19800, "open": round(o, 2), "high": round(h, 2), "low": round(l, 2), "close": round(c, 2)})
-if candles:
-return jsonify({"ok": True, "symbol": sym, "candles": candles, "synthetic": False})
-except Exception:
-continue
-​base = runtime["ticks"].get(sym, 2500.0)
-step_sec = {"5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
-now_t = int(time.time()) + 19800
-candles, p = [], base * 0.992
-for i in range(60, 0, -1):
-o = round(p, 2)
-c = round(o * (1 + random.uniform(-0.0025, 0.0028)), 2)
-candles.append({"time": now_t - i * step_sec, "open": o, "high": round(max(o, c) * 1.001, 2), "low": round(min(o, c) * 0.999, 2), "close": c})
-p = c
-return jsonify({"ok": True, "symbol": sym, "candles": candles, "synthetic": True})
-​@app.route("/api/auth/state", methods=["GET"])
+    sym = request.args.get("symbol", "NIFTY").upper().strip()[:30]
+    interval = request.args.get("interval", "5m")
+    range_map = {"5m": "5d", "15m": "5d", "1h": "1mo", "1d": "6mo"}
+    if interval not in range_map:
+        interval = "5m"
+    ysym = requests.utils.quote(map_yahoo_symbol(sym), safe="")
+
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        try:
+            r = _http.get(f"https://{host}/v8/finance/chart/{ysym}?interval={interval}&range={range_map[interval]}", timeout=6)
+            if r.status_code == 200:
+                data = r.json()["chart"]["result"][0]
+                ts = data.get("timestamp", []) or []
+                q = data["indicators"]["quote"][0]
+                candles = []
+                for i, t in enumerate(ts):
+                    o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
+                    if None in (o, h, l, c):
+                        continue
+                    candles.append({"time": int(t) + 19800, "open": round(o, 2), "high": round(h, 2), "low": round(l, 2), "close": round(c, 2)})
+                if candles:
+                    return jsonify({"ok": True, "symbol": sym, "candles": candles, "synthetic": False})
+        except Exception:
+            continue
+
+    # Feed na mile to demo candles — UI par "DEMO" likha aayega, asli samajh kar trade na karein
+    base = runtime["ticks"].get(sym, 2500.0)
+    step_sec = {"5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
+    now_t = int(time.time()) + 19800
+    candles, p = [], base * 0.992
+    for i in range(60, 0, -1):
+        o = round(p, 2)
+        c = round(o * (1 + random.uniform(-0.0025, 0.0028)), 2)
+        candles.append({"time": now_t - i * step_sec, "open": o, "high": round(max(o, c) * 1.001, 2), "low": round(min(o, c) * 0.999, 2), "close": c})
+        p = c
+    return jsonify({"ok": True, "symbol": sym, "candles": candles, "synthetic": True})
+
+
+@app.route("/api/auth/state", methods=["GET"])
 def api_auth_state():
-auth = db_get("auth", {"registered": False})
-tg_ready = bool(os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"))
-return jsonify({
-"registered": bool(auth.get("registered")), "authenticated": require_auth(),
-"name": auth.get("name", "") if require_auth() else "", "telegram_otp": tg_ready, "version": APP_VERSION
-})
-​@app.route("/api/auth/register", methods=["POST"])
+    auth = db_get("auth", {"registered": False})
+    tg_ready = bool(os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"))
+    return jsonify({
+        "registered": bool(auth.get("registered")), "authenticated": require_auth(),
+        "name": auth.get("name", "") if require_auth() else "", "telegram_otp": tg_ready, "version": APP_VERSION
+    })
+
+
+@app.route("/api/auth/register", methods=["POST"])
 def api_register():
-if rate_limited("register", 5, 3600):
-return jsonify({"error": "Bahut zyada koshish. Baad me try karein."}), 429
-auth = db_get("auth", {"registered": False})
-if auth.get("registered"):
-return jsonify({"error": "Account pehle se bana hua hai. Login karein."}), 403
-d = request.json or {}
-lid, pin = str(d.get("loginId", "")).strip()[:40], str(d.get("pin", "")).strip()
-if not lid or not re.fullmatch(r"\d{4,8}", pin):
-return jsonify({"error": "Login ID aur 4-8 digit PIN (sirf number) daalein."}), 400
-db_set("auth", {"registered": True, "name": (str(d.get("name", "")).strip() or "Trader")[:40], "loginId": lid,
-"pinHash": hash_pin(pin), "failedAttempts": 0, "lockUntil": 0})
-start_session()
-return jsonify({"status": "OK"})
-​@app.route("/api/auth/login", methods=["POST"])
+    if rate_limited("register", 5, 3600):
+        return jsonify({"error": "Bahut zyada koshish. Baad me try karein."}), 429
+    auth = db_get("auth", {"registered": False})
+    if auth.get("registered"):
+        # Pehle koi bhi Register daba kar aapka account overwrite kar sakta tha — ab band
+        return jsonify({"error": "Account pehle se bana hua hai. Login karein."}), 403
+    d = request.json or {}
+    lid, pin = str(d.get("loginId", "")).strip()[:40], str(d.get("pin", "")).strip()
+    if not lid or not re.fullmatch(r"\d{4,8}", pin):
+        return jsonify({"error": "Login ID aur 4-8 digit PIN (sirf number) daalein."}), 400
+    db_set("auth", {"registered": True, "name": (str(d.get("name", "")).strip() or "Trader")[:40], "loginId": lid,
+                    "pinHash": hash_pin(pin), "failedAttempts": 0, "lockUntil": 0})
+    start_session()
+    return jsonify({"status": "OK"})
+
+
+@app.route("/api/auth/login", methods=["POST"])
 def api_login():
-if rate_limited("login", 10, 300):
-return jsonify({"error": "Bahut zyada koshish. 5 minute baad try karein."}), 429
-auth = db_get("auth", {"registered": False})
-if not auth.get("registered"):
-return jsonify({"error": "No account registered yet. Tap Register."}), 400
-now = time.time()
-if auth.get("lockUntil", 0) > now:
-return jsonify({"error": f"Locked for {int(auth['lockUntil'] - now)}s."}), 403
-d = request.json or {}
-id_ok = hmac.compare_digest(str(d.get("loginId", "")).strip().lower(), str(auth.get("loginId", "")).lower())
-pin_ok = verify_pin(str(d.get("pin", "")).strip(), auth.get("pinHash", ""))
-if id_ok and pin_ok:
-if needs_rehash(auth.get("pinHash")):
-auth["pinHash"] = hash_pin(str(d.get("pin", "")).strip())
-auth["failedAttempts"], auth["lockUntil"] = 0, 0
-db_set("auth", auth)
-start_session()
-return jsonify({"status": "OK"})
-auth["failedAttempts"] = auth.get("failedAttempts", 0) + 1
-if auth["failedAttempts"] >= 5:
-auth["lockUntil"] = now + min(3600, 60 * (2  (auth["failedAttempts"] - 5)))
-db_set("auth", auth)
-return jsonify({"error": f"Invalid ID or PIN ({auth['failedAttempts']}/5)."}), 401
-​@app.route("/api/auth/logout", methods=["POST"])
+    if rate_limited("login", 10, 300):
+        return jsonify({"error": "Bahut zyada koshish. 5 minute baad try karein."}), 429
+    auth = db_get("auth", {"registered": False})
+    if not auth.get("registered"):
+        return jsonify({"error": "No account registered yet. Tap Register."}), 400
+    now = time.time()
+    if auth.get("lockUntil", 0) > now:
+        return jsonify({"error": f"Locked for {int(auth['lockUntil'] - now)}s."}), 403
+    d = request.json or {}
+    id_ok = hmac.compare_digest(str(d.get("loginId", "")).strip().lower(), str(auth.get("loginId", "")).lower())
+    pin_ok = verify_pin(str(d.get("pin", "")).strip(), auth.get("pinHash", ""))
+    if id_ok and pin_ok:
+        if needs_rehash(auth.get("pinHash")):
+            auth["pinHash"] = hash_pin(str(d.get("pin", "")).strip())
+        auth["failedAttempts"], auth["lockUntil"] = 0, 0
+        db_set("auth", auth)
+        start_session()
+        return jsonify({"status": "OK"})
+    auth["failedAttempts"] = auth.get("failedAttempts", 0) + 1
+    if auth["failedAttempts"] >= 5:
+        auth["lockUntil"] = now + min(3600, 60 * (2 ** (auth["failedAttempts"] - 5)))
+    db_set("auth", auth)
+    return jsonify({"error": f"Invalid ID or PIN ({auth['failedAttempts']}/5)."}), 401
+
+
+@app.route("/api/auth/logout", methods=["POST"])
 def api_logout():
-session.clear()
-return jsonify({"status": "OK"})
-​@app.route("/api/status", methods=["GET"])
+    session.clear()
+    return jsonify({"status": "OK"})
+
+
+@app.route("/api/status", methods=["GET"])
 @auth_required
 @fast_api_response(ttl_seconds=1.0)
 def api_status():
-with state_lock:
-if ENGINE_OWNER and time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2:
-try:
-step_engine_locked()
-except Exception as e:
-print(f"Watchdog tick error: {e}")
-s = db_get("settings", DEFAULT_SETTINGS)
-brokers = db_get("brokers", DEFAULT_BROKERS)
-closed_all = db_get("closed_trades", [])
-eff_sl, eff_tgt, eff_tsl = get_effective_risk(s)
-kotak_active = any(
-b.get("trade_permission") and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"
-for b in brokers
-)
-kotak_verified = any(
-b.get("trade_permission") and str(b.get("broker_type", "")).upper() == "KOTAK_NEO" and b.get("verified")
-for b in brokers
-)
-last_fetch = runtime.get("last_market_fetch_ts", 0.0)
-feed_age = int(time.time() - last_fetch) if last_fetch > 0 else None
-return jsonify({
-"version": APP_VERSION, "engine_owner": ENGINE_OWNER,
-"auto_armed": runtime["auto_armed"], "running": runtime["running"], "status_text": runtime["status_text"],
-"server_time": now_ist().strftime("%H:%M:%S"), "realized_pnl": runtime["realized_pnl"],
-"unrealized_pnl": runtime["unrealized_pnl"], "total_pnl": round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2),
-"open_positions": runtime["open_positions"],
-"recent_closed": closed_all[:8],
-"closed_trades": closed_all[:30],
-"logs": runtime["logs"][:40], "ticks": runtime["ticks"], "tick_changes": runtime["tick_changes"],
-"market_source": runtime.get("market_source", "LIVE"),
-"feed_age_sec": feed_age,
-"market_intel": runtime["market_intel"],
-"effective_risk": {"sl": eff_sl, "tgt": eff_tgt, "tsl": eff_tsl},
-"settings": s, "brokers": [public_broker(b) for b in brokers],
-"encryption": "ON" if _fernet else "OFF (requirements.txt me cryptography daalein)",
-"scrip_status": dict(SCRIP_STATUS),
-"kotak_live": {
-"active": kotak_active,
-"verified": kotak_verified,
-"scrip_ok": bool(SCRIP_STATUS.get("ok")),
-"scrip_msg": SCRIP_STATUS.get("msg", "--")
-}
-})
-​@app.route("/api/manual/order", methods=["POST"])
+    with state_lock:
+        if ENGINE_OWNER and time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2:
+            try:
+                step_engine_locked()
+            except Exception as e:
+                print(f"Watchdog tick error: {e}")
+        s = db_get("settings", DEFAULT_SETTINGS)
+        brokers = db_get("brokers", DEFAULT_BROKERS)
+        closed_all = db_get("closed_trades", [])
+        eff_sl, eff_tgt, eff_tsl = get_effective_risk(s)
+        return jsonify({
+            "version": APP_VERSION, "engine_owner": ENGINE_OWNER,
+            "auto_armed": runtime["auto_armed"], "running": runtime["running"], "status_text": runtime["status_text"],
+            "server_time": now_ist().strftime("%H:%M:%S"), "realized_pnl": runtime["realized_pnl"],
+            "unrealized_pnl": runtime["unrealized_pnl"], "total_pnl": round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2),
+            "open_positions": runtime["open_positions"],
+            "recent_closed": closed_all[:8],
+            "closed_trades": closed_all[:30],
+            "logs": runtime["logs"][:40], "ticks": runtime["ticks"], "tick_changes": runtime["tick_changes"],
+            "market_source": runtime.get("market_source", "LIVE"),
+            "feed_age_sec": int(time.time() - (runtime.get("last_market_fetch_ts") or APP_START_TS)),
+            "market_intel": runtime["market_intel"],
+            "effective_risk": {"sl": eff_sl, "tgt": eff_tgt, "tsl": eff_tsl},
+            "settings": s, "brokers": [public_broker(b) for b in brokers],
+            "encryption": "ON" if _fernet else "OFF (requirements.txt me cryptography daalein)",
+            "scrip_status": dict(SCRIP_STATUS)
+        })
+
+
+@app.route("/api/manual/order", methods=["POST"])
 @auth_required
 def api_manual_order():
-d = request.json or {}
-inst = str(d.get("instrument", "NIFTY")).strip().upper()
-opt_type = str(d.get("side", "CE")).strip().upper()
-if inst not in LOT_MAP or opt_type not in ("CE", "PE"):
-return jsonify({"error": "Galat instrument ya side."}), 400
-try:
-qty = int(d.get("qty") or LOT_MAP[inst])
-except (TypeError, ValueError):
-return jsonify({"error": "Quantity number honi chahiye."}), 400
-if qty < 1 or qty > LOT_MAP[inst] * 20:
-return jsonify({"error": f"Quantity 1 se {LOT_MAP[inst] * 20} ke beech rakhein."}), 400
-if db_get("settings", DEFAULT_SETTINGS).get("mode") != "LIVE" and qty % LOT_MAP[inst] != 0:
-return jsonify({"error": f"{inst} ki quantity {LOT_MAP[inst]} ke multiple me honi chahiye (1 lot = {LOT_MAP[inst]})."}), 400
-​with state_lock:
-now_ts = time.time()
-dup_key = f"{inst}|{opt_type}|{qty}"
-if runtime.get("last_manual_key") == dup_key and now_ts - runtime.get("last_manual_ts", 0) < 5:
-return jsonify({"error": "Same order abhi-abhi laga hai. Double order se bachne ke liye 5 second rukein."}), 429
-runtime["last_manual_key"], runtime["last_manual_ts"] = dup_key, now_ts
-s = db_get("settings", DEFAULT_SETTINGS)
-brokers = db_get("brokers", DEFAULT_BROKERS)
-mode = s.get("mode", "PAPER")
-if mode == "LIVE":
-is_open, why = is_market_session(s)
-if not is_open:
-return jsonify({"error": f"Market abhi band hai ({why}). LIVE order nahi lagega."}), 400
-spot = runtime["ticks"].get(inst) or 0
-if spot <= 0:
-return jsonify({"error": "Spot price nahi mila. Refresh karein."}), 400
-strike = int(round(spot / STEP_MAP[inst]) * STEP_MAP[inst])
-symbol = f"{inst} {strike} {opt_type}"
-​plan, err = build_entry(s, brokers, mode, symbol, qty)
-if err:
-add_log(err, "WARN")
-return jsonify({"error": err}), 400
-acc_tag, ok = dispatch_order(mode, brokers, symbol, "BUY", qty, plan["entry"])
-if not acc_tag:
-return jsonify({"error": "LIVE trade ke liye koi Demat account ON nahi hai."}), 400
-if not ok:
-return jsonify({"error": f"Broker ne order reject kiya: {acc_tag}"}), 502
-​runtime["open_positions"].insert(0, {
-"id": f"MAN{int(time.time() * 1000)}", "mode": mode,
-"contract": plan["contract"], "expiry": plan["expiry"],
-"strategy": "Manual Order", "broker": acc_tag, "symbol": symbol,
-"qty": qty, "entry_price": plan["entry"], "ltp": plan["entry"],
-"high_ltp": plan["entry"], "sl_price": plan["sl"], "target_price": plan["tgt"], "pnl": 0.0,
-"entry_time": now_ist().strftime("%H:%M:%S")
-})
-persist_engine_state_locked()
-add_log(f"MANUAL BUY [{acc_tag}] {symbol} x{qty} @ Rs.{plan['entry']} | SL: Rs.{plan['sl']}", "SUCCESS")
-return jsonify({"status": "OK", "symbol": symbol, "entry": plan["entry"]})
-​@app.route("/api/engine/auto-mode", methods=["POST"])
+    d = request.json or {}
+    inst = str(d.get("instrument", "NIFTY")).strip().upper()
+    opt_type = str(d.get("side", "CE")).strip().upper()
+    if inst not in LOT_MAP or opt_type not in ("CE", "PE"):
+        return jsonify({"error": "Galat instrument ya side."}), 400
+    try:
+        qty = int(d.get("qty") or LOT_MAP[inst])
+    except (TypeError, ValueError):
+        return jsonify({"error": "Quantity number honi chahiye."}), 400
+    if qty < 1 or qty > LOT_MAP[inst] * 20:
+        return jsonify({"error": f"Quantity 1 se {LOT_MAP[inst] * 20} ke beech rakhein."}), 400
+    if db_get("settings", DEFAULT_SETTINGS).get("mode") != "LIVE" and qty % LOT_MAP[inst] != 0:
+        return jsonify({"error": f"{inst} ki quantity {LOT_MAP[inst]} ke multiple me honi chahiye (1 lot = {LOT_MAP[inst]})."}), 400
+
+    with state_lock:
+        now_ts = time.time()
+        dup_key = f"{inst}|{opt_type}|{qty}"
+        if runtime.get("last_manual_key") == dup_key and now_ts - runtime.get("last_manual_ts", 0) < 5:
+            return jsonify({"error": "Same order abhi-abhi laga hai. Double order se bachne ke liye 5 second rukein."}), 429
+        runtime["last_manual_key"], runtime["last_manual_ts"] = dup_key, now_ts
+        s = db_get("settings", DEFAULT_SETTINGS)
+        brokers = db_get("brokers", DEFAULT_BROKERS)
+        mode = s.get("mode", "PAPER")
+        if mode == "LIVE":
+            is_open, why = is_market_session(s)
+            if not is_open:
+                return jsonify({"error": f"Market abhi band hai ({why}). LIVE order nahi lagega."}), 400
+        spot = runtime["ticks"].get(inst) or 0
+        if spot <= 0:
+            return jsonify({"error": "Spot price nahi mila. Refresh karein."}), 400
+        strike = int(round(spot / STEP_MAP[inst]) * STEP_MAP[inst])
+        symbol = f"{inst} {strike} {opt_type}"
+
+        plan, err = build_entry(s, brokers, mode, symbol, qty)
+        if err:
+            add_log(err, "WARN")
+            return jsonify({"error": err}), 400
+        acc_tag, ok = dispatch_order(mode, brokers, symbol, "BUY", qty, plan["entry"])
+        if not acc_tag:
+            return jsonify({"error": "LIVE trade ke liye koi Demat account ON nahi hai."}), 400
+        if not ok:
+            return jsonify({"error": f"Broker ne order reject kiya: {acc_tag}"}), 502
+
+        runtime["open_positions"].insert(0, {
+            "id": f"MAN{int(time.time() * 1000)}", "mode": mode,
+            "contract": plan["contract"], "expiry": plan["expiry"],
+            "strategy": "Manual Order", "broker": acc_tag, "symbol": symbol,
+            "qty": qty, "entry_price": plan["entry"], "ltp": plan["entry"],
+            "high_ltp": plan["entry"], "sl_price": plan["sl"], "target_price": plan["tgt"], "pnl": 0.0,
+            "entry_time": now_ist().strftime("%H:%M:%S")
+        })
+        persist_engine_state_locked()
+        add_log(f"MANUAL BUY [{acc_tag}] {symbol} x{qty} @ Rs.{plan['entry']} | SL: Rs.{plan['sl']}", "SUCCESS")
+        return jsonify({"status": "OK", "symbol": symbol, "entry": plan["entry"]})
+
+
+@app.route("/api/engine/auto-mode", methods=["POST"])
 @auth_required
 def api_auto_mode():
-enable = bool((request.json or {}).get("enable"))
-with state_lock:
-runtime["auto_armed"] = enable
-if enable and runtime["status_text"] in ("TARGET_HIT", "KILL_SWITCH", "MARKET_CLOSED"):
-runtime["status_text"] = "STOPPED"
-if not enable:
-runtime["running"] = False
-runtime["status_text"] = "STOPPED"
-persist_engine_state_locked()
-add_log("AUTO-MODE ARMED (ON)." if enable else "AUTO-MODE STOPPED.", "SUCCESS" if enable else "WARN")
-return jsonify({"auto_armed": runtime["auto_armed"]})
-​@app.route("/api/engine/panic-exit", methods=["POST"])
+    enable = bool((request.json or {}).get("enable"))
+    with state_lock:
+        runtime["auto_armed"] = enable
+        if enable and runtime["status_text"] in ("TARGET_HIT", "KILL_SWITCH", "MARKET_CLOSED"):
+            runtime["status_text"] = "STOPPED"
+        if not enable:
+            runtime["running"] = False
+            runtime["status_text"] = "STOPPED"
+        persist_engine_state_locked()
+        add_log("AUTO-MODE ARMED (ON)." if enable else "AUTO-MODE STOPPED.", "SUCCESS" if enable else "WARN")
+        return jsonify({"auto_armed": runtime["auto_armed"]})
+
+
+@app.route("/api/engine/panic-exit", methods=["POST"])
 @auth_required
 def api_panic_exit():
-with state_lock:
-s = db_get("settings", DEFAULT_SETTINGS)
-brokers = db_get("brokers", DEFAULT_BROKERS)
-all_closed = close_all_locked(s.get("mode", "PAPER"), brokers, "EMERGENCY EXIT ALL")
-runtime["auto_armed"], runtime["running"], runtime["status_text"] = False, False, "STOPPED"
-persist_engine_state_locked()
-add_log("EMERGENCY EXIT ALL executed!" if all_closed else "EXIT ALL: kuch positions band nahi hui — broker app check karein!", "ERROR")
-return jsonify({"status": "OK" if all_closed else "PARTIAL"})
-​@app.route("/api/engine/exit-pos", methods=["POST"])
+    with state_lock:
+        s = db_get("settings", DEFAULT_SETTINGS)
+        brokers = db_get("brokers", DEFAULT_BROKERS)
+        all_closed = close_all_locked(s.get("mode", "PAPER"), brokers, "EMERGENCY EXIT ALL")
+        runtime["auto_armed"], runtime["running"], runtime["status_text"] = False, False, "STOPPED"
+        persist_engine_state_locked()
+        add_log("EMERGENCY EXIT ALL executed!" if all_closed else "EXIT ALL: kuch positions band nahi hui — broker app check karein!", "ERROR")
+        return jsonify({"status": "OK" if all_closed else "PARTIAL"})
+
+
+@app.route("/api/engine/exit-pos", methods=["POST"])
 @auth_required
 def api_exit_pos():
-pid = str((request.json or {}).get("id", ""))
-with state_lock:
-s = db_get("settings", DEFAULT_SETTINGS)
-brokers = db_get("brokers", DEFAULT_BROKERS)
-closed = db_get("closed_trades", [])
-rem, done = [], False
-for p in runtime["open_positions"]:
-if p["id"] == pid and _close_position(p, p.get("mode", s.get("mode", "PAPER")), brokers, "MANUAL EXIT", closed):
-done = True
-add_log(f"MANUAL EXIT {p['symbol']} @ Rs.{p['ltp']} | P&L: Rs.{p['pnl']}", "SUCCESS" if p["pnl"] >= 0 else "WARN")
-else:
-rem.append(p)
-runtime["open_positions"] = rem
-runtime["unrealized_pnl"] = round(sum(float(x.get("pnl", 0.0)) for x in rem), 2)
-db_set("closed_trades", closed[:100])
-persist_engine_state_locked()
-return jsonify({"status": "OK" if done else "FAILED"}), (200 if done else 502)
-​@app.route("/api/engine/reset", methods=["POST"])
+    pid = str((request.json or {}).get("id", ""))
+    with state_lock:
+        s = db_get("settings", DEFAULT_SETTINGS)
+        brokers = db_get("brokers", DEFAULT_BROKERS)
+        closed = db_get("closed_trades", [])
+        rem, done = [], False
+        for p in runtime["open_positions"]:
+            if p["id"] == pid and _close_position(p, p.get("mode", s.get("mode", "PAPER")), brokers, "MANUAL EXIT", closed):
+                done = True
+                add_log(f"MANUAL EXIT {p['symbol']} @ Rs.{p['ltp']} | P&L: Rs.{p['pnl']}", "SUCCESS" if p["pnl"] >= 0 else "WARN")
+            else:
+                rem.append(p)
+        runtime["open_positions"] = rem
+        runtime["unrealized_pnl"] = round(sum(float(x.get("pnl", 0.0)) for x in rem), 2)
+        db_set("closed_trades", closed[:100])
+        persist_engine_state_locked()
+        return jsonify({"status": "OK" if done else "FAILED"}), (200 if done else 502)
+
+
+@app.route("/api/engine/reset", methods=["POST"])
 @auth_required
 def api_reset():
-with state_lock:
-if runtime["open_positions"] and db_get("settings", DEFAULT_SETTINGS).get("mode") == "LIVE":
-return jsonify({"error": "LIVE positions khuli hain. Pehle EXIT ALL karein."}), 400
-runtime["realized_pnl"], runtime["unrealized_pnl"] = 0.0, 0.0
-runtime["open_positions"] = []
-if not runtime["auto_armed"]:
-runtime["status_text"] = "STOPPED"
-db_set("closed_trades", [])
-persist_engine_state_locked()
-add_log("Day reset: P&L, open & closed trade list cleared.", "INFO")
-return jsonify({"status": "OK"})
-​_HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+    with state_lock:
+        if runtime["open_positions"] and db_get("settings", DEFAULT_SETTINGS).get("mode") == "LIVE":
+            return jsonify({"error": "LIVE positions khuli hain. Pehle EXIT ALL karein."}), 400
+        runtime["realized_pnl"], runtime["unrealized_pnl"] = 0.0, 0.0
+        runtime["open_positions"] = []
+        if not runtime["auto_armed"]:
+            runtime["status_text"] = "STOPPED"
+        db_set("closed_trades", [])
+        persist_engine_state_locked()
+        add_log("Day reset: P&L, open & closed trade list cleared.", "INFO")
+        return jsonify({"status": "OK"})
+
+
+_HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _NUM_RULES = {
-"daily_capital": (1000, 10000000), "daily_profit_target": (1, 10000000), "daily_max_loss": (1, 10000000),
-"stop_loss_pct": (0.5, 50), "target_pct": (0.5, 300), "trailing_sl_pct": (0.5, 50), "max_open_positions": (1, 5),
+    "daily_capital": (1000, 10000000), "daily_profit_target": (1, 10000000), "daily_max_loss": (1, 10000000),
+    "stop_loss_pct": (0.5, 50), "target_pct": (0.5, 300), "trailing_sl_pct": (0.5, 50), "max_open_positions": (1, 5),
 }
 _BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock")
-​@app.route("/api/settings", methods=["POST"])
+
+
+@app.route("/api/settings", methods=["POST"])
 @auth_required
 def api_settings():
-d = request.json or {}
-s = db_get("settings", DEFAULT_SETTINGS)
-errors = []
-if "mode" in d:
-if d["mode"] not in ("PAPER", "LIVE"):
-errors.append("mode")
-elif d["mode"] == "LIVE" and s.get("mode") != "LIVE":
-if not verify_pin(str(d.get("confirm_pin", "")), db_get("auth", {}).get("pinHash", "")):
-return jsonify({"error": "LIVE mode ke liye sahi PIN chahiye."}), 401
-s["mode"] = "LIVE"
-add_log("MODE: LIVE (Real Money) ON kiya gaya.", "WARN")
-else:
-s["mode"] = d["mode"]
-for k, (lo, hi) in _NUM_RULES.items():
-if k in d:
-try:
-v = float(d[k])
-if not (lo <= v <= hi):
-raise ValueError
-s[k] = int(v) if k == "max_open_positions" else v
-except (TypeError, ValueError):
-errors.append(f"{k} ({lo}-{hi})")
-for k in ("market_open", "market_close"):
-if k in d:
-if _HM.match(str(d[k])):
-s[k] = str(d[k])
-else:
-errors.append(f"{k} (HH:MM)")
-for k in _BOOL_KEYS:
-if k in d:
-s[k] = bool(d[k])
-if s.get("market_open", "09:15") >= s.get("market_close", "15:15"):
-errors.append("market_open close se pehle hona chahiye")
-if float(s.get("daily_max_loss", 500)) > float(s.get("daily_capital", 5000)):
-errors.append("max loss capital se zyada nahi ho sakta")
-if errors:
-return jsonify({"error": "Galat value: " + ", ".join(errors)}), 400
-db_set("settings", s)
-return jsonify({"status": "OK"})
-​@app.route("/api/brokers", methods=["POST", "DELETE"])
+    d = request.json or {}
+    s = db_get("settings", DEFAULT_SETTINGS)
+    errors = []
+    if "mode" in d:
+        if d["mode"] not in ("PAPER", "LIVE"):
+            errors.append("mode")
+        elif d["mode"] == "LIVE" and s.get("mode") != "LIVE":
+            if not verify_pin(str(d.get("confirm_pin", "")), db_get("auth", {}).get("pinHash", "")):
+                return jsonify({"error": "LIVE mode ke liye sahi PIN chahiye."}), 401
+            s["mode"] = "LIVE"
+            add_log("MODE: LIVE (Real Money) ON kiya gaya.", "WARN")
+        else:
+            s["mode"] = d["mode"]
+    for k, (lo, hi) in _NUM_RULES.items():
+        if k in d:
+            try:
+                v = float(d[k])
+                if not (lo <= v <= hi):
+                    raise ValueError
+                s[k] = int(v) if k == "max_open_positions" else v
+            except (TypeError, ValueError):
+                errors.append(f"{k} ({lo}-{hi})")
+    for k in ("market_open", "market_close"):
+        if k in d:
+            if _HM.match(str(d[k])):
+                s[k] = str(d[k])
+            else:
+                errors.append(f"{k} (HH:MM)")
+    for k in _BOOL_KEYS:
+        if k in d:
+            s[k] = bool(d[k])
+    if s.get("market_open", "09:15") >= s.get("market_close", "15:15"):
+        errors.append("market_open close se pehle hona chahiye")
+    if float(s.get("daily_max_loss", 500)) > float(s.get("daily_capital", 5000)):
+        errors.append("max loss capital se zyada nahi ho sakta")
+    if errors:
+        return jsonify({"error": "Galat value: " + ", ".join(errors)}), 400
+    db_set("settings", s)
+    return jsonify({"status": "OK"})
+
+
+@app.route("/api/brokers", methods=["POST", "DELETE"])
 @auth_required
 def api_brokers():
-brokers = db_get("brokers", DEFAULT_BROKERS)
-if request.method == "POST":
-d = request.json or {}
-if d.get("action") == "TOGGLE":
-for b in brokers:
-if b["id"] == d.get("id"):
-b["trade_permission"] = not b.get("trade_permission", False)
-with state_lock:
-add_log(f"Demat [{b.get('account_label')}] permission {'ON' if b['trade_permission'] else 'OFF'}.", "INFO")
-db_set("brokers", brokers)
-return jsonify({"status": "OK"})
-btype = str(d.get("broker_type", "")).upper()
-if btype not in ("KOTAK_NEO", "ANGEL_ONE", "DHAN"):
-return jsonify({"error": "Broker select karein."}), 400
-if not str(d.get("client_id", "")).strip() or not str(d.get("api_key", "")).strip():
-return jsonify({"error": "Client ID aur API Key zaroori hai."}), 400
-if len(brokers) >= 10:
-return jsonify({"error": "Max 10 demat accounts."}), 400
-new_b = {
-"id": f"BRK{int(time.time() * 1000)}",
-"broker_type": btype,
-"broker_name": str(d.get("broker_name", btype))[:40],
-"account_label": (str(d.get("account_label", "")).strip() or "My Demat")[:40],
-"client_id": str(d.get("client_id", "")).strip()[:60],
-"trade_permission": False,
-"verified": False
-}
-for f in SECRET_FIELDS:
-if f != "session_token":
-new_b[f] = str(d.get(f, "")).strip()[:500]
-brokers.append(encrypt_broker(new_b))
-db_set("brokers", brokers)
-return jsonify({"status": "ADDED"})
-bid = request.args.get("id")
-brokers = [b for b in brokers if b["id"] != bid]
-db_set("brokers", brokers)
-return jsonify({"status": "DELETED"})
-​@app.route("/api/auth/change-pin", methods=["POST"])
+    brokers = db_get("brokers", DEFAULT_BROKERS)
+    if request.method == "POST":
+        d = request.json or {}
+        if d.get("action") == "TOGGLE":
+            for b in brokers:
+                if b["id"] == d.get("id"):
+                    b["trade_permission"] = not b.get("trade_permission", False)
+                    with state_lock:
+                        add_log(f"Demat [{b.get('account_label')}] permission {'ON' if b['trade_permission'] else 'OFF'}.", "INFO")
+            db_set("brokers", brokers)
+            return jsonify({"status": "OK"})
+        btype = str(d.get("broker_type", "")).upper()
+        if btype not in ("KOTAK_NEO", "ANGEL_ONE", "DHAN"):
+            return jsonify({"error": "Broker select karein."}), 400
+        if not str(d.get("client_id", "")).strip() or not str(d.get("api_key", "")).strip():
+            return jsonify({"error": "Client ID aur API Key zaroori hai."}), 400
+        if len(brokers) >= 10:
+            return jsonify({"error": "Max 10 demat accounts."}), 400
+        new_b = {
+            "id": f"BRK{int(time.time() * 1000)}",
+            "broker_type": btype,
+            "broker_name": str(d.get("broker_name", btype))[:40],
+            "account_label": (str(d.get("account_label", "")).strip() or "My Demat")[:40],
+            "client_id": str(d.get("client_id", "")).strip()[:60],
+            "trade_permission": False,  # naya account default OFF — test ke baad khud ON karein
+            "verified": False
+        }
+        for f in SECRET_FIELDS:
+            if f != "session_token":
+                new_b[f] = str(d.get(f, "")).strip()[:500]
+        brokers.append(encrypt_broker(new_b))
+        db_set("brokers", brokers)
+        return jsonify({"status": "ADDED"})
+    bid = request.args.get("id")
+    brokers = [b for b in brokers if b["id"] != bid]
+    db_set("brokers", brokers)
+    return jsonify({"status": "DELETED"})
+
+
+@app.route("/api/auth/change-pin", methods=["POST"])
 @auth_required
 def api_change_pin():
-if rate_limited("change_pin", 5, 600):
-return jsonify({"error": "Bahut zyada koshish. 10 minute baad try karein."}), 429
-d = request.json or {}
-old_pin, new_pin = str(d.get("old_pin", "")).strip(), str(d.get("new_pin", "")).strip()
-if not re.fullmatch(r"\d{4,8}", new_pin):
-return jsonify({"error": "Naya PIN 4-8 digit (sirf number) ka hona chahiye."}), 400
-auth = db_get("auth", {})
-if not verify_pin(old_pin, auth.get("pinHash", "")):
-return jsonify({"error": "Purana PIN galat hai."}), 401
-auth["pinHash"] = hash_pin(new_pin)
-db_set("auth", auth)
-return jsonify({"status": "OK", "msg": "PIN safaltapoorvak badal gaya!"})
-​@app.route("/api/agent/signal", methods=["GET"])
+    if rate_limited("change_pin", 5, 600):
+        return jsonify({"error": "Bahut zyada koshish. 10 minute baad try karein."}), 429
+    d = request.json or {}
+    old_pin, new_pin = str(d.get("old_pin", "")).strip(), str(d.get("new_pin", "")).strip()
+    if not re.fullmatch(r"\d{4,8}", new_pin):
+        return jsonify({"error": "Naya PIN 4-8 digit (sirf number) ka hona chahiye."}), 400
+    auth = db_get("auth", {})
+    if not verify_pin(old_pin, auth.get("pinHash", "")):
+        return jsonify({"error": "Purana PIN galat hai."}), 401
+    auth["pinHash"] = hash_pin(new_pin)
+    db_set("auth", auth)
+    return jsonify({"status": "OK", "msg": "PIN safaltapoorvak badal gaya!"})
+
+
+@app.route("/api/agent/signal", methods=["GET"])
 @auth_required
 def api_agent_signal():
-with state_lock:
-vix = runtime["market_intel"].get("india_vix") or 14.0
-sig = VajraMultiRoleAgent.fast_market_signal(runtime["ticks"], runtime.get("tick_changes", {}), vix)
-return jsonify({"ok": True, "signal": sig})
-​@app.route("/api/agent/audit", methods=["POST"])
+    with state_lock:
+        vix = runtime["market_intel"].get("india_vix") or 14.0
+        sig = VajraMultiRoleAgent.fast_market_signal(runtime["ticks"], runtime.get("tick_changes", {}), vix)
+        return jsonify({"ok": True, "signal": sig})
+
+
+@app.route("/api/agent/audit", methods=["POST"])
 @auth_required
 def api_agent_audit():
-data = request.json or {}
-enabled = bool(data.get("gemini_connected", False))
-provider = str(data.get("provider", "gemini_ai")).strip()
-if provider not in ("gemini_ai", "gemini_cloud", "claude_ai"):
-provider = "gemini_ai"
-with state_lock:
-vix = runtime["market_intel"].get("india_vix") or 14.0
-meta = {
-"app_version": APP_VERSION,
-"error_count": sum(1 for l in runtime["logs"] if l.get("level") == "ERROR"),
-"warn_count": sum(1 for l in runtime["logs"] if l.get("level") == "WARN"),
-"db_backend": "Firebase" if fs_db else "SQLite",
-"keep_alive_active": True,
-"auto_armed": runtime["auto_armed"],
-"vix_level": "HIGH" if vix >= 18 else "NORMAL"
-}
-return jsonify(VajraMultiRoleAgent.run_cloud_audit(enabled, provider, meta))
-​COMMIT_ALLOWED = ("ai_agent.py", "app.py", "templates/index.html", "broker_engine.py")
-​def _precheck_code(file_path, code):
-if len(code) < 200:
-return "Code bahut chhota hai — poori file paste karein."
-if len(code) > 500 * 1024:
-return "File 500KB se badi hai."
-if file_path.endswith(".py"):
-try:
-compile(code, file_path, "exec")
-except SyntaxError as e:
-return f"Python syntax error line {e.lineno}: {e.msg}"
-must = {
-"app.py": ("app = Flask(", "@app.route"),
-"broker_engine.py": ("class UniversalBrokerEngine",),
-"ai_agent.py": ("class VajraMultiRoleAgent",),
-}.get(file_path, ())
-for m in must:
-if m not in code:
-return f"Galat file lagti hai: '{m}' nahi mila. Sahi file chunein."
-if file_path.endswith(".html"):
-low = code.lower()
-if "<html" not in low or "</html>" not in low or "/api/status" not in code:
-return "Ye poori index.html nahi lagti (<html>...</html> aur /api/status zaroori)."
-return None
-​@app.route("/api/agent/autocommit", methods=["POST"])
+    data = request.json or {}
+    enabled = bool(data.get("gemini_connected", False))
+    provider = str(data.get("provider", "gemini_ai")).strip()
+    if provider not in ("gemini_ai", "gemini_cloud", "claude_ai"):
+        provider = "gemini_ai"
+    with state_lock:
+        vix = runtime["market_intel"].get("india_vix") or 14.0
+        meta = {
+            "app_version": APP_VERSION,
+            "error_count": sum(1 for l in runtime["logs"] if l.get("level") == "ERROR"),
+            "warn_count": sum(1 for l in runtime["logs"] if l.get("level") == "WARN"),
+            "db_backend": "Firebase" if fs_db else "SQLite",
+            "keep_alive_active": True,
+            "auto_armed": runtime["auto_armed"],
+            "vix_level": "HIGH" if vix >= 18 else "NORMAL"
+        }
+    return jsonify(VajraMultiRoleAgent.run_cloud_audit(enabled, provider, meta))
+
+
+COMMIT_ALLOWED = ("ai_agent.py", "app.py", "templates/index.html", "broker_engine.py")
+
+
+def _precheck_code(file_path, code):
+    if len(code) < 200:
+        return "Code bahut chhota hai — poori file paste karein."
+    if len(code) > 500 * 1024:
+        return "File 500KB se badi hai."
+    if file_path.endswith(".py"):
+        try:
+            compile(code, file_path, "exec")
+        except SyntaxError as e:
+            return f"Python syntax error line {e.lineno}: {e.msg}"
+        must = {
+            "app.py": ("app = Flask(", "@app.route"),
+            "broker_engine.py": ("class UniversalBrokerEngine",),
+            "ai_agent.py": ("class VajraMultiRoleAgent",),
+        }.get(file_path, ())
+        for m in must:
+            if m not in code:
+                return f"Galat file lagti hai: '{m}' nahi mila. Sahi file chunein."
+    if file_path.endswith(".html"):
+        low = code.lower()
+        if "<html" not in low or "</html>" not in low or "/api/status" not in code:
+            return "Ye poori index.html nahi lagti (<html>...</html> aur /api/status zaroori)."
+    return None
+
+
+@app.route("/api/agent/autocommit", methods=["POST"])
 @auth_required
 def api_agent_autocommit():
-if rate_limited("autocommit", 5, 600):
-return jsonify({"ok": False, "msg": "10 minute me max 5 commit."}), 429
-data = request.json or {}
-file_path = str(data.get("file_path", "")).strip()
-new_code = str(data.get("new_code", ""))
-commit_msg = (str(data.get("commit_msg", "AI Agent Auto-Fix")).strip() or "AI Agent Auto-Fix")[:120]
-if file_path not in COMMIT_ALLOWED:
-return jsonify({"ok": False, "msg": "Sirf app ki 4 files me commit ho sakta hai."}), 400
-if not verify_pin(str(data.get("pin", "")), db_get("auth", {}).get("pinHash", "")):
-return jsonify({"ok": False, "msg": "Commit ke liye sahi App PIN daalein."}), 401
-err = _precheck_code(file_path, new_code)
-if err:
-return jsonify({"ok": False, "msg": "Commit roka: " + err}), 400
-res = VajraMultiRoleAgent.auto_commit_to_github(file_path, new_code, commit_msg)
-with state_lock:
-add_log(f"AUTO-COMMIT {file_path}: {'OK' if res.get('ok') else 'FAIL'}", "SUCCESS" if res.get("ok") else "ERROR")
-return jsonify(res)
-​@app.route("/api/brokers/test", methods=["POST"])
+    if rate_limited("autocommit", 5, 600):
+        return jsonify({"ok": False, "msg": "10 minute me max 5 commit."}), 429
+    data = request.json or {}
+    file_path = str(data.get("file_path", "")).strip()
+    new_code = str(data.get("new_code", ""))
+    commit_msg = (str(data.get("commit_msg", "AI Agent Auto-Fix")).strip() or "AI Agent Auto-Fix")[:120]
+    if file_path not in COMMIT_ALLOWED:
+        return jsonify({"ok": False, "msg": "Sirf app ki 4 files me commit ho sakta hai."}), 400
+    if not verify_pin(str(data.get("pin", "")), db_get("auth", {}).get("pinHash", "")):
+        return jsonify({"ok": False, "msg": "Commit ke liye sahi App PIN daalein."}), 401
+    err = _precheck_code(file_path, new_code)
+    if err:
+        return jsonify({"ok": False, "msg": "Commit roka: " + err}), 400
+    res = VajraMultiRoleAgent.auto_commit_to_github(file_path, new_code, commit_msg)
+    with state_lock:
+        add_log(f"AUTO-COMMIT {file_path}: {'OK' if res.get('ok') else 'FAIL'}", "SUCCESS" if res.get("ok") else "ERROR")
+    return jsonify(res)
+
+
+@app.route("/api/brokers/test", methods=["POST"])
 @auth_required
 def api_test_broker():
-bid = (request.json or {}).get("id")
-brokers = db_get("brokers", DEFAULT_BROKERS)
-for i, b in enumerate(brokers):
-if b["id"] == bid:
-try:
-res = UniversalBrokerEngine.test_connection(decrypt_broker(b))
-except Exception as e:
-res = {"ok": False, "msg": f"Test error: {str(e)[:80]}"}
-b["verified"] = bool(res.get("ok"))
-if res.get("session_token"):
-b["session_token"] = res["session_token"]
-brokers[i] = encrypt_broker(b)
-db_set("brokers", brokers)
-with state_lock:
-add_log(f"Demat Login Test [{b['broker_name']}]: {res.get('msg')}", "SUCCESS" if res.get("ok") else "ERROR")
-return jsonify({"ok": bool(res.get("ok")), "msg": res.get("msg", "Done")})
-return jsonify({"ok": False, "msg": "Broker not found."}), 404
-​if name == "main":
-app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), debug=False)
+    bid = (request.json or {}).get("id")
+    brokers = db_get("brokers", DEFAULT_BROKERS)
+    for i, b in enumerate(brokers):
+        if b["id"] == bid:
+            try:
+                res = UniversalBrokerEngine.test_connection(decrypt_broker(b))
+            except Exception as e:
+                res = {"ok": False, "msg": f"Test error: {str(e)[:80]}"}
+            b["verified"] = bool(res.get("ok"))
+            if res.get("session_token"):
+                b["session_token"] = res["session_token"]
+            brokers[i] = encrypt_broker(b)
+            db_set("brokers", brokers)
+            with state_lock:
+                add_log(f"Demat Login Test [{b['broker_name']}]: {res.get('msg')}", "SUCCESS" if res.get("ok") else "ERROR")
+            return jsonify({"ok": bool(res.get("ok")), "msg": res.get("msg", "Done")})
+    return jsonify({"ok": False, "msg": "Broker not found."}), 404
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), debug=False)
