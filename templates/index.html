@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <title>VajraTrade Pro AI</title>
-<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js" integrity="sha384-JZigAjwiaZtkUbA44CWkPaT3iBb/mU5pO6QOANp+OqHd4q+1+7MG1kzp2OOP9ZfP" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js" crossorigin="anonymous"></script>
 <style>
   :root { --bg:#090d16; --card:#111827; --card2:#161f33; --border:#1f2937; --text:#f3f4f6; --muted:#9ca3af; --green:#10b981; --red:#ef4444; --amber:#f59e0b; --blue:#3b82f6; }
   * { box-sizing:border-box; margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
-  html, body { overscroll-behavior-y: none; background:var(--bg); }
-  body { background:var(--bg); color:var(--text); padding-bottom:76px; -webkit-tap-highlight-color:transparent; }
+  html, body { overscroll-behavior-y:none; background:var(--bg); color:var(--text); }
+  body { padding-bottom:82px; -webkit-tap-highlight-color:transparent; }
   .hidden { display:none !important; }
   .topbar { position:sticky; top:0; z-index:40; background:#0b1120; border-bottom:1px solid var(--border); padding:10px 12px; }
   .top-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -24,7 +24,7 @@
   .ticker::-webkit-scrollbar { display:none; }
   .tick-chip { background:#131c31; border:1px solid #26344f; border-radius:8px; padding:5px 10px; font-size:11px; font-weight:700; white-space:nowrap; cursor:pointer; display:flex; align-items:center; gap:5px; }
   .tick-chip:active { transform:scale(0.96); border-color:var(--blue); }
-  .wrap { padding:12px; max-width:640px; margin:0 auto; min-height:calc(100vh - 145px); }
+  .wrap { padding:12px; max-width:640px; margin:0 auto; min-height:calc(100vh - 150px); }
   .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:12px; }
   .card-title { font-size:14px; font-weight:700; margin-bottom:10px; display:flex; align-items:center; justify-content:space-between; }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -45,7 +45,7 @@
   .nav button { background:none; border:none; color:var(--muted); font-size:11px; font-weight:600; display:flex; flex-direction:column; align-items:center; gap:3px; cursor:pointer; padding:4px 0; }
   .nav button.active { color:var(--blue); }
   .nav-ico { font-size:18px; }
-  .auth-wrap { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:18px; }
+  .auth-wrap { position:fixed; inset:0; overflow-y:auto; display:flex; align-items:center; justify-content:center; padding:18px; background:var(--bg); z-index:70; }
   .auth-card { width:100%; max-width:380px; background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px; }
   .badge { font-size:11px; padding:3px 8px; border-radius:999px; font-weight:700; }
   .badge-g { background:rgba(16,185,129,.18); color:var(--green); }
@@ -57,24 +57,24 @@
   .ai-box { background:#0b1324; border:1px solid #1e3a8a; border-radius:10px; padding:10px; font-size:12px; line-height:1.5; white-space:pre-wrap; margin-top:8px; }
   .pcr-bar-wrap { height:10px; background:#ef4444; border-radius:999px; overflow:hidden; margin:8px 0; display:flex; }
   .pcr-bar-bull { background:#10b981; height:100%; transition:width .4s ease; }
-  .btn, .pill, .nav button, .btn-refresh { transition: transform .12s ease, opacity .15s ease; }
-  .btn:active, .pill:active, .nav button:active, .btn-refresh:active { transform: scale(0.96); opacity: 0.85; }
-  .card { transition: border-color .2s ease; }
-  .wrap, .card, .nav, .pcr-bar-bull { transform: translateZ(0); backface-visibility: hidden; }
-  .row-item { transition: transform .15s ease, background-color .2s ease; }
-  .row-item:active { transform: scale(0.99); }
+  .btn, .pill, .nav button, .btn-refresh { transition:transform .12s ease, opacity .15s ease; }
+  .btn:active, .pill:active, .nav button:active, .btn-refresh:active { transform:scale(0.96); opacity:0.85; }
+  .card { transition:border-color .2s ease; }
+  .wrap, .card, .nav, .pcr-bar-bull { transform:translateZ(0); backface-visibility:hidden; }
+  .row-item { transition:transform .15s ease, background-color .2s ease; }
+  .row-item:active { transform:scale(0.99); }
   .modal-backdrop { position:fixed; inset:0; background:rgba(2,6,23,.78); z-index:80; display:flex; align-items:center; justify-content:center; padding:14px; }
   .modal-card { width:100%; max-width:420px; background:var(--card); border:1px solid #334155; border-radius:16px; padding:16px; }
   .detail-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0; }
   .detail-box { background:var(--card2); border:1px solid var(--border); border-radius:10px; padding:10px; }
   .sub-panel { background:#0b1120; border:1px solid #1e293b; border-radius:12px; padding:12px; margin-top:10px; }
   .warn-strip { background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.45); color:#fca5a5; border-radius:10px; padding:8px 10px; font-size:12px; margin-bottom:10px; }
+  .kotak-strip { background:#0c172a; border:1px solid #1e3a8a; border-radius:10px; padding:8px 10px; font-size:12px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
   button:disabled { opacity:.55; cursor:not-allowed; }
 </style>
 </head>
 <body>
 
-<!-- TRADE DETAIL MODAL -->
 <div id="tradeModal" class="modal-backdrop hidden" onclick="if(event.target===this)closeTradeModal()">
   <div class="modal-card">
     <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
@@ -84,48 +84,21 @@
       </div>
       <span id="tmStatus" class="badge badge-b">OPEN</span>
     </div>
-
     <div class="detail-grid">
-      <div class="detail-box">
-        <div class="muted">Liye Gaye Lots</div>
-        <div id="tmLots" style="font-size:16px; font-weight:800; margin-top:2px;">1 Lot</div>
-      </div>
-      <div class="detail-box">
-        <div class="muted">Total Qty / Shares</div>
-        <div id="tmQty" style="font-size:16px; font-weight:800; margin-top:2px;">75 Qty</div>
-      </div>
-      <div class="detail-box">
-        <div class="muted">1 Lot Ki Keemat</div>
-        <div id="tmLotCost" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div>
-      </div>
-      <div class="detail-box">
-        <div class="muted">Total Invested</div>
-        <div id="tmInvested" style="font-size:15px; font-weight:800; margin-top:2px; color:#60a5fa;">₹0</div>
-      </div>
-      <div class="detail-box">
-        <div class="muted">Entry Price (Liya)</div>
-        <div id="tmEntry" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div>
-      </div>
-      <div class="detail-box">
-        <div class="muted">Abhi Ka Price (LTP)</div>
-        <div id="tmLtp" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div>
-      </div>
-      <div class="detail-box">
-        <div class="muted">Current Value</div>
-        <div id="tmCurVal" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div>
-      </div>
-      <div class="detail-box">
-        <div class="muted">Net P&L</div>
-        <div id="tmPnl" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div>
-      </div>
+      <div class="detail-box"><div class="muted">Liye Gaye Lots</div><div id="tmLots" style="font-size:16px; font-weight:800; margin-top:2px;">1 Lot</div></div>
+      <div class="detail-box"><div class="muted">Total Qty / Shares</div><div id="tmQty" style="font-size:16px; font-weight:800; margin-top:2px;">75 Qty</div></div>
+      <div class="detail-box"><div class="muted">1 Lot Ki Keemat</div><div id="tmLotCost" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div></div>
+      <div class="detail-box"><div class="muted">Total Invested</div><div id="tmInvested" style="font-size:15px; font-weight:800; margin-top:2px; color:#60a5fa;">₹0</div></div>
+      <div class="detail-box"><div class="muted">Entry Price (Liya)</div><div id="tmEntry" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div></div>
+      <div class="detail-box"><div class="muted">Abhi Ka Price (LTP)</div><div id="tmLtp" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div></div>
+      <div class="detail-box"><div class="muted">Current Value</div><div id="tmCurVal" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div></div>
+      <div class="detail-box"><div class="muted">Net P&L</div><div id="tmPnl" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div></div>
     </div>
-
     <div id="tmLevels" class="muted" style="margin-bottom:12px;">SL: -- | Target: --</div>
     <button class="btn btn-dark" onclick="closeTradeModal()">Band Karein</button>
   </div>
 </div>
 
-<!-- PIN CONFIRM MODAL (LIVE mode / Auto-Commit) -->
 <div id="pinModal" class="modal-backdrop hidden">
   <div class="modal-card">
     <div id="pinModalTitle" style="font-size:16px; font-weight:800; margin-bottom:4px;">PIN Confirm</div>
@@ -133,17 +106,15 @@
     <input id="pinModalInput" type="password" inputmode="numeric" autocomplete="off" class="inp" placeholder="App PIN">
     <div class="grid2">
       <button class="btn btn-dark" onclick="closePinModal(null)">Cancel</button>
-      <button class="btn btn-blue" onclick="closePinModal(document.getElementById('pinModalInput').value)">Confirm</button>
+      <button class="btn btn-blue" onclick="closePinModal($('pinModalInput').value)">Confirm</button>
     </div>
   </div>
 </div>
 
-<!-- AUTH SCREEN (PIN + OPTIONAL TELEGRAM OTP) -->
 <div id="authScreen" class="auth-wrap hidden">
   <div class="auth-card">
     <h2 style="margin-bottom:4px;">⚡ VajraTrade Pro</h2>
     <p class="muted" style="margin-bottom:16px;">Secure AI Trading Terminal</p>
-
     <div id="pinBox">
       <div id="regNameWrap" class="hidden">
         <label>Your Name</label>
@@ -156,7 +127,6 @@
       <button id="btnPinSubmit" class="btn btn-blue" onclick="submitPinAuth()">Login with PIN</button>
       <button id="btnToggleReg" class="btn btn-dark" style="margin-top:8px;" onclick="toggleRegMode()">New User? Register</button>
     </div>
-
     <div style="text-align:center; margin:14px 0 10px; font-size:12px; color:var(--muted);">— OR —</div>
     <div id="otpBox">
       <button class="btn btn-dark" onclick="sendTelegramOtp()">✈️ Login with Telegram OTP</button>
@@ -170,7 +140,6 @@
   </div>
 </div>
 
-<!-- MAIN APP -->
 <div id="mainApp" class="hidden">
   <div class="topbar">
     <div class="top-row">
@@ -189,8 +158,14 @@
     </div>
   </div>
 
-  <!-- TAB 1: AUTO (HOME) -->
   <div id="tab-auto" class="wrap">
+    <div id="kotakHomeBar" class="kotak-strip">
+      <div>
+        <span id="kotakLiveText" style="font-weight:700; color:#93c5fd;">Kotak Live: Checking...</span>
+        <div id="kotakFeedMeta" class="muted">Feed: --</div>
+      </div>
+      <button class="btn btn-dark btn-sm" onclick="manualAppRefresh()">⚡ Sync Feed</button>
+    </div>
     <div id="liveWarn" class="warn-strip hidden"></div>
     <div class="card">
       <button id="btnAuto" class="btn btn-green" onclick="toggleAuto()">▶ ARM AUTO-MODE (ON)</button>
@@ -203,49 +178,23 @@
         <button class="btn btn-dark" onclick="resetDay()">🔄 Reset Day</button>
       </div>
 
-      <!-- CONSOLIDATED APP SETTINGS PANEL -->
       <div id="appSettingsPanel" class="sub-panel hidden">
         <div class="card-title" style="margin-bottom:6px;">
           <span>🛡️ App Security, Privacy & Fetcher</span>
           <span id="hsfBadge" class="badge badge-g">HIGH SEC FETCHER ON</span>
         </div>
-        <div class="muted" style="margin-bottom:8px; color:#6ee7b7;">
-          App & Data Safety Only: Market feed, price & trade signals par koi prbhav nahi padega.
-        </div>
-
-        <label class="chk-row">
-          <input id="setHighSecFetcher" type="checkbox" checked onchange="toggleHighSecFetcher()">
-          <b>⚡ High Security Fetcher</b> (Safe timeout, clean headers & verified response)
-        </label>
-
-        <label class="chk-row">
-          <input id="setDataSecurity" type="checkbox" checked onchange="saveAppPrefs()">
-          <b>🔐 Data Security</b> (HttpOnly session cookie & protected local state)
-        </label>
-
-        <label class="chk-row">
-          <input id="setPrivacyShield" type="checkbox" checked onchange="saveAppPrefs()">
-          <b>🕵️ Privacy Shield</b> (Zero Demat/P&L data shared with external auditor)
-        </label>
-
+        <div class="muted" style="margin-bottom:8px; color:#6ee7b7;">App & Data Safety Only: Market feed, price & trade signals par koi prbhav nahi padega.</div>
+        <label class="chk-row"><input id="setHighSecFetcher" type="checkbox" checked onchange="toggleHighSecFetcher()"><b>⚡ High Security Fetcher</b> (Auto-retry, no-cache & verified request header)</label>
+        <label class="chk-row"><input id="setDataSecurity" type="checkbox" checked onchange="saveAppPrefs()"><b>🔐 Data Security</b> (HttpOnly session cookie & protected local state)</label>
+        <label class="chk-row"><input id="setPrivacyShield" type="checkbox" checked onchange="saveAppPrefs()"><b>🕵️ Privacy Shield</b> (Zero Demat/P&L data shared with external auditor)</label>
         <div class="muted" style="margin:4px 0 8px;">🔐 Broker Key Encryption: <b id="encStatus">--</b></div>
-
-        <label class="chk-row">
-          <input id="setPermControl" type="checkbox" checked onchange="saveAppPrefs()">
-          <b>🔑 Permission Control</b> (Active broker permission status: <b id="permSummary">Checking...</b>)
-        </label>
-
-        <label class="chk-row">
-          <input id="setNotifAlert" type="checkbox" checked onchange="toggleNotifAlert()">
-          <b>🔔 Notification & Voice Alerts</b> (Order, Exit & Refresh alerts)
-        </label>
-
+        <label class="chk-row"><input id="setPermControl" type="checkbox" checked onchange="saveAppPrefs()"><b>🔑 Permission Control</b> (Active broker permission status: <b id="permSummary">Checking...</b>)</label>
+        <label class="chk-row"><input id="setNotifAlert" type="checkbox" checked onchange="toggleNotifAlert()"><b>🔔 Notification & Voice Alerts</b> (Order, Exit & Refresh alerts)</label>
         <label style="margin-top:8px;">App Language / भाषा (Synced)</label>
         <select id="setLangQuick" onchange="syncLangEverywhere(this.value)" style="margin-bottom:8px;">
           <option value="en">English</option>
           <option value="hi">Hinglish / हिंदी</option>
         </select>
-
         <div style="border-top:1px solid #1e293b; padding-top:8px; margin-top:4px;">
           <label style="color:#e2e8f0; font-weight:700; margin-bottom:4px;">🔒 App PIN Security (Synced)</label>
           <div class="grid2" style="gap:8px;">
@@ -255,11 +204,7 @@
           <button class="btn btn-dark btn-sm" style="width:100%;" onclick="changePinFromSettings()">🔑 Update App PIN</button>
           <p id="setPinMsg" class="muted" style="margin-top:4px;"></p>
         </div>
-
-        <div id="hsfStatusBox" class="muted" style="margin:8px 0 10px; color:#93c5fd;">
-          High Security Fetcher Active: Market feed & API responses verified.
-        </div>
-
+        <div id="hsfStatusBox" class="muted" style="margin:8px 0 10px; color:#93c5fd;">High Security Fetcher Active: Market feed & API responses verified.</div>
         <div class="grid2">
           <button class="btn btn-dark btn-sm" style="width:100%;" onclick="runHighSecFetchCheck()">🛡️ Verify Fetcher</button>
           <button class="btn btn-red btn-sm" style="width:100%;" onclick="logout()">🔒 Lock App Now</button>
@@ -267,7 +212,6 @@
       </div>
     </div>
 
-    <!-- LIVE PCR & OI PRESSURE METER -->
     <div class="card">
       <div class="card-title">
         <span>📊 Momentum Meter (PCR Estimate)</span>
@@ -278,11 +222,9 @@
         <span>PCR: <b id="pcrVal">1.00</b></span>
         <span class="pos-red">CALL OI (Bears): <span id="bearPct">50%</span></span>
       </div>
-      <div class="pcr-bar-wrap">
-        <div id="pcrBarBull" class="pcr-bar-bull" style="width:50%;"></div>
-      </div>
+      <div class="pcr-bar-wrap"><div id="pcrBarBull" class="pcr-bar-bull" style="width:50%;"></div></div>
       <div id="pcrHint" class="muted">NIFTY momentum se bana andaza (asli Option OI data nahi).</div>
-      <div class="muted" style="margin-top:4px; font-size:11px;">⚠️ Ye sirf andaza hai — asli PCR NSE option chain se check karein.</div>
+      <div class="muted" style="margin-top:4px; font-size:11px;">▲ Ye sirf andaza hai — asli PCR NSE option chain se check karein.</div>
     </div>
 
     <div class="grid2" style="margin-bottom:12px;">
@@ -299,19 +241,12 @@
     </div>
 
     <div class="card">
-      <div class="card-title">
-        <span data-i18n="open_pos">📈 Open Positions (Tap For Full Detail)</span>
-        <span id="openCount" class="badge badge-b">0</span>
-      </div>
+      <div class="card-title"><span data-i18n="open_pos">📈 Open Positions (Tap For Full Detail)</span><span id="openCount" class="badge badge-b">0</span></div>
       <div id="openList" class="muted">No open trades.</div>
     </div>
 
-    <!-- RECENT CLOSED TRADES ON HOME SCREEN (LAST 8) -->
     <div class="card">
-      <div class="card-title">
-        <span>✅ Kate Hue Trades (Last 8)</span>
-        <span id="recentClosedCount" class="badge badge-g">0</span>
-      </div>
+      <div class="card-title"><span>✅ Kate Hue Trades (Last 8)</span><span id="recentClosedCount" class="badge badge-g">0</span></div>
       <div id="recentClosedList" class="muted">Abhi koi trade nahi kata hai.</div>
     </div>
 
@@ -321,40 +256,21 @@
     </div>
   </div>
 
-  <!-- TAB 2: CHART -->
   <div id="tab-chart" class="wrap hidden">
     <div class="card">
-      <div class="card-title">
-        <span>📡 Index Fetcher & Live Chart</span>
-        <span id="fetcherBadge" class="badge badge-b">NIFTY • LIVE</span>
-      </div>
+      <div class="card-title"><span>📡 Index Fetcher & Live Chart</span><span id="fetcherBadge" class="badge badge-b">NIFTY • LIVE</span></div>
       <div id="indexFetcherBox" class="sub-panel" style="margin-top:0; margin-bottom:10px;">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <b id="ifSymTitle">NIFTY 50</b> • <span id="ifSource" class="muted">Source: --</span>
-          </div>
+          <div><b id="ifSymTitle">NIFTY</b> • <span id="ifSource" class="muted">Source: --</span></div>
           <button class="btn btn-dark btn-sm" onclick="fetchIndexDetailsNow()">🔄 Fetch Now</button>
         </div>
         <div class="detail-grid" style="margin:8px 0 4px;">
-          <div class="detail-box" style="padding:8px;">
-            <div class="muted">Spot Price</div>
-            <div id="ifSpot" style="font-size:15px; font-weight:800;">--</div>
-          </div>
-          <div class="detail-box" style="padding:8px;">
-            <div class="muted">Day Change</div>
-            <div id="ifChg" style="font-size:15px; font-weight:800;">--</div>
-          </div>
-          <div class="detail-box" style="padding:8px;">
-            <div class="muted">ATM Strike</div>
-            <div id="ifAtm" style="font-size:14px; font-weight:800;">--</div>
-          </div>
-          <div class="detail-box" style="padding:8px;">
-            <div class="muted">Lot Size</div>
-            <div id="ifLot" style="font-size:14px; font-weight:800;">75 Qty</div>
-          </div>
+          <div class="detail-box" style="padding:8px;"><div class="muted">Spot Price</div><div id="ifSpot" style="font-size:15px; font-weight:800;">--</div></div>
+          <div class="detail-box" style="padding:8px;"><div class="muted">Day Change</div><div id="ifChg" style="font-size:15px; font-weight:800;">--</div></div>
+          <div class="detail-box" style="padding:8px;"><div class="muted">ATM Strike</div><div id="ifAtm" style="font-size:14px; font-weight:800;">--</div></div>
+          <div class="detail-box" style="padding:8px;"><div class="muted">Lot Size</div><div id="ifLot" style="font-size:14px; font-weight:800;">75 Qty</div></div>
         </div>
       </div>
-
       <div style="display:flex; gap:8px; margin-bottom:8px;">
         <select id="chartSym" onchange="onChartSelectChange()" style="margin:0;">
           <option value="NIFTY">NIFTY</option>
@@ -369,15 +285,14 @@
           <option value="1d">1d</option>
         </select>
       </div>
-      <div id="chartDemoNote" class="warn-strip hidden" style="margin-bottom:8px;">⚠️ Live chart feed nahi mila — ye DEMO candles hain, inpar trade na karein.</div>
+      <div id="chartDemoNote" class="warn-strip hidden" style="margin-bottom:8px;">▲ Live chart feed nahi mila — ye DEMO candles hain, inpar trade na karein.</div>
       <div id="tvChart" style="height:260px; width:100%;"></div>
     </div>
-
     <div class="card">
       <div class="card-title"><span>⚡ Direct Manual Buy / Scalp</span><span id="manModeBadge" class="badge badge-a">PAPER</span></div>
       <label>Quantity (Lot Size)</label>
-      <input id="manQty" type="number" inputmode="numeric" min="1" class="inp" value="75">
-      <div id="manLotHint" class="muted" style="margin:-6px 0 10px;">1 Lot = 75 Qty (lot ke multiple me daalein)</div>
+      <input id="manQty" type="number" inputmode="numeric" min="1" class="inp" value="65">
+      <div id="manLotHint" class="muted" style="margin:6px 0 10px;">1 Lot = 65 Qty (lot ke multiple me daalein)</div>
       <div class="grid2">
         <button class="btn btn-green" onclick="manualBuy('CE')">🟢 BUY CALL (CE)</button>
         <button class="btn btn-red" onclick="manualBuy('PE')">🔴 BUY PUT (PE)</button>
@@ -385,7 +300,6 @@
     </div>
   </div>
 
-  <!-- TAB 3: RISK -->
   <div id="tab-risk" class="wrap hidden">
     <div class="card">
       <div class="card-title"><span>⚙️ Trading Mode & Risk Limits</span><span id="effRiskBadge" class="badge badge-g">SL: 6%</span></div>
@@ -411,11 +325,10 @@
     </div>
   </div>
 
-  <!-- TAB 4: DEMAT -->
   <div id="tab-demat" class="wrap hidden">
     <div class="card">
       <div class="card-title"><span>🏦 Connected Demat Accounts</span></div>
-      <div id="scripBox" class="muted" style="margin-bottom:10px;">📄 Kotak Scrip Master: --</div>
+      <div id="scripBox" class="muted" style="margin-bottom:10px;">📋 Kotak Scrip Master: --</div>
       <div id="brokerList" class="muted">Loading...</div>
     </div>
     <div class="card">
@@ -428,8 +341,8 @@
       </select>
       <label>Account Name</label>
       <input id="bLabel" class="inp" placeholder="e.g. Ashish Kotak">
-      <label>Mobile Number,UCC (e.g. 98XXXXXX01,ABCDE)</label>
-      <input id="bCid" class="inp" placeholder="Mobile,UCC">
+      <label>Mobile Number, UCC (e.g. 98XXXXXX01, ABCDE)</label>
+      <input id="bCid" class="inp" placeholder="Mobile, UCC">
       <label>Consumer Key / API Key</label>
       <input id="bKey" type="password" autocomplete="off" class="inp" placeholder="Paste API Key">
       <label>MPIN</label>
@@ -442,15 +355,11 @@
     </div>
   </div>
 
-  <!-- TAB 5: PROFESSIONAL PROFILE, AI AGENT, SECURITY, LANGUAGE, APK & HISTORY -->
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v2.9.0</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v2.9.5</span></div>
       <div class="row-item" onclick="event.stopPropagation()">
-        <div>
-          <div id="profName" style="font-weight:700; font-size:15px;">Trader</div>
-          <div class="muted">VajraTrade Pro AI • Cloud Synced</div>
-        </div>
+        <div><div id="profName" style="font-weight:700; font-size:15px;">Trader</div><div class="muted">VajraTrade Pro AI • Cloud Synced</div></div>
         <button class="btn btn-dark btn-sm" onclick="logout()">Logout</button>
       </div>
       <label style="margin-top:8px;">App Language / भाषा</label>
@@ -458,18 +367,11 @@
         <option value="en">English</option>
         <option value="hi">Hinglish / हिंदी</option>
       </select>
-      <label class="chk-row">
-        <input id="voiceToggle" type="checkbox" checked onchange="syncVoiceFromProfile()">
-        <b>🔊 Voice Trade Alerts ON/OFF</b>
-      </label>
+      <label class="chk-row"><input id="voiceToggle" type="checkbox" checked onchange="syncVoiceFromProfile()"><b>🔊 Voice Trade Alerts ON/OFF</b></label>
     </div>
 
-    <!-- MULTI-ROLE AI AGENT -->
     <div class="card">
-      <div class="card-title">
-        <span>🧠 Multi-Role AI Agent</span>
-        <span id="geminiBadge" class="badge badge-r">DISCONNECTED</span>
-      </div>
+      <div class="card-title"><span>🧠 Multi-Role AI Agent</span><span id="geminiBadge" class="badge badge-r">DISCONNECTED</span></div>
       <p class="muted" style="margin-bottom:8px;">100% Privacy Shield: Gemini Cloud ko sirf technical health & app ki kamiyan jati hain — koi Demat ya P&L data nahi.</p>
       <label>Select AI Brain</label>
       <select id="aiProvider">
@@ -477,18 +379,12 @@
         <option value="gemini_cloud">☁️ Gemini Cloud (Vertex AI)</option>
         <option value="claude_ai">🤖 Claude AI (Anthropic)</option>
       </select>
-
-      <label class="chk-row">
-        <input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud()">
-        <b>Connect Gemini Cloud Auditor</b> (Kabhi bhi ON/OFF karein)
-      </label>
+      <label class="chk-row"><input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud()"><b>Connect Gemini Cloud Auditor</b> (Kabhi bhi ON/OFF karein)</label>
       <div class="grid2" style="margin-top:8px;">
         <button class="btn btn-blue" onclick="runAiAudit()">🔍 Run App Audit</button>
         <button class="btn btn-green" onclick="getFastSignal()">⚡ AI Market Read</button>
       </div>
       <div id="aiOutput" class="ai-box hidden"></div>
-
-      <!-- 1-TAP AI AUTO-COMMIT -->
       <div style="margin-top:12px; border-top:1px solid #1f2937; padding-top:10px;">
         <label>⚡ AI Auto-Commit (Seedha GitHub Update)</label>
         <select id="commitFile" class="inp" style="margin-bottom:6px;">
@@ -499,11 +395,10 @@
         </select>
         <textarea id="commitCode" class="inp" rows="3" spellcheck="false" autocapitalize="off" placeholder="Naya code yahan paste karein..." style="margin-bottom:6px; font-family:monospace;"></textarea>
         <button id="btnCommit" class="btn btn-blue" onclick="runAutoCommit()">🚀 1-Tap Auto-Fix & Commit</button>
-        <p class="muted" style="margin-top:6px;">🔒 Commit se pehle PIN maanga jayega. Poori file hi paste karein — server syntax check karke galat code rok deta hai.</p>
+        <p class="muted" style="margin-top:6px;">🔐 Commit se pehle PIN maanga jayega. Poori file hi paste karein — server syntax check karke galat code rok deta hai.</p>
       </div>
     </div>
 
-    <!-- SECURITY SETTINGS -->
     <div class="card">
       <div class="card-title"><span data-i18n="sec_title">🔐 Security Center</span><span class="badge badge-b">PIN + OTP</span></div>
       <div class="grid2">
@@ -514,9 +409,8 @@
       <p id="pinMsg" class="muted" style="margin-top:6px;"></p>
     </div>
 
-    <!-- APK UPDATE -->
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v2.9.0</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v2.9.5</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -524,17 +418,12 @@
       <p id="updMsg" class="muted" style="margin-top:8px;"></p>
     </div>
 
-    <!-- ALL TRADE HISTORY -->
     <div class="card">
-      <div class="card-title">
-        <span data-i18n="all_hist">📜 All Trade History</span>
-        <span id="histCount" class="badge badge-b">0</span>
-      </div>
+      <div class="card-title"><span data-i18n="all_hist">📜 All Trade History</span><span id="histCount" class="badge badge-b">0</span></div>
       <div id="historyList" class="muted">No closed trades yet.</div>
     </div>
   </div>
 
-  <!-- BOTTOM NAV (5 TABS) -->
   <div class="nav">
     <button id="nav-auto" class="active" onclick="switchTab('auto')"><span class="nav-ico">🤖</span>Auto</button>
     <button id="nav-chart" onclick="switchTab('chart')"><span class="nav-ico">📊</span>Chart</button>
@@ -545,24 +434,23 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.9.0";
+const APP_VERSION = "v2.9.5";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
-const LOT_MAP = { NIFTY: 75, BANKNIFTY: 30, FINNIFTY: 65, SENSEX: 20 };
+const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "chart", "risk", "demat", "profile"];
 const IDLE_LOCK_MS = 15 * 60 * 1000;
 let activeTab = "auto";
-let isRegMode = false, currentMode = "PAPER", isArmed = false, isAutopilot = true, riskLoaded = false, pollTimer = null;
-let chartObj = null, candleSeries = null, prevNifty = null;
+let isRegMode = false, currentMode = "PAPER", isArmed = false, isAutopilot = true, riskLoaded = false, pollTimer = null, prevNifty = null, pinResolver = null;
+let chartObj = null, candleSeries = null;
 let openTradesCache = [], closedTradesCache = [], latestStatusData = null;
 let touchStartX = 0, touchStartY = 0, touchTracking = false, swipeLocked = false, suppressClickUntil = 0;
-let statusInFlight = false, chartInFlight = false, appVisible = false, lastActivity = Date.now(), pinResolver = null;
+let statusInFlight = false, chartInFlight = false, appVisible = false, lastActivity = Date.now();
 
 const I18N = {
-  en: { net_pnl:"Today's Net P&L", tgt_loss:"Target / Kill-Switch", open_pos:"📈 Open Positions (Tap For Full Detail)", exec_logs:"⚡ Live Execution Logs", prof_title:"👤 Profile & Language", sec_title:"🔐 Security Center", all_hist:"📜 All Trade History" },
-  hi: { net_pnl:"Aaj ka Net P&L", tgt_loss:"Target / Max Loss", open_pos:"📈 Chal Rahe Trades (Tap For Detail)", exec_logs:"⚡ Live Execution Logs", prof_title:"👤 Profile aur Bhasha", sec_title:"🔐 Security Settings", all_hist:"📜 Poori Trade History" }
+  en: { net_pnl: "Today's Net P&L", tgt_loss: "Target / Kill-Switch", open_pos: "📈 Open Positions (Tap For Full Detail)", exec_logs: "⚡ Live Execution Logs", prof_title: "👤 Profile & Language", sec_title: "🔐 Security Center", all_hist: "📜 All Trade History" },
+  hi: { net_pnl: "Aaj ka Net P&L", tgt_loss: "Target / Max Loss", open_pos: "📈 Chal Rahe Trades (Tap For Detail)", exec_logs: "⚡ Live Execution Logs", prof_title: "👤 Profile aur Bhasha", sec_title: "🔐 Security Settings", all_hist: "📜 Poori Trade History" }
 };
 
-// ---------- SAFE HELPERS ----------
 function esc(v) {
   return String(v === undefined || v === null ? "" : v)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -572,7 +460,7 @@ function $(id) { return document.getElementById(id); }
 function setText(id, v) { const el = $(id); if (el) el.textContent = v; }
 function num(v) { const n = Number(v); return isFinite(n) ? n : 0; }
 function money(v) { return num(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function signedMoney(v) { const n = num(v); return (n >= 0 ? "+₹" : "-₹") + money(Math.abs(n)); }
+function signedMoney(v) { const n = num(v); return (n >= 0 ? "+" : "-") + money(Math.abs(n)); }
 function formatMoney(val) { return "₹" + money(val); }
 function readPrefs() { try { return JSON.parse(localStorage.getItem("vt_app_prefs") || "{}"); } catch (e) { return {}; } }
 
@@ -584,16 +472,19 @@ function getLotSizeForSymbol(sym) {
   return LOT_MAP.NIFTY;
 }
 
-// ---------- SECURE FETCHER ----------
-async function api(url, method = "GET", body = null) {
+async function singleFetch(url, method="GET", body=null, timeoutMs=15000) {
   const strict = readPrefs().highSecFetcher !== false;
   const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), strict ? 8000 : 12000) : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   const opt = {
     method,
     credentials: "same-origin",
     cache: "no-store",
-    headers: { "Content-Type": "application/json", "X-Requested-With": "VajraTrade", "X-Vajra-Fetcher": strict ? "HIGH-SEC" : "STD" }
+    headers: {
+      "Content-Type": "application/json",
+      "X-Requested-With": "VajraTrade",
+      "X-Vajra-Fetcher": strict ? "HIGH-SEC" : "STD"
+    }
   };
   if (ctrl) opt.signal = ctrl.signal;
   if (body) opt.body = JSON.stringify(body);
@@ -604,14 +495,28 @@ async function api(url, method = "GET", body = null) {
       showLogin("Session khatam ho gaya. Dobara login karein.");
     }
     return { ok: r.ok, status: r.status, data: d || {} };
-  } catch (e) {
-    return { ok: false, status: 0, data: { error: e && e.name === "AbortError" ? "Network slow hai (timeout). Dobara try karein." : "Network error. Internet check karein." } };
   } finally {
     if (timer) clearTimeout(timer);
   }
 }
 
-// ---------- PIN MODAL ----------
+async function api(url, method="GET", body=null) {
+  try {
+    return await singleFetch(url, method, body, 15000);
+  } catch (e) {
+    if (method !== "GET") {
+      // Order/Exit jaisi POST request dobara NAHI bhejte — pehli shayad server tak pahunch chuki ho (double order ka khatra)
+      return { ok: false, status: 0, data: { error: (e && e.name === "AbortError") ? "Server ne time par jawab nahi diya. Order/Exit lag gaya ya nahi — pehle Open Positions aur broker app check karein, phir dobara dabayein." : "Network error. Internet check karein." } };
+    }
+    await new Promise(res => setTimeout(res, 1200));
+    try {
+      return await singleFetch(url, method, body, 18000);
+    } catch (e2) {
+      return { ok: false, status: 0, data: { error: (e2 && e2.name === "AbortError") ? "Server jaag raha hai ya network slow hai. Dobara try karein." : "Network error. Internet check karein." } };
+    }
+  }
+}
+
 function askPin(title, msg) {
   setText("pinModalTitle", title);
   setText("pinModalMsg", msg);
@@ -627,7 +532,6 @@ function closePinModal(val) {
   if (pinResolver) { const r = pinResolver; pinResolver = null; r(val ? String(val).trim() : null); }
 }
 
-// ---------- INDEX FETCHER ----------
 function renderIndexFetcherCard(sym) {
   const u = String(sym || "NIFTY").toUpperCase();
   const d = latestStatusData || {};
@@ -640,10 +544,10 @@ function renderIndexFetcherCard(sym) {
   const lot = getLotSizeForSymbol(u);
   const age = d.feed_age_sec;
   const src = d.market_source || "LIVE";
-
   setText("fetcherBadge", `${u} • ${src}`);
   setText("ifSymTitle", u);
-  setText("ifSource", `Feed: ${src} • ${d.server_time || "--"}${age !== null && age !== undefined ? ` • ${age}s old` : ""}`);
+  const ageStr = (typeof age === "number" && age >= 0 && age < 86400) ? ` • ${age}s old` : "";
+  setText("ifSource", `Feed: ${src} • ${d.server_time || "--"}${ageStr}`);
   setText("ifSpot", spot ? money(spot) : "--");
   const chgEl = $("ifChg");
   if (chgEl) { chgEl.textContent = `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`; chgEl.className = chg >= 0 ? "pos-green" : "pos-red"; }
@@ -659,37 +563,24 @@ async function openIndexFetcherAndChart(sym) {
   const sel = $("chartSym");
   if (sel && sel.value !== sym) { sel.value = sym; delete $("manQty").dataset.userEdited; }
   switchTab("chart", 1);
+  await refreshStatus();
   renderIndexFetcherCard(sym);
   await api("/api/market/refresh", "POST");
-  await refreshStatus();
   await loadChart();
 }
+async function fetchIndexDetailsNow() { await api("/api/market/refresh", "POST"); await refreshStatus(); await loadChart(); }
+function onChartSelectChange() { renderIndexFetcherCard($("chartSym").value || "NIFTY"); loadChart(); }
 
-async function fetchIndexDetailsNow() {
-  await api("/api/market/refresh", "POST");
-  await refreshStatus();
-  await loadChart();
-}
-
-function onChartSelectChange() {
-  delete $("manQty").dataset.userEdited;
-  renderIndexFetcherCard($("chartSym").value || "NIFTY");
-  loadChart();
-}
-
-// ---------- SETTINGS PANEL ----------
 function toggleAppSettingsPanel() {
-  if (Date.now() < suppressClickUntil) return;
   const panel = $("appSettingsPanel");
   const btn = $("btnSettingsToggle");
   if (!panel) return;
+  if (Date.now() < suppressClickUntil) return;
   const willOpen = panel.classList.contains("hidden");
   panel.classList.toggle("hidden", !willOpen);
   if (btn) btn.textContent = willOpen ? "✖ Close Settings" : "⚙️ Settings";
 }
-
 function syncLangEverywhere(lang) { applyLang(lang); }
-
 function saveAppPrefs() {
   const prefs = {
     highSecFetcher: $("setHighSecFetcher").checked,
@@ -704,29 +595,21 @@ function saveAppPrefs() {
   } catch (e) {}
   $("voiceToggle").checked = prefs.notifAlert;
 }
-
 function toggleNotifAlert() { $("voiceToggle").checked = $("setNotifAlert").checked; saveAppPrefs(); }
 function syncVoiceFromProfile() { $("setNotifAlert").checked = $("voiceToggle").checked; saveAppPrefs(); }
-
 function toggleHighSecFetcher() {
   const on = $("setHighSecFetcher").checked;
   const badge = $("hsfBadge");
   if (badge) { badge.textContent = on ? "HIGH SEC FETCHER ON" : "STANDARD FETCHER"; badge.className = "badge " + (on ? "badge-g" : "badge-a"); }
-  setText("hsfStatusBox", on
-    ? "High Security Fetcher Active: 8s safe timeout, no-cache, verified request header (Market feed par asar nahi)."
-    : "Standard Fetcher Active: 12s timeout.");
+  setText("hsfStatusBox", on ? "High Security Fetcher Active: Auto-retry, no-cache & verified request header." : "Standard Fetcher Active.");
   saveAppPrefs();
 }
-
 async function runHighSecFetchCheck() {
   const start = performance.now();
   const res = await api("/api/status");
   const ms = Math.round(performance.now() - start);
-  setText("hsfStatusBox", res.ok
-    ? `✅ Fetcher Verified (${ms}ms) • Feed: ${res.data.market_source || "--"} • Encryption: ${res.data.encryption || "--"}`
-    : `⚠️ Fetcher check failed — ${res.data.error || "session ya network check karein."}`);
+  setText("hsfStatusBox", res.ok ? `✅ Fetcher Verified (${ms}ms) • Feed: ${res.data.market_source || "--"} • Encryption: ${res.data.encryption || "--"}` : `⚠️ Fetcher check failed — ${res.data.error || "session ya network check karein."}`);
 }
-
 async function doChangePin(oldId, newId) {
   const old_pin = $(oldId).value, new_pin = $(newId).value;
   if (!/^\d{4,8}$/.test(new_pin)) { setText("setPinMsg", "Naya PIN 4-8 digit (sirf number) ka ho."); setText("pinMsg", "Naya PIN 4-8 digit (sirf number) ka ho."); return; }
@@ -737,7 +620,6 @@ async function doChangePin(oldId, newId) {
 }
 function changePinFromSettings() { return doChangePin("setOldPin", "setNewPin"); }
 function changePin() { return doChangePin("oldPin", "newPin"); }
-
 function initAppPrefs() {
   let prefs = { highSecFetcher: true, dataSecurity: true, privacyShield: true, permControl: true, notifAlert: localStorage.getItem("vt_voice") !== "0" };
   prefs = { ...prefs, ...readPrefs() };
@@ -750,13 +632,11 @@ function initAppPrefs() {
   toggleHighSecFetcher();
 }
 
-// ---------- TRADE DETAIL ----------
 function openTradeDetail(tradeId, isClosed) {
   if (Date.now() < suppressClickUntil) return;
   const list = isClosed ? closedTradesCache : openTradesCache;
   const t = list.find(x => String(x.id) === String(tradeId));
   if (!t) return;
-
   const qty = Math.max(1, num(t.qty || 1));
   const lotSize = getLotSizeForSymbol(t.symbol);
   const lotsN = qty / lotSize;
@@ -765,13 +645,11 @@ function openTradeDetail(tradeId, isClosed) {
   const invested = entry * qty;
   const curVal = activePrice * qty;
   const pnl = t.pnl !== undefined ? num(t.pnl) : (curVal - invested);
-
   setText("tmSymbol", t.symbol || "TRADE");
   setText("tmMeta", `${t.strategy || "AI Trade"} • ${t.broker || currentMode} • ${t.mode || currentMode}${t.contract ? " • " + t.contract : ""}${t.expiry ? " (Exp " + t.expiry + ")" : ""}${t.price_src ? " • Price: " + t.price_src : ""}`);
   const st = $("tmStatus");
   if (isClosed) { st.textContent = t.exit_reason || "CLOSED"; st.className = "badge " + (pnl >= 0 ? "badge-g" : "badge-r"); }
   else { st.textContent = "OPEN"; st.className = "badge badge-b"; }
-
   setText("tmLots", Number.isInteger(lotsN) ? `${lotsN} Lot (${lotSize}/lot)` : `${lotsN.toFixed(2)} Lot (${qty} Qty)`);
   setText("tmQty", `${qty} Qty`);
   setText("tmLotCost", formatMoney(entry * lotSize));
@@ -782,9 +660,7 @@ function openTradeDetail(tradeId, isClosed) {
   const pnlEl = $("tmPnl");
   pnlEl.textContent = signedMoney(pnl);
   pnlEl.className = pnl >= 0 ? "pos-green" : "pos-red";
-  setText("tmLevels", isClosed
-    ? `Entry: ${t.entry_time || "--"} | Exit: ${t.exit_time || "--"} | Reason: ${t.exit_reason || "CLOSED"}`
-    : `SL: ${formatMoney(t.sl_price)} | Target: ${formatMoney(t.target_price)} | High: ${formatMoney(t.high_ltp || activePrice)}`);
+  setText("tmLevels", isClosed ? `Entry: ${t.entry_time || "--"} | Exit: ${t.exit_time || "--"} | Reason: ${t.exit_reason || "CLOSED"}` : `SL: ${formatMoney(t.sl_price)} | Target: ${formatMoney(t.target_price)} | High: ${formatMoney(t.high_ltp || activePrice)}`);
   $("tradeModal").classList.remove("hidden");
 }
 function closeTradeModal() { $("tradeModal").classList.add("hidden"); }
@@ -796,24 +672,18 @@ function speakAlert(msg) {
   } catch (e) {}
 }
 
-// ---------- POLLING (no overlap) ----------
 function startPollingLoop() {
   if (pollTimer) clearInterval(pollTimer);
   const delayMs = isAutopilot ? 1500 : 2500;
-  pollTimer = setInterval(() => {
-    if (!document.hidden && !swipeLocked && appVisible) refreshStatus();
-  }, delayMs);
+  pollTimer = setInterval(() => { if (!document.hidden && !swipeLocked && appVisible) refreshStatus(); }, delayMs);
 }
 function stopPollingLoop() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
-
 function toggleAutopilotMode() {
   isAutopilot = $("autopilotToggle").checked;
   try { localStorage.setItem("vt_autopilot", isAutopilot ? "1" : "0"); } catch (e) {}
-  startPollingLoop();
-  refreshStatus();
+  startPollingLoop(); refreshStatus();
   speakAlert(isAutopilot ? "Autopilot mode enabled" : "Autopilot mode paused");
 }
-
 async function manualAppRefresh() {
   const btn = $("btnRefresh");
   if (btn) { btn.textContent = "⏳"; btn.disabled = true; }
@@ -854,7 +724,6 @@ function applyLang(lang) {
   document.querySelectorAll("[data-i18n]").forEach(el => { const k = el.getAttribute("data-i18n"); if (dict[k]) el.textContent = dict[k]; });
 }
 
-// ---------- AI AGENT ----------
 function toggleGeminiCloud() {
   const on = $("geminiToggle").checked;
   try { localStorage.setItem("vt_gemini_on", on ? "1" : "0"); } catch (e) {}
@@ -862,7 +731,6 @@ function toggleGeminiCloud() {
   b.textContent = on ? "CONNECTED" : "DISCONNECTED";
   b.className = "badge " + (on ? "badge-g" : "badge-r");
 }
-
 async function runAiAudit() {
   const on = $("geminiToggle").checked;
   const box = $("aiOutput");
@@ -872,14 +740,13 @@ async function runAiAudit() {
   const r = await api("/api/agent/audit", "POST", { gemini_connected: true, provider: $("aiProvider").value });
   box.textContent = r.data.report || r.data.error || r.data.msg || "Audit complete.";
 }
-
 async function runAutoCommit() {
   const file_path = $("commitFile").value;
   const new_code = $("commitCode").value;
   const out = $("aiOutput");
   if (!new_code.trim()) { alert("Pehle poora naya code paste karein!"); return; }
   if (!confirm(`${file_path} ko GitHub par replace karein? Iske baad Render naya deploy karega.`)) return;
-  const pin = await askPin("🔒 Commit Confirm", `${file_path} commit karne ke liye App PIN daalein.`);
+  const pin = await askPin("🔐 Commit Confirm", `${file_path} commit karne ke liye App PIN daalein.`);
   if (!pin) return;
   const btn = $("btnCommit");
   btn.disabled = true;
@@ -890,7 +757,6 @@ async function runAutoCommit() {
   out.textContent = (r.ok && r.data.ok ? "✅ " : "❌ ") + (r.data.msg || r.data.error || "Commit Failed");
   if (r.ok && r.data.ok) { $("commitCode").value = ""; speakAlert("Auto commit successful, Render deploy started"); }
 }
-
 async function getFastSignal() {
   const box = $("aiOutput");
   box.classList.remove("hidden");
@@ -899,12 +765,9 @@ async function getFastSignal() {
   if (r.ok && r.data.signal) {
     const s = r.data.signal;
     box.textContent = `⚡ AI Fast Market Read:\nBest Index: ${s.best_index} (${s.direction})\nMomentum: ${s.momentum_pct}%\nExecution Mode: ${s.execution_mode}\n\n(Ye sirf andaza hai, investment advice nahi.)`;
-  } else {
-    box.textContent = r.data.error || "Signal fetch nahi ho paya.";
-  }
+  } else { box.textContent = r.data.error || "Signal fetch nahi ho paya."; }
 }
 
-// ---------- AUTH ----------
 async function initAuth() {
   applyLang(localStorage.getItem("vt_lang") || "en");
   isAutopilot = localStorage.getItem("vt_autopilot") !== "0";
@@ -912,16 +775,14 @@ async function initAuth() {
   $("geminiToggle").checked = localStorage.getItem("vt_gemini_on") === "1";
   initAppPrefs();
   toggleGeminiCloud();
-
   const res = await api("/api/auth/state");
-  if (res.data.authenticated) {
+  if (res.data && res.data.authenticated) {
     setText("profName", res.data.name || "Trader");
     showApp();
   } else {
-    showLogin("", res.data);
+    showLogin(res.data && res.data.error ? res.data.error : "", res.data);
   }
 }
-
 function showLogin(msg, state) {
   appVisible = false;
   stopPollingLoop();
@@ -930,17 +791,16 @@ function showLogin(msg, state) {
   setText("authMsg", msg || "");
   if (state && state.registered) $("btnToggleReg").classList.add("hidden");
 }
-
 function toggleRegMode() {
   isRegMode = !isRegMode;
   $("regNameWrap").classList.toggle("hidden", !isRegMode);
   setText("btnPinSubmit", isRegMode ? "Register Account" : "Login with PIN");
   setText("btnToggleReg", isRegMode ? "Back to Login" : "New User? Register");
 }
-
 async function submitPinAuth() {
   const btn = $("btnPinSubmit");
   btn.disabled = true;
+  setText("authMsg", "Connecting to server...");
   const url = isRegMode ? "/api/auth/register" : "/api/auth/login";
   const res = await api(url, "POST", { name: $("authName").value, loginId: $("authId").value, pin: $("authPin").value });
   btn.disabled = false;
@@ -953,50 +813,43 @@ async function submitPinAuth() {
     setText("authMsg", res.data.error || "Login failed");
   }
 }
-
 async function sendTelegramOtp() {
   setText("authMsg", "Sending OTP to Telegram...");
   const res = await api("/api/auth/send-otp", "POST", {});
   if (res.ok) { $("otpVerifyWrap").classList.remove("hidden"); setText("authMsg", res.data.msg); }
   else setText("authMsg", res.data.error || "Telegram OTP error");
 }
-
 async function verifyTelegramOtp() {
   const res = await api("/api/auth/verify-otp", "POST", { otp: $("authOtp").value.trim() });
   $("authOtp").value = "";
   if (res.ok) { const st = await api("/api/auth/state"); setText("profName", (st.data && st.data.name) || "Trader"); showApp(); }
   else setText("authMsg", res.data.error || "Invalid OTP");
 }
-
 function showApp() {
   appVisible = true;
   lastActivity = Date.now();
   $("authScreen").classList.add("hidden");
   $("mainApp").classList.remove("hidden");
+  switchTab("auto");
   refreshStatus();
   startPollingLoop();
 }
-
 async function logout() {
   await api("/api/auth/logout", "POST");
   try { sessionStorage.clear(); } catch (e) {}
   location.reload();
 }
 
-// Idle auto-lock (15 min koi touch nahi to app lock)
 ["touchstart", "click", "keydown", "scroll"].forEach(ev => document.addEventListener(ev, () => { lastActivity = Date.now(); }, { passive: true }));
-setInterval(() => {
-  if (appVisible && Date.now() - lastActivity > IDLE_LOCK_MS) { speakAlert("App locked"); logout(); }
-}, 30000);
+setInterval(() => { if (appVisible && Date.now() - lastActivity > IDLE_LOCK_MS) { speakAlert("App locked"); logout(); } }, 30000);
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && appVisible) {
     if (Date.now() - lastActivity > IDLE_LOCK_MS) logout(); else refreshStatus();
   }
 });
 
-// ---------- TABS & SWIPE ----------
-function switchTab(t, dir = 0) {
-  if (!TABS.includes(t) || t === activeTab) return;
+function switchTab(t, dir=0) {
+  if (!TABS.includes(t)) return;
   const el = $("tab-" + t);
   activeTab = t;
   TABS.forEach(x => {
@@ -1014,10 +867,7 @@ function switchTab(t, dir = 0) {
     });
   }
   window.scrollTo({ top: 0, behavior: "auto" });
-  if (t === "chart") {
-    renderIndexFetcherCard($("chartSym").value || "NIFTY");
-    setTimeout(loadChart, 70);
-  }
+  if (t === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); setTimeout(loadChart, 70); }
 }
 
 function setupSwipeNavigation() {
@@ -1026,35 +876,22 @@ function setupSwipeNavigation() {
   appEl.addEventListener("touchstart", e => {
     if (!e.touches || e.touches.length !== 1) return;
     if (e.target.closest(".ticker, .log-box, #tvChart, .modal-card, textarea, select, input, .nav")) { touchTracking = false; return; }
-    touchStartX = e.touches[0].clientX;
-    touchStartY = e.touches[0].clientY;
-    touchTracking = true;
-    swipeLocked = false;
+    touchStartX = e.touches[0].clientX; touchStartY = e.touches[0].clientY; touchTracking = true; swipeLocked = false;
   }, { passive: true });
-
   appEl.addEventListener("touchmove", e => {
     if (!touchTracking || !e.touches || e.touches.length !== 1) return;
-    const dx = e.touches[0].clientX - touchStartX;
-    const dy = e.touches[0].clientY - touchStartY;
+    const dx = e.touches[0].clientX - touchStartX, dy = e.touches[0].clientY - touchStartY;
     const curTabEl = $("tab-" + activeTab);
     if (!curTabEl) return;
     if (!swipeLocked && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.35) { swipeLocked = true; suppressClickUntil = Date.now() + 350; }
-    if (swipeLocked) {
-      curTabEl.style.transition = "none";
-      curTabEl.style.transform = `translate3d(${Math.max(-90, Math.min(90, dx * 0.45))}px, 0, 0)`;
-    }
+    if (swipeLocked) { curTabEl.style.transition = "none"; curTabEl.style.transform = `translate3d(${Math.max(-90, Math.min(90, dx * 0.45))}px, 0, 0)`; }
   }, { passive: true });
-
   const endSwipe = e => {
     const curTabEl = $("tab-" + activeTab);
     if (!touchTracking) return;
     touchTracking = false;
     const dx = e.changedTouches && e.changedTouches.length ? (e.changedTouches[0].clientX - touchStartX) : 0;
-    if (curTabEl) {
-      curTabEl.style.transition = "transform .16s cubic-bezier(0.22, 1, 0.36, 1), opacity .16s ease";
-      curTabEl.style.transform = "translate3d(0, 0, 0)";
-      curTabEl.style.opacity = "1";
-    }
+    if (curTabEl) { curTabEl.style.transition = "transform .16s cubic-bezier(0.22, 1, 0.36, 1), opacity .16s ease"; curTabEl.style.transform = "translate3d(0, 0, 0)"; curTabEl.style.opacity = "1"; }
     if (swipeLocked && Math.abs(dx) >= 45) {
       const idx = TABS.indexOf(activeTab);
       if (dx < 0 && idx < TABS.length - 1) switchTab(TABS[idx + 1], 1);
@@ -1066,42 +903,18 @@ function setupSwipeNavigation() {
   appEl.addEventListener("touchcancel", endSwipe, { passive: true });
 }
 
-// ---------- RENDER ----------
 function renderClosedRow(t) {
   const pnl = num(t.pnl);
   const invested = num(t.entry_price) * Math.max(1, num(t.qty || 1));
-  return `
-    <div class="row-item" data-tid="${esc(t.id)}" data-closed="1">
-      <div>
-        <div style="font-weight:700;">${esc(t.symbol)} <span class="muted">x${esc(t.qty)}</span></div>
-        <div class="muted">${esc(t.exit_reason || "CLOSED")} • Inv ₹${Math.round(invested)} • Tap for detail</div>
-      </div>
-      <div style="text-align:right;">
-        <div class="${pnl >= 0 ? "pos-green" : "pos-red"}" style="font-weight:800;">${signedMoney(pnl)}</div>
-        <div class="muted">${esc(t.exit_time)}</div>
-      </div>
-    </div>`;
+  return `<div class="row-item" data-tid="${esc(t.id)}" data-closed="1"><div><div style="font-weight:700;">${esc(t.symbol)} <span class="muted">x${esc(t.qty)}</span></div><div class="muted">${esc(t.exit_reason || "CLOSED")} • Inv ₹${Math.round(invested)} • Tap for detail</div></div><div style="text-align:right;"><div class="${pnl >= 0 ? "pos-green" : "pos-red"}" style="font-weight:800;">${signedMoney(pnl)}</div><div class="muted">${esc(t.exit_time)}</div></div></div>`;
 }
-
 function renderOpenRow(p) {
   const pnl = num(p.pnl);
   const invested = num(p.entry_price) * Math.max(1, num(p.qty || 1));
   const srcBadge = p.price_src === "NO_FEED" ? '<span class="badge badge-r">NO PRICE FEED</span>'
     : (p.price_src === "SIMULATED" ? '<span class="badge badge-a">PAPER SIM</span>' : (p.price_src === "BROKER" ? '<span class="badge badge-g">LIVE LTP</span>' : ""));
-  return `
-    <div class="row-item" data-tid="${esc(p.id)}" data-closed="0">
-      <div>
-        <div style="font-weight:700;">${esc(p.symbol)} <span class="muted">x${esc(p.qty)}</span> ${srcBadge}</div>
-        <div class="muted">Entry ₹${money(p.entry_price)} | LTP ₹${money(p.ltp)} | Inv ₹${Math.round(invested)}</div>
-        <div class="muted">SL ₹${money(p.sl_price)} | Tgt ₹${money(p.target_price)}</div>
-      </div>
-      <div style="text-align:right;">
-        <div class="${pnl >= 0 ? "pos-green" : "pos-red"}" style="font-weight:800;">${signedMoney(pnl)}</div>
-        <button class="btn btn-red btn-sm" style="margin-top:4px;" data-exit="${esc(p.id)}">Exit</button>
-      </div>
-    </div>`;
+  return `<div class="row-item" data-tid="${esc(p.id)}" data-closed="0"><div><div style="font-weight:700;">${esc(p.symbol)} <span class="muted">x${esc(p.qty)}</span> ${srcBadge}</div><div class="muted">Entry ₹${money(p.entry_price)} | LTP ₹${money(p.ltp)} | Inv ₹${Math.round(invested)}</div><div class="muted">SL ₹${money(p.sl_price)} | Tgt ₹${money(p.target_price)}</div></div><div style="text-align:right;"><div class="${pnl >= 0 ? "pos-green" : "pos-red"}" style="font-weight:800;">${signedMoney(pnl)}</div><button class="btn btn-red btn-sm" style="margin-top:4px;" data-exit="${esc(p.id)}">Exit</button></div></div>`;
 }
-
 function applyTickerChipChg(elId, val) {
   const el = $(elId);
   if (!el) return;
@@ -1109,10 +922,9 @@ function applyTickerChipChg(elId, val) {
   el.textContent = `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
   el.className = n >= 0 ? "pos-green" : "pos-red";
 }
-
 function setHtmlIfChanged(id, html) {
   const el = $(id);
-  if (el && el.__lastHtml !== html) { el.innerHTML = html; el.__lastHtml = html; }
+  if (el && el.lastHtml !== html) { el.innerHTML = html; el.lastHtml = html; }
 }
 
 async function refreshStatus() {
@@ -1128,16 +940,33 @@ async function refreshStatus() {
     openTradesCache = d.open_positions || [];
     closedTradesCache = d.closed_trades || [];
     const brokers = d.brokers || [];
-
     const activeBrokers = brokers.filter(b => b.trade_permission);
     setText("permSummary", activeBrokers.length ? activeBrokers.map(b => String(b.broker_name || "").split(" ")[0]).join(", ") + " ON" : "None ON");
     setText("encStatus", d.encryption || "--");
+    if (d.version) setText("verBadge", d.version);
+
+    const kl = d.kotak_live || {};
+    const kEl = $("kotakLiveText");
+    if (kEl) {
+      if (kl.scrip_ok && kl.verified) {
+        kEl.textContent = "Kotak Live: READY (Verified + Scrip OK)";
+        kEl.className = "pos-green";
+      } else if (kl.active) {
+        kEl.textContent = kl.scrip_ok ? "Kotak Live: Scrip OK (Verify Login)" : "Kotak Live: Scrip Syncing...";
+        kEl.className = "badge badge-a";
+      } else {
+        kEl.textContent = "Kotak Live: OFF (Demat me ON karein)";
+        kEl.className = "muted";
+      }
+    }
+    const ageVal = (typeof d.feed_age_sec === "number" && d.feed_age_sec >= 0 && d.feed_age_sec < 86400) ? `${d.feed_age_sec}s` : "--";
+    setText("kotakFeedMeta", `Feed: ${d.market_source || "--"} • Age: ${ageVal} • ${d.server_time || "--"}`);
+
     if (d.scrip_status) {
       const sb = $("scripBox");
-      sb.textContent = `📄 Kotak Scrip Master: ${d.scrip_status.ok ? "✅ " : "⏳ "}${d.scrip_status.msg} (${d.scrip_status.at})`;
+      sb.textContent = `📋 Kotak Scrip Master: ${d.scrip_status.ok ? "✅ " : "⏳ "}${d.scrip_status.msg} (${d.scrip_status.at})`;
       sb.style.color = d.scrip_status.ok ? "#6ee7b7" : "#fbbf24";
     }
-
     const ticks = d.ticks || {};
     setText("tNifty", ticks.NIFTY ? money(ticks.NIFTY) : "--");
     setText("tBank", ticks.BANKNIFTY ? money(ticks.BANKNIFTY) : "--");
@@ -1148,19 +977,20 @@ async function refreshStatus() {
     applyTickerChipChg("cBank", chgs.BANKNIFTY);
     applyTickerChipChg("cFin", chgs.FINNIFTY);
     applyTickerChipChg("cSensex", chgs.SENSEX);
-
     if (activeTab === "chart") renderIndexFetcherCard($("chartSym").value || "NIFTY");
     updatePcrMeter(d);
 
-    // LIVE / feed warnings
     const warns = [];
-    if (currentMode === "LIVE") warns.push("🔴 LIVE MODE: Asli paisa laga hai. Har trade broker app me bhi check karein.");
-    if (d.feed_age_sec !== null && d.feed_age_sec !== undefined && d.feed_age_sec > 90) warns.push(`⚠️ Market feed ${d.feed_age_sec}s purana hai — nayi entry ruki hai.`);
+    if (currentMode === "LIVE") warns.push("⚠️ LIVE MODE: Asli paisa laga hai. Har trade broker app me bhi check karein.");
+    if (typeof d.feed_age_sec === "number" && d.feed_age_sec > 90 && d.feed_age_sec < 86400) {
+      const fd = d.feed_diag || {};
+      warns.push(`⚠️ Market feed ${d.feed_age_sec}s purana hai — nayi entry ruki hai. (Yahoo: ${fd.yahoo || "--"} | NSE: ${fd.nse || "--"} | Step: ${fd.stage || "--"} | Restart: ${fd.restarts || 0})`);
+    }
     if (openTradesCache.some(p => p.price_src === "NO_FEED")) warns.push("⚠️ Kisi LIVE position ka asli price nahi mil raha — SL broker app me lagayein.");
     if (d.engine_owner === false) warns.push("⚠️ Server multi-worker par hai. Render start command me --workers 1 rakhein.");
     const lw = $("liveWarn");
     lw.classList.toggle("hidden", !warns.length);
-    lw.textContent = warns.join("  ");
+    lw.textContent = warns.join(" ");
 
     const pill = $("modePill");
     pill.textContent = currentMode + " ⇄";
@@ -1168,11 +998,9 @@ async function refreshStatus() {
     const mb = $("manModeBadge");
     mb.textContent = currentMode === "LIVE" ? "LIVE ORDER" : "PAPER";
     mb.className = "badge " + (currentMode === "LIVE" ? "badge-r" : "badge-a");
-
     const btnAuto = $("btnAuto");
     btnAuto.textContent = isArmed ? `⏹ STOP AUTO-MODE (${d.status_text || "RUNNING"})` : "▶ ARM AUTO-MODE (ON)";
     btnAuto.className = "btn " + (isArmed ? "btn-red" : "btn-green");
-
     const pnlEl = $("netPnl");
     pnlEl.textContent = signedMoney(d.total_pnl);
     pnlEl.className = num(d.total_pnl) >= 0 ? "pos-green" : "pos-red";
@@ -1181,33 +1009,18 @@ async function refreshStatus() {
     setText("tgtVal", "₹" + money(s.daily_profit_target));
     setText("lossVal", "Max Loss: ₹" + money(s.daily_max_loss));
     if (d.effective_risk) setText("effRiskBadge", `SL: ${d.effective_risk.sl}% | TGT: ${d.effective_risk.tgt}%`);
-
     setText("openCount", openTradesCache.length);
     setHtmlIfChanged("openList", openTradesCache.length ? openTradesCache.map(renderOpenRow).join("") : "No open trades.");
-
     const recentClosed = d.recent_closed || closedTradesCache.slice(0, 8);
     setText("recentClosedCount", recentClosed.length);
     setHtmlIfChanged("recentClosedList", recentClosed.length ? recentClosed.map(renderClosedRow).join("") : "Abhi koi trade nahi kata hai.");
     setText("histCount", closedTradesCache.length);
     setHtmlIfChanged("historyList", closedTradesCache.length ? closedTradesCache.map(renderClosedRow).join("") : "No closed trades yet.");
-
     setHtmlIfChanged("logBox", (d.logs || []).map(l => {
       const c = l.level === "SUCCESS" ? "#10b981" : (l.level === "ERROR" ? "#ef4444" : (l.level === "WARN" ? "#f59e0b" : "#9ca3af"));
       return `<div style="color:${c}">[${esc(l.time)}] ${esc(l.msg)}</div>`;
     }).join(""));
-
-    setHtmlIfChanged("brokerList", brokers.length ? brokers.map(b => `
-      <div class="row-item">
-        <div>
-          <div style="font-weight:700;">${esc(b.broker_name)} ${b.verified ? '<span class="badge badge-g">VERIFIED</span>' : '<span class="badge badge-a">NOT TESTED</span>'}</div>
-          <div class="muted">${esc(b.account_label)} • ${esc(b.client_id)}</div>
-          <div style="margin-top:6px; display:flex; gap:6px;">
-            <button class="btn btn-blue btn-sm" data-btest="${esc(b.id)}">Test Login</button>
-            <button class="btn btn-red btn-sm" data-bdel="${esc(b.id)}">Delete</button>
-          </div>
-        </div>
-        <button class="btn btn-sm ${b.trade_permission ? "btn-green" : "btn-dark"}" data-btoggle="${esc(b.id)}">${b.trade_permission ? "✔ ON" : "OFF"}</button>
-      </div>`).join("") : "Koi demat account nahi juda hai.");
+    setHtmlIfChanged("brokerList", brokers.length ? brokers.map(b => `<div class="row-item"><div><div style="font-weight:700;">${esc(b.broker_name)} ${b.verified ? '<span class="badge badge-g">VERIFIED</span>' : '<span class="badge badge-a">NOT TESTED</span>'}</div><div class="muted">${esc(b.account_label)} • ${esc(b.client_id)}</div><div style="margin-top:6px; display:flex; gap:6px;"><<button class="btn btn-blue btn-sm" data-btest="${esc(b.id)}">Test Login</button><button class="btn btn-red btn-sm" data-bdel="${esc(b.id)}">Delete</button></div></div><button class="btn btn-sm ${b.trade_permission ? "btn-green" : "btn-dark"}" data-btoggle="${esc(b.id)}">${b.trade_permission ? "✔ ON" : "OFF"}</button></div>`).join("") : "Koi demat account nahi juda hai.");
 
     if (!riskLoaded) {
       riskLoaded = true;
@@ -1231,21 +1044,17 @@ async function refreshStatus() {
   }
 }
 
-// Event delegation: rows / buttons (inline onclick + innerHTML se XSS ka khatra hatane ke liye)
 document.addEventListener("click", e => {
-  const ex = e.target.closest("[data-exit]");
-  if (ex) { e.stopPropagation(); exitPos(ex.getAttribute("data-exit")); return; }
+  const ex = e.target.closest("[data-exit]"); if (ex) { e.stopPropagation(); exitPos(ex.getAttribute("data-exit")); return; }
   const bt = e.target.closest("[data-btest]"); if (bt) { testBroker(bt.getAttribute("data-btest")); return; }
   const bd = e.target.closest("[data-bdel]"); if (bd) { delBroker(bd.getAttribute("data-bdel")); return; }
   const bg = e.target.closest("[data-btoggle]"); if (bg) { toggleBroker(bg.getAttribute("data-btoggle")); return; }
-  const row = e.target.closest("[data-tid]");
-  if (row) openTradeDetail(row.getAttribute("data-tid"), row.getAttribute("data-closed") === "1");
+  const row = e.target.closest("[data-tid]"); if (row) openTradeDetail(row.getAttribute("data-tid"), row.getAttribute("data-closed") === "1");
 });
 
-// ---------- ACTIONS ----------
 async function toggleAuto() {
-  if (Date.now() < suppressClickUntil) return;
   if (!isArmed && currentMode === "LIVE" && !confirm("LIVE MODE me Auto-Trading ON karein? Asli paisa lagega.")) return;
+  if (Date.now() < suppressClickUntil) return;
   const r = await api("/api/engine/auto-mode", "POST", { enable: !isArmed });
   if (!r.ok) alert(r.data.error || "Auto-mode change nahi hua");
   refreshStatus();
@@ -1253,16 +1062,12 @@ async function toggleAuto() {
 async function panicExit() {
   if (!confirm("Exit all open trades?")) return;
   const r = await api("/api/engine/panic-exit", "POST");
-  if (r.ok && r.data.status === "PARTIAL") alert("Kuch positions band nahi hui! Broker app turant check karein.");
+  if (r.ok && r.data.status === "PARTIAL") alert("⚠️ Kuch positions band nahi hui! Broker app turant check karein.");
   else if (!r.ok) alert(r.data.error || "Exit fail — broker app check karein!");
   else speakAlert("All trades exited");
   refreshStatus();
 }
-async function exitPos(id) {
-  const r = await api("/api/engine/exit-pos", "POST", { id });
-  if (!r.ok) alert(r.data.error || "Exit fail hua — broker app me check karein!");
-  refreshStatus();
-}
+async function exitPos(id) { const r = await api("/api/engine/exit-pos", "POST", { id }); if (!r.ok) alert(r.data.error || "Exit fail hua — broker app me check karein!"); refreshStatus(); }
 async function resetDay() {
   if (Date.now() < suppressClickUntil) return;
   if (!confirm("Aaj ka P&L aur trade history clear karein?")) return;
@@ -1274,7 +1079,7 @@ async function setModeSecure(next) {
   const body = { mode: next };
   if (next === "LIVE" && currentMode !== "LIVE") {
     if (!confirm("Switch to LIVE REAL MONEY trading?")) return false;
-    const pin = await askPin("🔴 LIVE Mode", "Real money trading ON karne ke liye App PIN daalein.");
+    const pin = await askPin("🔐 LIVE Mode", "Real money trading ON karne ke liye App PIN daalein.");
     if (!pin) return false;
     body.confirm_pin = pin;
   }
@@ -1282,17 +1087,10 @@ async function setModeSecure(next) {
   if (!r.ok) { alert(r.data.error || "Mode change nahi hua"); return false; }
   return true;
 }
-async function toggleMode() {
-  await setModeSecure(currentMode === "PAPER" ? "LIVE" : "PAPER");
-  riskLoaded = false; refreshStatus();
-}
-
+async function toggleMode() { await setModeSecure(currentMode === "LIVE" ? "PAPER" : "LIVE"); riskLoaded = false; refreshStatus(); }
 async function saveRisk() {
   const wantMode = $("setMode").value;
-  if (wantMode !== currentMode) {
-    const ok = await setModeSecure(wantMode);
-    if (!ok) { $("setMode").value = currentMode; return; }
-  }
+  if (wantMode !== currentMode) { const ok = await setModeSecure(wantMode); if (!ok) { $("setMode").value = currentMode; return; } }
   const body = {
     daily_capital: Number($("setCap").value),
     daily_profit_target: Number($("setTgt").value),
@@ -1313,8 +1111,7 @@ async function saveRisk() {
   }
   const r = await api("/api/settings", "POST", body);
   setText("riskMsg", r.ok ? "✅ Risk settings saved!" : "❌ " + (r.data.error || "Save nahi hua"));
-  riskLoaded = false;
-  refreshStatus();
+  riskLoaded = false; refreshStatus();
 }
 
 let manualBusy = false;
@@ -1323,7 +1120,7 @@ async function manualBuy(side) {
   const inst = $("chartSym").value;
   const lot = getLotSizeForSymbol(inst);
   const qty = Number($("manQty").value) || lot;
-  if (qty % lot !== 0) { alert(`${inst} me quantity ${lot} ke multiple me daalein.`); return; }
+  if (currentMode !== "LIVE" && qty % lot !== 0) { alert(`${inst} me quantity ${lot} ke multiple me daalein.`); return; }
   if (currentMode === "LIVE" && !confirm(`LIVE ORDER: ${inst} ${side} x${qty}. Pakka?`)) return;
   manualBusy = true;
   const btns = document.querySelectorAll('button[onclick^="manualBuy"]');
@@ -1339,25 +1136,26 @@ async function manualBuy(side) {
 async function addBroker() {
   const sel = $("bType");
   const body = {
-    broker_type: sel.value, broker_name: sel.options[sel.selectedIndex].text,
-    account_label: $("bLabel").value.trim(), client_id: $("bCid").value.trim(),
-    api_key: $("bKey").value.trim(), mpin: $("bMpin").value.trim(), totp_secret: $("bTotp").value.trim()
+    broker_type: sel.value,
+    broker_name: sel.options[sel.selectedIndex].text,
+    account_label: $("bLabel").value.trim(),
+    client_id: $("bCid").value.trim(),
+    api_key: $("bKey").value.trim(),
+    mpin: $("bMpin").value.trim(),
+    totp_secret: $("bTotp").value.trim()
   };
   if (!body.client_id || !body.api_key) { setText("brokerMsg", "Client ID aur API Key zaroori hai."); return; }
   const r = await api("/api/brokers", "POST", body);
   if (r.ok) {
     ["bLabel", "bCid", "bKey", "bMpin", "bTotp"].forEach(id => { $(id).value = ""; });
     setText("brokerMsg", "✅ Demat account save ho gaya (encrypted). Ab 'Test Login' dabayein.");
-  } else {
-    setText("brokerMsg", "❌ " + (r.data.error || "Save nahi hua"));
-  }
+  } else setText("brokerMsg", "❌ " + (r.data.error || "Save nahi hua"));
   refreshStatus();
 }
 async function toggleBroker(id) { await api("/api/brokers", "POST", { action: "TOGGLE", id }); refreshStatus(); }
 async function delBroker(id) { if (confirm("Delete account?")) { await api("/api/brokers?id=" + encodeURIComponent(id), "DELETE"); refreshStatus(); } }
 async function testBroker(id) { const r = await api("/api/brokers/test", "POST", { id }); alert(r.data.msg || r.data.error || "Done"); refreshStatus(); }
 
-// ---------- CHART ----------
 async function loadChart() {
   if (chartInFlight) return;
   if (typeof LightweightCharts === "undefined") { setText("chartDemoNote", "⚠️ Chart library load nahi hui (network)."); $("chartDemoNote").classList.remove("hidden"); return; }
