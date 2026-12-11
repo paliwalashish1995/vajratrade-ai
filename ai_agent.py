@@ -14,7 +14,7 @@ COMMIT_ALLOWED = {
 MAX_COMMIT_BYTES = 500_000
 _REPO_RE = re.compile(r"^[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+$")
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9_.\-/]{1,60}$")
-_INVISIBLE = ("", "", "", "", "")
+_INVISIBLE = ("\u200b", "\u200c", "\u200d", "\ufeff", "\u2060")  # escape likha hai taaki copy-paste me na mite
 
 
 class VajraMultiRoleAgent:
