@@ -71,6 +71,12 @@
   .warn-strip { background:rgba(239,68,68,.12); border:1px solid rgba(239,68,68,.45); color:#fca5a5; border-radius:10px; padding:8px 10px; font-size:12px; margin-bottom:10px; }
   .kotak-strip { background:#0c172a; border:1px solid #1e3a8a; border-radius:10px; padding:8px 10px; font-size:12px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
   button:disabled { opacity:.55; cursor:not-allowed; }
+  .hc-row { display:flex; gap:8px; align-items:flex-start; padding:6px 0; border-bottom:1px solid #1e293b; font-size:12px; }
+  .hc-ico { width:18px; flex:none; }
+  .code-wrap { position:relative; margin:6px 0 10px; }
+  .code-wrap pre { background:#020617; border:1px solid #1e3a8a; border-radius:8px; padding:30px 10px 10px; overflow-x:auto; font-size:11px; line-height:1.45; white-space:pre; color:#e2e8f0; }
+  .code-copy { position:absolute; top:4px; right:4px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:11px; padding:3px 8px; }
+  .health-bar { cursor:pointer; }
 </style>
 </head>
 <body>
@@ -166,6 +172,11 @@
       </div>
       <button class="btn btn-dark btn-sm" onclick="manualAppRefresh()">⚡ Sync Feed</button>
     </div>
+    <div id="aiHealthBar" class="kotak-strip health-bar" onclick="openAgentAudit()">
+      <div><span id="aiHealthText" style="font-weight:700; color:#c4b5fd;">🧠 AI Health: jaanch ho rahi hai...</span>
+      <div id="aiHealthSub" class="muted">Tap karein — har kami aur uska hal dekhein</div></div>
+      <span style="font-size:18px;">›</span>
+    </div>
     <div id="liveWarn" class="warn-strip hidden"></div>
     <div class="card">
       <button id="btnAuto" class="btn btn-green" onclick="toggleAuto()">▶ ARM AUTO-MODE (ON)</button>
@@ -177,6 +188,8 @@
         <button id="btnSettingsToggle" class="btn btn-blue" onclick="toggleAppSettingsPanel()">⚙️ Settings</button>
         <button class="btn btn-dark" onclick="resetDay()">🔄 Reset Day</button>
       </div>
+
+
 
       <div id="appSettingsPanel" class="sub-panel hidden">
         <div class="card-title" style="margin-bottom:6px;">
@@ -357,7 +370,7 @@
 
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v2.9.5</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v2.9.7</span></div>
       <div class="row-item" onclick="event.stopPropagation()">
         <div><div id="profName" style="font-weight:700; font-size:15px;">Trader</div><div class="muted">VajraTrade Pro AI • Cloud Synced</div></div>
         <button class="btn btn-dark btn-sm" onclick="logout()">Logout</button>
@@ -372,18 +385,20 @@
 
     <div class="card">
       <div class="card-title"><span>🧠 Multi-Role AI Agent</span><span id="geminiBadge" class="badge badge-r">DISCONNECTED</span></div>
-      <p class="muted" style="margin-bottom:8px;">100% Privacy Shield: Gemini Cloud ko sirf technical health & app ki kamiyan jati hain — koi Demat ya P&L data nahi.</p>
+      <p class="muted" style="margin-bottom:8px;">🛡️ Privacy Shield: AI ko sirf health checks aur kami wale hisse ka app-code jata hai — koi API key, PIN, Demat ya P&L data nahi.</p>
       <label>Select AI Brain</label>
       <select id="aiProvider">
         <option value="gemini_ai">✨ Gemini AI (Google AI Studio - Free)</option>
         <option value="gemini_cloud">☁️ Gemini Cloud (Vertex AI)</option>
         <option value="claude_ai">🤖 Claude AI (Anthropic)</option>
       </select>
-      <label class="chk-row"><input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud()"><b>Connect Gemini Cloud Auditor</b> (Kabhi bhi ON/OFF karein)</label>
+      <label class="chk-row"><input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud()"><b>AI Cloud Auditor ON</b> (Gemini / Claude) (Kabhi bhi ON/OFF karein)</label>
       <div class="grid2" style="margin-top:8px;">
         <button class="btn btn-blue" onclick="runAiAudit()">🔍 Run App Audit</button>
         <button class="btn btn-green" onclick="getFastSignal()">⚡ AI Market Read</button>
       </div>
+      <div id="aiKeyHelp" class="muted" style="margin-top:6px;"></div>
+      <div id="aiChecks" class="sub-panel hidden"></div>
       <div id="aiOutput" class="ai-box hidden"></div>
       <div style="margin-top:12px; border-top:1px solid #1f2937; padding-top:10px;">
         <label>⚡ AI Auto-Commit (Seedha GitHub Update)</label>
@@ -399,6 +414,8 @@
       </div>
     </div>
 
+
+                                                                      
     <div class="card">
       <div class="card-title"><span data-i18n="sec_title">🔐 Security Center</span><span class="badge badge-b">PIN + OTP</span></div>
       <div class="grid2">
@@ -410,7 +427,7 @@
     </div>
 
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v2.9.5</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v2.9.7</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -434,7 +451,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.9.5";
+const APP_VERSION = "v2.9.7";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "chart", "risk", "demat", "profile"];
@@ -500,9 +517,9 @@ async function singleFetch(url, method="GET", body=null, timeoutMs=15000) {
   }
 }
 
-async function api(url, method="GET", body=null) {
+async function api(url, method="GET", body=null, timeoutMs=15000) {
   try {
-    return await singleFetch(url, method, body, 15000);
+    return await singleFetch(url, method, body, timeoutMs);
   } catch (e) {
     if (method !== "GET") {
       // Order/Exit jaisi POST request dobara NAHI bhejte — pehli shayad server tak pahunch chuki ho (double order ka khatra)
@@ -665,6 +682,8 @@ function openTradeDetail(tradeId, isClosed) {
 }
 function closeTradeModal() { $("tradeModal").classList.add("hidden"); }
 
+
+  
 function speakAlert(msg) {
   try {
     if (localStorage.getItem("vt_voice") === "0") return;
@@ -731,14 +750,93 @@ function toggleGeminiCloud() {
   b.textContent = on ? "CONNECTED" : "DISCONNECTED";
   b.className = "badge " + (on ? "badge-g" : "badge-r");
 }
+// ---------- AI AGENT: HEALTH + FIX-CODE ----------
+let lastHealth = null, healthInFlight = false;
+function clientChecks(latencyMs) {
+  let storageOk = true;
+  try { localStorage.setItem("vt_probe", "1"); localStorage.removeItem("vt_probe"); } catch (e) { storageOk = false; }
+  return {
+    app_version: APP_VERSION,
+    chart_lib: typeof LightweightCharts !== "undefined",
+    storage_ok: storageOk,
+    online: navigator.onLine !== false,
+    webview: /; wv\)|Version\/[\d.]+ Chrome/.test(navigator.userAgent || ""),
+    api_latency_ms: typeof latencyMs === "number" ? latencyMs : null
+  };
+}
+function hcIcon(st) { return st === "OK" ? "✅" : (st === "WARN" ? "⚠️" : "❌"); }
+function renderChecks(checks, summary) {
+  const box = $("aiChecks");
+  if (!checks || !checks.length) { box.classList.add("hidden"); return; }
+  const order = { FAIL: 0, WARN: 1, OK: 2 };
+  const rows = checks.slice().sort((a, b) => order[a.status] - order[b.status]).map(c =>
+    `<div class="hc-row"><span class="hc-ico">${hcIcon(c.status)}</span><div><b>${esc(c.area)}</b> — ${esc(c.detail)}${c.status !== "OK" && c.hint ? `<div class="muted">Hal: ${esc(c.hint)}</div>` : ""}</div></div>`).join("");
+  const sm = summary || {};
+  box.innerHTML = `<div class="card-title" style="margin-bottom:4px;"><span>🩺 App Health (${checks.length} jaanch)</span><span class="badge ${sm.FAIL ? "badge-r" : (sm.WARN ? "badge-a" : "badge-g")}">❌ ${sm.FAIL || 0} • ⚠️ ${sm.WARN || 0} • ✅ ${sm.OK || 0}</span></div>${rows}`;
+  box.classList.remove("hidden");
+}
+function renderAiReport(text) {
+  const box = $("aiOutput");
+  const parts = String(text || "").split(/```[a-zA-Z]*\n?/);
+  let html = "";
+  parts.forEach((part, i) => {
+    if (i % 2 === 1) {
+      const code = part.replace(/\n$/, "");
+      html += `<div class="code-wrap"><button class="code-copy" data-copy="${i}">📋 Copy</button><pre>${esc(code)}</pre></div>`;
+    } else if (part.trim()) {
+      html += `<div>${esc(part).replace(/^### (.*)$/gm, '<b style="color:#93c5fd;">▶ $1</b>')}</div>`;
+    }
+  });
+  box.innerHTML = html || "Audit complete.";
+  box.__codes = parts;
+  box.classList.remove("hidden");
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest(".code-copy");
+  if (!b) return;
+  const codes = $("aiOutput").__codes || [];
+  const code = (codes[Number(b.getAttribute("data-copy"))] || "").replace(/\n$/, "");
+  try { await navigator.clipboard.writeText(code); b.textContent = "✅ Copied"; }
+  catch (err) {
+    const ta = document.createElement("textarea"); ta.value = code; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); b.textContent = "✅ Copied"; } catch (e2) { b.textContent = "❌ Copy nahi hua"; }
+    ta.remove();
+  }
+  setTimeout(() => { b.textContent = "📋 Copy"; }, 2000);
+});
+async function refreshHealth() {
+  if (healthInFlight || !appVisible) return;
+  healthInFlight = true;
+  try {
+    const t0 = performance.now();
+    const r = await api("/api/agent/health", "POST", { client: clientChecks() }, 20000);
+    if (!r.ok) return;
+    lastHealth = r.data;
+    const sm = r.data.summary || {};
+    const el = $("aiHealthText");
+    el.textContent = sm.FAIL ? `🧠 AI Health: ❌ ${sm.FAIL} kami • ⚠️ ${sm.WARN || 0} chetavni` : (sm.WARN ? `🧠 AI Health: ⚠️ ${sm.WARN} chetavni` : "🧠 AI Health: ✅ Sab theek");
+    el.style.color = sm.FAIL ? "#fca5a5" : (sm.WARN ? "#fcd34d" : "#6ee7b7");
+    const worst = (r.data.checks || []).find(c => c.status === "FAIL") || (r.data.checks || []).find(c => c.status === "WARN");
+    setText("aiHealthSub", worst ? `${worst.area}: ${worst.detail}`.slice(0, 90) + " — tap karein" : `Server jawab ${Math.round(performance.now() - t0)} ms • Tap for detail`);
+    const k = r.data.ai_keys || {};
+    setText("aiKeyHelp", `AI keys: Gemini ${k.gemini ? "✅" : "❌"} • Claude ${k.claude ? "✅" : "❌"} • Vertex ${k.vertex ? "✅" : "❌"}` +
+      (!k.claude ? "  |  Claude jodne ke liye: console.anthropic.com → API Keys → key banayein → Render Environment me CLAUDE_API_KEY daalein (credit chahiye)." : ""));
+  } finally { healthInFlight = false; }
+}
+function openAgentAudit() { switchTab("profile", 1); setTimeout(() => { $("aiProvider").scrollIntoView({ behavior: "smooth", block: "center" }); runAiAudit(); }, 150); }
 async function runAiAudit() {
   const on = $("geminiToggle").checked;
   const box = $("aiOutput");
+  const t0 = performance.now();
+  const ping = await api("/api/agent/health", "POST", { client: clientChecks() }, 20000);
+  if (ping.ok) renderChecks(ping.data.checks, ping.data.summary);
+  const latency = Math.round(performance.now() - t0);
   box.classList.remove("hidden");
-  box.textContent = on ? "AI Cloud se technical audit chal raha hai (Zero user data)..." : "AI Cloud DISCONNECTED hai. Pehle switch ON karein.";
-  if (!on) return;
-  const r = await api("/api/agent/audit", "POST", { gemini_connected: true, provider: $("aiProvider").value });
-  box.textContent = r.data.report || r.data.error || r.data.msg || "Audit complete.";
+  box.textContent = on ? "🧠 AI kamiyan padh kar fix-code bana raha hai (30-60 second)..." : "Local jaanch ho rahi hai (AI OFF)...";
+  const r = await api("/api/agent/audit", "POST", { gemini_connected: on, provider: $("aiProvider").value, client: clientChecks(latency) }, 95000);
+  if (r.data && r.data.checks) renderChecks(r.data.checks, r.data.summary);
+  if (r.ok) renderAiReport(r.data.report || "Audit complete.");
+  else box.textContent = r.data.error || r.data.msg || "Audit nahi ho paya.";
 }
 async function runAutoCommit() {
   const file_path = $("commitFile").value;
@@ -825,8 +923,10 @@ async function verifyTelegramOtp() {
   if (res.ok) { const st = await api("/api/auth/state"); setText("profName", (st.data && st.data.name) || "Trader"); showApp(); }
   else setText("authMsg", res.data.error || "Invalid OTP");
 }
+setInterval(() => { if (appVisible && !document.hidden) refreshHealth(); }, 60000);
 function showApp() {
   appVisible = true;
+  setTimeout(refreshHealth, 2500);
   lastActivity = Date.now();
   $("authScreen").classList.add("hidden");
   $("mainApp").classList.remove("hidden");
@@ -870,6 +970,8 @@ function switchTab(t, dir=0) {
   if (t === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); setTimeout(loadChart, 70); }
 }
 
+
+  
 function setupSwipeNavigation() {
   const appEl = $("mainApp");
   if (!appEl) return;
@@ -1020,7 +1122,7 @@ async function refreshStatus() {
       const c = l.level === "SUCCESS" ? "#10b981" : (l.level === "ERROR" ? "#ef4444" : (l.level === "WARN" ? "#f59e0b" : "#9ca3af"));
       return `<div style="color:${c}">[${esc(l.time)}] ${esc(l.msg)}</div>`;
     }).join(""));
-    setHtmlIfChanged("brokerList", brokers.length ? brokers.map(b => `<div class="row-item"><div><div style="font-weight:700;">${esc(b.broker_name)} ${b.verified ? '<span class="badge badge-g">VERIFIED</span>' : '<span class="badge badge-a">NOT TESTED</span>'}</div><div class="muted">${esc(b.account_label)} • ${esc(b.client_id)}</div><div style="margin-top:6px; display:flex; gap:6px;"><<button class="btn btn-blue btn-sm" data-btest="${esc(b.id)}">Test Login</button><button class="btn btn-red btn-sm" data-bdel="${esc(b.id)}">Delete</button></div></div><button class="btn btn-sm ${b.trade_permission ? "btn-green" : "btn-dark"}" data-btoggle="${esc(b.id)}">${b.trade_permission ? "✔ ON" : "OFF"}</button></div>`).join("") : "Koi demat account nahi juda hai.");
+    setHtmlIfChanged("brokerList", brokers.length ? brokers.map(b => `<div class="row-item"><div><div style="font-weight:700;">${esc(b.broker_name)} ${b.verified ? '<span class="badge badge-g">VERIFIED</span>' : '<span class="badge badge-a">NOT TESTED</span>'}</div><div class="muted">${esc(b.account_label)} • ${esc(b.client_id)}</div><div style="margin-top:6px; display:flex; gap:6px;"><button class="btn btn-blue btn-sm" data-btest="${esc(b.id)}">Test Login</button><button class="btn btn-red btn-sm" data-bdel="${esc(b.id)}">Delete</button></div></div><button class="btn btn-sm ${b.trade_permission ? "btn-green" : "btn-dark"}" data-btoggle="${esc(b.id)}">${b.trade_permission ? "✔ ON" : "OFF"}</button></div>`).join("") : "Koi demat account nahi juda hai.");
 
     if (!riskLoaded) {
       riskLoaded = true;
@@ -1114,6 +1216,8 @@ async function saveRisk() {
   riskLoaded = false; refreshStatus();
 }
 
+
+  
 let manualBusy = false;
 async function manualBuy(side) {
   if (manualBusy) return;
@@ -1200,3 +1304,4 @@ initAuth();
 </script>
 </body>
 </html>
+
