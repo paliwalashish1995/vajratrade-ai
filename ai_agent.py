@@ -46,6 +46,10 @@ class VajraMultiRoleAgent:
     @staticmethod
     def _sanitized(meta: dict) -> dict:
         m = meta or {}
+        checks = []
+        for c in (m.get("checks") or [])[:40]:
+            if isinstance(c, dict):
+                checks.append({k: str(c.get(k, ""))[:220] for k in ("id", "area", "status", "detail", "hint")})
         return {
             "app_version": str(m.get("app_version", "--"))[:20],
             "errors": int(m.get("error_count", 0) or 0),
@@ -53,28 +57,41 @@ class VajraMultiRoleAgent:
             "db": str(m.get("db_backend", "Firebase"))[:20],
             "auto_armed": bool(m.get("auto_armed", False)),
             "vix": str(m.get("vix_level", "NORMAL"))[:10],
+            "checks": checks,
+            "code": str(m.get("code_context", ""))[:8000],
         }
 
     @staticmethod
     def _prompt(p: dict) -> str:
+        bad = [c for c in p["checks"] if c["status"] != "OK"]
+        lines = "\n".join(f"- [{c['status']}] {c['area']} / {c['id']}: {c['detail']}" for c in bad) or "- (koi kami nahi)"
         return (
-            "You are a concise reliability auditor for a Python Flask web app (Render hosting, Firebase DB, "
-            "HTML/JS frontend inside an Android WebView). Do NOT discuss trading, stocks or finance. "
-            f"Health data: version={p['app_version']}, db={p['db']}, errors={p['errors']}, "
-            f"warnings={p['warnings']}, auto_armed={p['auto_armed']}, vix={p['vix']}. "
-            "Reply with exactly 4 short numbered technical health points in Hinglish, no intro."
+            "You are a senior Python Flask + JavaScript engineer auditing a mobile web app "
+            "(Flask on Render with gunicorn, Firebase DB, HTML/JS UI inside an Android WebView APK). "
+            "Do NOT give trading or investment advice. Reply in Hinglish.\n\n"
+            f"App version: {p['app_version']}\nHealth check results (only problems):\n{lines}\n\n"
+            "Relevant current source code:\n```python\n" + (p["code"] or "# (code nahi bheja gaya)") + "\n```\n\n"
+            "For EACH problem write exactly this format:\n"
+            "### <check id>\n"
+            "Kaaran: <1-2 lines, real root cause>\n"
+            "Fix: <1-2 lines what to change>\n"
+            "```python\n<complete replacement function or small code block that can be copy-pasted; only if code change is needed>\n```\n"
+            "Rules: settings/env problems need no code (just say what to set). Never put API keys or secrets in code. "
+            "Keep each code block small, correct and complete. At the end add one line: 'Pehle PAPER mode me test karein.'"
         )
 
     @staticmethod
     def _offline_report(provider: str, p: dict, note: str = "") -> dict:
-        report = (
-            f"Technical Health Audit ({provider} • {p['app_version']}){' — ' + note if note else ''}:\n"
-            f"1. Storage & State: {p['db']} active; single-worker (--workers 1) engine ko duplicate hone se bachata hai.\n"
-            f"2. Logs: {p['errors']} errors aur {p['warnings']} warnings recorded hain.\n"
-            f"3. Feed Guard: VIX {p['vix']}; feed 90s se purana ho to nayi entry ruki rehti hai.\n"
-            f"4. Auto-Mode: {'ARMED' if p['auto_armed'] else 'STANDBY'} — commit se pehle poori file aur syntax check zaroori."
-        )
-        return {"ok": True, "report": report}
+        bad = [c for c in p["checks"] if c["status"] != "OK"]
+        if not p["checks"]:
+            body = (f"1. Storage: {p['db']}\n2. Logs: {p['errors']} errors, {p['warnings']} warnings\n"
+                    f"3. VIX: {p['vix']}\n4. Auto-Mode: {'ARMED' if p['auto_armed'] else 'STANDBY'}")
+        elif not bad:
+            body = "✅ Saare checks theek hain — koi kami nahi mili."
+        else:
+            body = "\n".join(f"### {c['id']}\n{'❌' if c['status'] == 'FAIL' else '⚠️'} {c['detail']}\nHal: {c['hint'] or '--'}" for c in bad)
+        head = f"Local Agent Report ({p['app_version']}){' — ' + note if note else ''}:\n"
+        return {"ok": True, "provider": "Local Agent", "report": head + body}
 
     @staticmethod
     def _gemini(prompt: str):
@@ -87,19 +104,27 @@ class VajraMultiRoleAgent:
             if rl.status_code != 200:
                 return None, f"Gemini model list HTTP {rl.status_code}"
             names = [m.get("name", "") for m in rl.json().get("models", [])
-                     if "generateContent" in m.get("supportedGenerationMethods", [])]
-            names.sort(key=lambda n: (0 if "flash-lite" in n else 1 if "flash" in n else 2))
+                     if "generateContent" in m.get("supportedGenerationMethods", [])
+                     and "gemini" in m.get("name", "")
+                     and not any(x in m.get("name", "") for x in ("tts", "image", "audio", "embedding", "live"))]
+            # Code ke liye 'flash' (lite nahi) behtar; 'latest' alias sabse pehle
+            names.sort(key=lambda n: (0 if ("flash" in n and "lite" not in n and "latest" in n) else
+                                      1 if ("flash" in n and "lite" not in n) else
+                                      2 if "flash" in n else 3))
+            last = "Gemini se jawab nahi mila"
             for name in names[:3]:
                 r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/{name}:generateContent",
                                   headers=hdr, json={"contents": [{"parts": [{"text": prompt}]}],
-                                                     "generationConfig": {"maxOutputTokens": 300}}, timeout=25)
+                                                     "generationConfig": {"maxOutputTokens": 3000, "temperature": 0.2}},
+                                  timeout=60)
                 if r.status_code == 200:
                     cands = (r.json() or {}).get("candidates") or []
                     parts = ((cands[0] if cands else {}).get("content") or {}).get("parts") or []
                     txt = "".join(x.get("text", "") for x in parts if isinstance(x, dict) and not x.get("thought")).strip()
                     if txt:
                         return f"Gemini ({name.replace('models/', '')})", txt
-            return None, "Gemini se jawab nahi mila"
+                last = f"Gemini HTTP {r.status_code} ({name.replace('models/', '')})"
+            return None, last
         except Exception as e:
             return None, f"Gemini error: {str(e)[:60]}"
 
@@ -111,7 +136,8 @@ class VajraMultiRoleAgent:
             return None, "VERTEX_AI_ENDPOINT / VERTEX_AI_TOKEN set nahi"
         try:
             r = requests.post(endpoint, headers={"Authorization": f"Bearer {token}"},
-                              json={"contents": [{"role": "user", "parts": [{"text": prompt}]}]}, timeout=25)
+                              json={"contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                                    "generationConfig": {"maxOutputTokens": 3000, "temperature": 0.2}}, timeout=60)
             if r.status_code == 200:
                 return "Gemini Cloud", r.json()["candidates"][0]["content"]["parts"][0]["text"]
             return None, f"Vertex HTTP {r.status_code}"
@@ -120,34 +146,49 @@ class VajraMultiRoleAgent:
 
     @staticmethod
     def _claude(prompt: str):
-        key = os.environ.get("CLAUDE_API_KEY", "").strip()
+        key = os.environ.get("CLAUDE_API_KEY", "").strip() or os.environ.get("ANTHROPIC_API_KEY", "").strip()
         if not key:
             return None, "CLAUDE_API_KEY set nahi"
-        model = os.environ.get("CLAUDE_MODEL", "claude-haiku-5-5")
+        model = os.environ.get("CLAUDE_MODEL", "claude-haiku-5-5").strip()
         try:
             r = requests.post("https://api.anthropic.com/v1/messages",
                               headers={"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
-                              json={"model": model, "max_tokens": 350, "messages": [{"role": "user", "content": prompt}]},
-                              timeout=25)
+                              json={"model": model, "max_tokens": 3000, "temperature": 0.2,
+                                    "messages": [{"role": "user", "content": prompt}]},
+                              timeout=60)
             if r.status_code == 200:
-                return "Claude AI", r.json()["content"][0]["text"]
+                parts = (r.json() or {}).get("content") or []
+                txt = "".join(x.get("text", "") for x in parts if isinstance(x, dict) and x.get("type") == "text").strip()
+                if txt:
+                    return f"Claude ({model})", txt
+                return None, "Claude ne khali jawab diya"
+            if r.status_code == 401:
+                return None, "Claude key galat hai (HTTP 401)"
+            if r.status_code in (402, 403):
+                return None, "Claude account me credit/permission nahi (Console > Billing check karein)"
+            if r.status_code == 404:
+                return None, f"Claude model '{model}' nahi mila — CLAUDE_MODEL env badlein"
             return None, f"Claude HTTP {r.status_code}"
         except Exception as e:
             return None, f"Claude error: {str(e)[:60]}"
 
     @staticmethod
     def run_cloud_audit(enabled: bool, provider: str, meta: dict) -> dict:
-        if not enabled:
-            return {"ok": False, "error": "AI Cloud Auditor OFF hai. Pehle switch ON karein."}
         p = VajraMultiRoleAgent._sanitized(meta)
+        if not enabled:
+            return VajraMultiRoleAgent._offline_report(provider, p, note="AI OFF — sirf local jaanch")
+        bad = [c for c in p["checks"] if c["status"] != "OK"]
+        if p["checks"] and not bad:
+            return VajraMultiRoleAgent._offline_report(provider, p, note="AI call ki zarurat nahi")
         prompt = VajraMultiRoleAgent._prompt(p)
         fn = {"gemini_ai": VajraMultiRoleAgent._gemini, "gemini_cloud": VajraMultiRoleAgent._vertex,
               "claude_ai": VajraMultiRoleAgent._claude}.get(provider, VajraMultiRoleAgent._gemini)
         label, text = fn(prompt)
         if label:
-            return {"ok": True, "provider": label, "report": f"🛠️ {label} Audit:\n{text}"}
-        # Cloud na mile to offline report — app kabhi khali jawab nahi dega
-        return VajraMultiRoleAgent._offline_report(provider, p, note=f"offline ({text})")
+            return {"ok": True, "provider": label,
+                    "report": f"🛠️ {label} — kamiyan aur fix-code:\n\n{text}\n\n⚠️ AI ka code lagane se pehle dhyan se padhein; galat ho sakta hai."}
+        # Cloud na mile to local report — har kami ka hal phir bhi milega
+        return VajraMultiRoleAgent._offline_report(provider, p, note=f"AI nahi mila ({text})")
 
     # ------------------------------------------------------------ GUARDED AUTO-COMMIT
     @staticmethod
