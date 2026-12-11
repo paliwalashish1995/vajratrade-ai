@@ -265,6 +265,61 @@ class UniversalBrokerEngine:
         return None
 
     @staticmethod
+    def get_ltp_many(broker: dict, symbols) -> dict:
+        """Option chain ke liye kai contracts ka LTP ek Kotak call me (na chale to ek-ek karke, max 30)."""
+        infos = {}
+        for sym in list(symbols)[:30]:
+            info = UniversalBrokerEngine.get_option_info(sym)
+            if info:
+                infos[sym] = info
+        if not infos:
+            return {}
+        out, now = {}, time.time()
+        need = {}
+        for sym, info in infos.items():
+            hit = _ltp_cache.get(info["token"])
+            if hit and now - hit[0] < 2.0:
+                out[sym] = hit[1]
+            else:
+                need[sym] = info
+        if not need:
+            return out
+        login = UniversalBrokerEngine._login_for(broker)
+        if not login.get("ok"):
+            return out
+        by_token = {str(i["token"]): sym for sym, i in need.items()}
+        neo = ",".join(f"{i['seg']}|{i['token']}" for i in need.values())
+        try:
+            r = _HTTP.get(
+                f"{login['base_url'].rstrip('/')}/script-details/1.0/quotes/neosymbol/{neo}/ltp",
+                headers={"Authorization": str(broker.get("api_key", "")).strip(),
+                         "Content-Type": "application/x-www-form-urlencoded"},
+                timeout=5,
+            )
+            if r.status_code == 200:
+                body = r.json()
+                items = body if isinstance(body, list) else (body.get("data") if isinstance(body, dict) else None)
+                for q in items or []:
+                    if not isinstance(q, dict):
+                        continue
+                    sym = by_token.get(str(q.get("exchange_token")))
+                    try:
+                        ltp = float(q.get("ltp"))
+                    except (TypeError, ValueError):
+                        continue
+                    if sym and ltp > 0:
+                        out[sym] = ltp
+                        _ltp_cache[need[sym]["token"]] = (now, ltp)
+        except Exception:
+            pass
+        if not any(sym in out for sym in need):
+            for sym in list(need)[:12]:  # batch na chala to ek-ek karke (thode hi)
+                v = UniversalBrokerEngine.get_ltp(broker, sym)
+                if v:
+                    out[sym] = v
+        return out
+
+    @staticmethod
     def test_connection(broker: dict) -> dict:
         btype = str(broker.get("broker_type", "")).upper()
         cid = str(broker.get("client_id", "")).strip()
@@ -288,7 +343,7 @@ class UniversalBrokerEngine:
         return {"ok": False, "msg": f"{btype} ({cid}) details saved, par LIVE login verify nahi hua. LIVE orders sirf Kotak Neo se."}
 
     @staticmethod
-    def place_live_order(broker: dict, symbol: str, side: str, qty: int, price: float) -> dict:
+    def place_live_order(broker: dict, symbol: str, side: str, qty: int, price: float, product: str = "NRML") -> dict:
         btype = str(broker.get("broker_type", "")).upper()
         cid = str(broker.get("client_id", "")).strip()
         api_key = str(broker.get("api_key", "")).strip()
@@ -302,6 +357,9 @@ class UniversalBrokerEngine:
             return {"status": "FAILED", "msg": "Qty galat hai."}
         if side not in ("BUY", "SELL"):
             return {"status": "FAILED", "msg": "Side BUY ya SELL hona chahiye."}
+        product = str(product or "NRML").upper()
+        if product not in ("MIS", "NRML"):
+            return {"status": "FAILED", "msg": "Product MIS (Intraday) ya NRML (Overnight) hona chahiye."}
         if not _SYMBOL_RE.match(symbol):
             return {"status": "FAILED", "msg": "Symbol galat hai."}
         if qty <= 0 or qty > MAX_ORDER_QTY:
@@ -321,7 +379,7 @@ class UniversalBrokerEngine:
             "pr": "0",
             "es": info["seg"],
             "mp": "0",
-            "pc": "NRML",
+            "pc": product,  # MIS = Intraday, NRML = Overnight (exit bhi usi product se hota hai)
             "pf": "N",
             "dq": "0",
             "pt": "MKT",
