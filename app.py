@@ -33,7 +33,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v2.9.7"
+APP_VERSION = "v2.9.8"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -231,7 +231,7 @@ def public_broker(b):
 # ---------------------------------------------------------------- DEFAULTS
 DEFAULT_SETTINGS = {
     "mode": "PAPER",
-    "allow_24x7": True,
+    "allow_24x7": False,
     "news_guard": True,
     "ai_dynamic_risk": True,
     "market_open": "09:15",
@@ -396,8 +396,6 @@ def fetch_yahoo_quote(symbol):
     return None, None
 
 
-
-
 def fast_quotes(sym_map):
     futures = {name: _pool.submit(fetch_yahoo_quote, ysym) for name, ysym in sym_map.items()}
     out, deadline = {}, time.time() + 12
@@ -448,6 +446,71 @@ def fetch_nse_indices():
     except Exception:
         pass
     return out
+
+
+# ---- GIFT NIFTY (NSE IX) — asli live bhav, sirf dikhane ke liye (trading NSE bhav par hi hoti hai)
+GIFT = {"ltp": None, "chg": None, "pct": None, "ts": "--", "at": 0.0, "msg": "abhi tak nahi aaya"}
+GIFT_URL = "https://www.nseindia.com/api/NextApi/apiClient?functionName=getGiftNifty"
+
+
+def _find_key(obj, key, depth=0):
+    if depth > 4:
+        return None
+    if isinstance(obj, dict):
+        if key in obj:
+            return obj[key]
+        for v in obj.values():
+            r = _find_key(v, key, depth + 1)
+            if r is not None:
+                return r
+    elif isinstance(obj, list):
+        for v in obj[:5]:
+            r = _find_key(v, key, depth + 1)
+            if r is not None:
+                return r
+    return None
+
+
+def _num(v):
+    try:
+        return float(str(v).replace(",", "").replace("%", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def fetch_gift_nifty():
+    try:
+        sess = requests.Session()
+        sess.get("https://www.nseindia.com", headers=HTTP_HEADERS, timeout=4)
+        r = sess.get(GIFT_URL, headers=HTTP_HEADERS, timeout=5)
+        if r.status_code != 200:
+            GIFT["msg"] = f"NSE HTTP {r.status_code}"
+            return None
+        g = _find_key(r.json(), "giftNifty")
+        if isinstance(g, list):
+            g = g[0] if g else None
+        if not isinstance(g, dict):
+            GIFT["msg"] = "GIFT data ka format badal gaya"
+            return None
+        ltp = _num(g.get("lastprice"))
+        if not ltp or ltp <= 0:
+            GIFT["msg"] = "GIFT bhav khali aaya"
+            return None
+        GIFT.update(ltp=round(ltp, 2), chg=_num(g.get("daychange")), pct=_num(g.get("perchange")),
+                    ts=str(g.get("timestmp") or "--")[:40], at=time.time(), msg="OK")
+        return GIFT
+    except Exception as e:
+        GIFT["msg"] = type(e).__name__
+        return None
+
+
+# Bhav aakhri baar kab hila — isse "ruka/nakli bhav" pakda jata hai (0 = abhi tak hila hi nahi)
+PRICE_MOVE = {}
+PRICE_SEEN = {}  # feed se aaya aakhri asli bhav (default/startup daam ko "hilna" nahi maana jata)
+
+
+def price_frozen_secs(k="NIFTY"):
+    return time.time() - PRICE_MOVE.get(k, 0.0)
 
 
 def fetch_live_news():
@@ -506,6 +569,11 @@ def sync_market_data_once(include_news=True):
             updated_ticks[k], updated_chgs[k] = nse_data[k]
             source_used = "NSE+YAHOO" if source_used == "YAHOO" else "NSE"
 
+    if now - _feed_times.get("gift", 0.0) > 60:
+        _feed_times["gift"] = now
+        FEED_DIAG["stage"] = "gift"
+        _with_deadline(fetch_gift_nifty, 12, "gift")
+
     nifty_chg = updated_chgs.get("NIFTY")
     vix_p = (q.get("VIX") or nse_data.get("VIX") or (None, None))[0]
     nas_chg = (q.get("NAS") or (None, None))[1]
@@ -539,6 +607,10 @@ def sync_market_data_once(include_news=True):
             old_val = runtime["ticks"].get(k)
             if old_val:
                 runtime["prev_ticks"][k] = old_val
+            last_real = PRICE_SEEN.get(k)
+            if last_real is not None and float(last_real) != float(v):
+                PRICE_MOVE[k] = time.time()
+            PRICE_SEEN[k] = v
             runtime["ticks"][k] = v
         for k, c in updated_chgs.items():
             runtime["tick_changes"][k] = c
@@ -547,8 +619,12 @@ def sync_market_data_once(include_news=True):
             mi["india_vix"] = vix_p
         if nas_chg is not None:
             mi["us_nasdaq"] = f"{'+' if nas_chg >= 0 else ''}{nas_chg}%"
-        if nifty_chg is not None:
-            mi["gift_nifty"] = f"{'+' if nifty_chg >= 0 else ''}{nifty_chg}%"
+        # Pehle yahan NIFTY ka % hi "GIFT NIFTY" likh diya jata tha (nakli). Ab sirf asli NSE IX bhav.
+        if GIFT["ltp"] and time.time() - GIFT["at"] < 1200:
+            gp = GIFT["pct"] or 0.0
+            mi["gift_nifty"] = f"{GIFT['ltp']:,.2f} ({'+' if gp >= 0 else ''}{gp}%)"
+        else:
+            mi["gift_nifty"] = "--"
         if crude_p:
             mi["crude_oil"] = f"${crude_p} ({'+' if (crude_chg or 0) >= 0 else ''}{crude_chg or 0}%)"
         if usdinr_p:
@@ -765,8 +841,6 @@ def _close_position(p, mode, brokers, reason, closed):
     return True
 
 
-
-
 def close_all_locked(mode, brokers, reason):
     closed = db_get("closed_trades", [])
     remaining = []
@@ -956,6 +1030,17 @@ def step_engine_locked():
         persist_engine_state_locked()
         return
 
+    frozen = price_frozen_secs("NIFTY")
+    if frozen > 300:
+        if runtime["status_text"] != "PRICE_FROZEN":
+            how = "abhi tak nahi hila" if frozen > 86400 else f"{int(frozen // 60)} min se nahi hila"
+            add_log(f"NIFTY ka bhav {how} (market band / feed ruka). Nakli bhav par nayi entry roki gayi.", "WARN")
+        runtime["status_text"] = "PRICE_FROZEN"
+        return
+    if runtime["status_text"] == "PRICE_FROZEN":
+        runtime["status_text"] = "AUTO_RUNNING"
+        add_log("NIFTY ka bhav phir hilne laga — entry dobara chalu.", "SUCCESS")
+
     runtime["tick_counter"] += 1
     now_ts = time.time()
     max_open = int(s.get("max_open_positions", 2))
@@ -1036,7 +1121,7 @@ def _acquire_engine_lock():
         return False
 
 
-SCRIP_STATUS = {"ok": False, "msg": "Kotak demat ON nahi hai (LIVE ke liye zaroori).", "at": "--"}
+SCRIP_STATUS = {"ok": False, "msg": "Scrip master check shuru ho raha hai...", "at": "--", "loading": True}
 
 
 def scrip_master_loop():
@@ -1051,12 +1136,12 @@ def scrip_master_loop():
                 if b.get("trade_permission") and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"
             ]
             if not kotak:
-                SCRIP_STATUS.update(ok=False, msg="Kotak demat ON nahi hai (LIVE ke liye zaroori).", at="--")
+                SCRIP_STATUS.update(ok=False, msg="Kotak demat ON nahi hai (LIVE ke liye zaroori).", at="--", loading=False)
             elif loaded_day != today:
-                SCRIP_STATUS.update(ok=False, msg="Kotak scrip master load ho raha hai...", at=now_ist().strftime("%H:%M:%S"))
+                SCRIP_STATUS.update(ok=False, msg="Kotak scrip master load ho raha hai...", at=now_ist().strftime("%H:%M:%S"), loading=True)
                 res = warm(decrypt_broker(kotak[0]))
                 ok = bool(res.get("ok"))
-                SCRIP_STATUS.update(ok=ok, msg="Kotak " + str(res.get("msg", "")), at=now_ist().strftime("%H:%M:%S"))
+                SCRIP_STATUS.update(ok=ok, msg="Kotak " + str(res.get("msg", "")), at=now_ist().strftime("%H:%M:%S"), loading=False)
                 with state_lock:
                     add_log(SCRIP_STATUS["msg"], "SUCCESS" if ok else "WARN")
                 if ok:
@@ -1064,7 +1149,7 @@ def scrip_master_loop():
                 else:
                     wait = 900
         except Exception as e:
-            SCRIP_STATUS.update(ok=False, msg=f"Kotak scrip error: {str(e)[:80]}", at=now_ist().strftime("%H:%M:%S"))
+            SCRIP_STATUS.update(ok=False, msg=f"Kotak scrip error: {str(e)[:80]}", at=now_ist().strftime("%H:%M:%S"), loading=False)
             wait = 900
         time.sleep(wait)
 
@@ -1098,8 +1183,6 @@ def ensure_background_threads():
             t.start()
             _BG["threads"][name] = t
         _safe_log(f"Background engine chalu (worker pid {pid}): feed, watchdog, auto-engine.", "SUCCESS")
-
-
 
 
 # ---------------------------------------------------------------- SECURITY MIDDLEWARE
@@ -1444,9 +1527,11 @@ def api_status():
             },
             "feed_diag": {"yahoo": FEED_DIAG.get("yahoo"), "nse": FEED_DIAG.get("nse"),
                           "stage": FEED_DIAG.get("stage"), "restarts": FEED_DIAG.get("restarts", 0)},
+            "market_open": is_market_session(s)[0],
+            "nifty_frozen_sec": int(min(price_frozen_secs("NIFTY"), 999999)),
+            "gift": {"ltp": GIFT["ltp"], "pct": GIFT["pct"], "chg": GIFT["chg"], "ts": GIFT["ts"], "msg": GIFT["msg"],
+                     "fresh": bool(GIFT["ltp"]) and time.time() - GIFT["at"] < 1200},
         })
-
-
 
 
 @app.route("/api/manual/order", methods=["POST"])
@@ -1760,7 +1845,25 @@ def run_health_checks(client=None):
     if lf and sx == 84219.45:
         _chk(out, "sensex_feed", "Market Feed", "WARN", "SENSEX abhi bhi default daam par hai", "Yahoo ^BSESN nahi mil raha; SENSEX trade se bachein.")
 
-
+    is_open, why = is_market_session(s)
+    fz = price_frozen_secs("NIFTY")
+    if not is_open:
+        _chk(out, "market_session", "Market Feed", "OK",
+             f"NSE market band ({why}) — NIFTY {runtime['ticks'].get('NIFTY')} pichla band bhav hai, live nahi. Engine ruke bhav par entry nahi lega.")
+        if mode == "PAPER" and s.get("allow_24x7"):
+            _chk(out, "paper_24x7", "Engine", "WARN", "PAPER 24x7 ON hai aur market band hai — ruka bhav = nakli P&L",
+                 "Risk/Settings me 24x7 OFF karein. Purana P&L asli test nahi hai — Reset Day dabayein.")
+    elif fz > 180:
+        how = "abhi tak nahi hila" if fz > 86400 else f"{int(fz)}s se nahi hila"
+        _chk(out, "price_frozen", "Market Feed", "FAIL", f"Market khula hai par NIFTY ka bhav {how} — {diag}",
+             "Yahoo purana data de raha hai. 🔄 Sync Feed dabayein; na sudhre to LIVE band rakhein.")
+    else:
+        _chk(out, "price_live", "Market Feed", "OK", f"NIFTY bhav live hil raha hai ({int(fz)}s pehle badla)")
+    if GIFT["ltp"] and now - GIFT["at"] < 1200:
+        _chk(out, "gift_nifty", "Market Feed", "OK", f"GIFT NIFTY {GIFT['ltp']} (NSE IX, {GIFT['ts']})")
+    else:
+        _chk(out, "gift_nifty", "Market Feed", "WARN", f"GIFT NIFTY live nahi mila ({GIFT['msg']})",
+             "NSE site Render IP ko kabhi block karti hai. Ye sirf dikhane ke liye hai — trading par asar nahi.")
 
     # 4. Storage & security
     if fs_db:
@@ -1787,7 +1890,8 @@ def run_health_checks(client=None):
     else:
         _chk(out, "kotak", "Kotak LIVE", "OK", "Kotak ON + VERIFIED")
     if k_on:
-        _chk(out, "scrip", "Kotak LIVE", "OK" if SCRIP_STATUS.get("ok") else "FAIL", SCRIP_STATUS.get("msg", "--"),
+        _chk(out, "scrip", "Kotak LIVE", "OK" if SCRIP_STATUS.get("ok") else ("WARN" if SCRIP_STATUS.get("loading") else "FAIL"),
+             SCRIP_STATUS.get("msg", "--"),
              "" if SCRIP_STATUS.get("ok") else "Kotak scrip master load nahi hua — Render outbound IP Kotak API dashboard me whitelist hai?")
     if mode == "LIVE":
         ready = bool(k_on) and SCRIP_STATUS.get("ok") and age <= 90
@@ -1858,11 +1962,17 @@ _AREA_CODE = {
 }
 
 
+_DEEP_REVIEW = ("step_engine_locked", "is_market_session", "monitor_positions_locked", "sync_market_data_once")
+
+
 def _code_context(checks, limit=7000):
     areas = [c["area"] for c in checks if c["status"] != "OK"]
+    if not areas:
+        # Sab check theek ho tab bhi AI asli engine code padh kar chhupi galtiyan dhoondhe
+        areas = ["__deep__"]
     chunks, used, seen = [], 0, set()
     for area in areas:
-        for fn_name in _AREA_CODE.get(area, ()):
+        for fn_name in (_DEEP_REVIEW if area == "__deep__" else _AREA_CODE.get(area, ())):
             if fn_name in seen:
                 continue
             seen.add(fn_name)
