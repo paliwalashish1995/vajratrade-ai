@@ -77,6 +77,18 @@
   .code-wrap pre { background:#020617; border:1px solid #1e3a8a; border-radius:8px; padding:30px 10px 10px; overflow-x:auto; font-size:11px; line-height:1.45; white-space:pre; color:#e2e8f0; }
   .code-copy { position:absolute; top:4px; right:4px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:11px; padding:3px 8px; }
   .health-bar { cursor:pointer; }
+  .seg { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:4px 0 10px; }
+  .seg button { padding:9px; border-radius:9px; border:1px solid #334155; background:#0b1120; color:#cbd5e1; font-weight:700; font-size:13px; }
+  .seg button.on { background:#1d4ed8; border-color:#3b82f6; color:#fff; }
+  .oc-table { width:100%; border-collapse:collapse; font-size:12px; }
+  .oc-table th { color:var(--muted); font-weight:600; padding:6px 4px; text-align:center; position:sticky; top:0; background:var(--card); }
+  .oc-table td { padding:8px 4px; text-align:center; border-top:1px solid #1e293b; }
+  .oc-table td.oc-ce, .oc-table td.oc-pe { cursor:pointer; font-weight:700; }
+  .oc-table td.oc-ce:active, .oc-table td.oc-pe:active { background:#1e293b; }
+  .oc-table tr.oc-itm-ce td.oc-ce { background:rgba(16,185,129,.08); }
+  .oc-table tr.oc-itm-pe td.oc-pe { background:rgba(239,68,68,.08); }
+  .oc-table tr.oc-atm td { border-top:2px solid #3b82f6; border-bottom:2px solid #3b82f6; }
+  .oc-wrap { max-height:420px; overflow-y:auto; }
 </style>
 </head>
 <body>
@@ -146,6 +158,7 @@
   </div>
 </div>
 
+
 <div id="mainApp" class="hidden">
   <div class="topbar">
     <div class="top-row">
@@ -190,7 +203,6 @@
         <button class="btn btn-dark" onclick="resetDay()">🔄 Reset Day</button>
       </div>
 
-
       <div id="appSettingsPanel" class="sub-panel hidden">
         <div class="card-title" style="margin-bottom:6px;">
           <span>🛡️ App Security, Privacy & Fetcher</span>
@@ -227,7 +239,7 @@
 
     <div class="card">
       <div class="card-title">
-        <span>📊 Momentum Meter (PCR Estimate)</span>
+        <span id="pcrTitle">📊 Momentum Meter (PCR Estimate)</span>
         <span id="pcrBadge" class="badge badge-a">SIDEWAYS</span>
       </div>
       <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700;">
@@ -238,6 +250,21 @@
       <div class="pcr-bar-wrap"><div id="pcrBarBull" class="pcr-bar-bull" style="width:50%;"></div></div>
       <div id="pcrHint" class="muted">NIFTY momentum se bana andaza (asli Option OI data nahi).</div>
       <div class="muted" style="margin-top:4px; font-size:11px;">▲ Ye sirf andaza hai — asli PCR NSE option chain se check karein.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>🧠 Super Analyst</span><span id="anBadge" class="badge badge-b">--</span></div>
+      <div id="anRows" class="muted">Option chain, OI, PCR, Max Pain, FII/DII load ho raha hai...</div>
+      <div id="anFii" class="muted" style="margin-top:6px;"></div>
+      <div class="grid2" style="margin-top:10px;">
+        <button class="btn btn-blue btn-sm" style="width:100%;" onclick="runMarketView()">🤖 AI Market View</button>
+        <button class="btn btn-dark btn-sm" style="width:100%;" onclick="runFeatureAdvisor()">💡 Feature Advisor</button>
+      </div>
+      <div id="anAi" class="ai-box hidden"></div>
+      <details style="margin-top:10px;"><summary class="muted" style="cursor:pointer;">📊 Signal Scoreboard (kaunsa signal kitna sahi)</summary>
+        <div id="anBoard" class="muted" style="margin-top:6px;">--</div>
+        <div class="muted" style="font-size:11px; margin-top:4px;">Har 15 min har signal ka andaza asli bhav se jaancha jata hai. 20 jaanch ke baad jo 50% se kam sahi ho, uska vote apne aap band.</div>
+      </details>
     </div>
 
     <div class="grid2" style="margin-bottom:12px;">
@@ -303,15 +330,31 @@
     </div>
     <div class="card">
       <div class="card-title"><span>⚡ Direct Manual Buy / Scalp</span><span id="manModeBadge" class="badge badge-a">PAPER</span></div>
-      <label>Quantity (Lot Size)</label>
-      <input id="manQty" type="number" inputmode="numeric" min="1" class="inp" value="65">
-      <div id="manLotHint" class="muted" style="margin:6px 0 10px;">1 Lot = 65 Qty (lot ke multiple me daalein)</div>
+      <label>Product</label>
+      <div class="seg">
+        <button id="prodMIS" class="on" onclick="setManProduct('MIS')">⚡ Intraday (MIS)</button>
+        <button id="prodNRML" onclick="setManProduct('NRML')">🌙 Overnight (NRML)</button>
+      </div>
+      <div id="prodHint" class="muted" style="margin:-4px 0 10px;">Intraday: market close (15:15) par apne aap band hoga.</div>
+      <label>Kitne Lot</label>
+      <input id="manLots" type="number" inputmode="numeric" min="1" max="20" class="inp" value="1">
+      <div id="manLotHint" class="muted" style="margin:6px 0 10px;">1 Lot = 65 Qty</div>
       <div class="grid2">
-        <button class="btn btn-green" onclick="manualBuy('CE')">🟢 BUY CALL (CE)</button>
-        <button class="btn btn-red" onclick="manualBuy('PE')">🔴 BUY PUT (PE)</button>
+        <button class="btn btn-green" onclick="manualBuy('CE')">🟢 BUY CALL (ATM)</button>
+        <button class="btn btn-red" onclick="manualBuy('PE')">🔴 BUY PUT (ATM)</button>
+      </div>
+      <button class="btn btn-dark" style="margin-top:8px;" onclick="toggleChain()">📋 Option Chain (strike chunein)</button>
+      <div id="chainBox" class="sub-panel hidden">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+          <div id="chainHead" class="muted">Loading...</div>
+          <button class="btn btn-dark btn-sm" onclick="loadChain(true)">🔄</button>
+        </div>
+        <div class="oc-wrap"><table class="oc-table"><thead><tr><th>CALL LTP</th><th>STRIKE</th><th>PUT LTP</th></tr></thead><tbody id="chainBody"></tbody></table></div>
+        <div class="muted" style="margin-top:6px; font-size:11px;">CALL ya PUT ke bhav par tap karein → order confirm. Bhav Kotak se asli aata hai (har 5 sec).</div>
       </div>
     </div>
   </div>
+
 
   <div id="tab-risk" class="wrap hidden">
     <div class="card">
@@ -330,6 +373,7 @@
         <div><label>Market Close (IST)</label><input id="setClose" type="time" class="inp"></div>
       </div>
       <label class="chk-row"><input id="setAiRisk" type="checkbox"> AI Auto-Dynamic Risk (VIX & News)</label>
+      <label class="chk-row"><input id="setAnalyst" type="checkbox"> <b>🧠 Auto me Super Analyst</b> (OI/PCR/EMA… saaf signal par hi trade; OFF = purana "din ki chaal" tareeka)</label>
       <label class="chk-row"><input id="setRealPaper" type="checkbox"> <b>PAPER me Kotak ka asli option bhav</b> (order nahi jata; Kotak ON chahiye)</label>
       <label class="chk-row"><input id="set247" type="checkbox"> 24x7 Paper Mode</label>
       <label class="chk-row"><input id="setNews" type="checkbox"> News / VIX Guard</label>
@@ -371,7 +415,7 @@
 
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v2.9.9</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v3.0.0</span></div>
       <div class="row-item" onclick="event.stopPropagation()">
         <div><div id="profName" style="font-weight:700; font-size:15px;">Trader</div><div class="muted">VajraTrade Pro AI • Cloud Synced</div></div>
         <button class="btn btn-dark btn-sm" onclick="logout()">Logout</button>
@@ -409,12 +453,13 @@
           <option value="templates/index.html">templates/index.html</option>
           <option value="broker_engine.py">broker_engine.py</option>
         </select>
+        <input id="commitFilePick" type="file" accept=".txt,.py,.html,text/plain" class="inp" style="margin-bottom:6px;" onchange="pickCommitFile(this)">
+        <div class="muted" style="margin:-2px 0 6px;">📁 Ya file chunein (copy-paste ki zarurat nahi) — file ka naam dekh kar sahi jagah apne aap chun li jayegi.</div>
         <textarea id="commitCode" class="inp" rows="3" spellcheck="false" autocapitalize="off" placeholder="Naya code yahan paste karein..." style="margin-bottom:6px; font-family:monospace;"></textarea>
         <button id="btnCommit" class="btn btn-blue" onclick="runAutoCommit()">🚀 1-Tap Auto-Fix & Commit</button>
         <p class="muted" style="margin-top:6px;">🔐 Commit se pehle PIN maanga jayega. Poori file hi paste karein — server syntax check karke galat code rok deta hai.</p>
       </div>
     </div>
-
 
     <div class="card">
       <div class="card-title"><span data-i18n="sec_title">🔐 Security Center</span><span class="badge badge-b">PIN + OTP</span></div>
@@ -427,7 +472,7 @@
     </div>
 
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v2.9.9</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.0.0</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -451,7 +496,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.9.9";
+const APP_VERSION = "v3.0.0";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "chart", "risk", "demat", "profile"];
@@ -534,6 +579,7 @@ async function api(url, method="GET", body=null, timeoutMs=15000) {
   }
 }
 
+
 function askPin(title, msg) {
   setText("pinModalTitle", title);
   setText("pinModalMsg", msg);
@@ -570,15 +616,13 @@ function renderIndexFetcherCard(sym) {
   if (chgEl) { chgEl.textContent = `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`; chgEl.className = chg >= 0 ? "pos-green" : "pos-red"; }
   setText("ifAtm", atm ? `${atm} CE / PE` : "--");
   setText("ifLot", `${lot} Qty`);
-  setText("manLotHint", `1 Lot = ${lot} Qty (lot ke multiple me daalein)`);
-  const manQtyEl = $("manQty");
-  if (manQtyEl && !manQtyEl.dataset.userEdited) manQtyEl.value = lot;
+  setText("manLotHint", `1 Lot = ${lot} Qty • ${Math.max(1, Number($("manLots").value) || 1)} lot = ${lot * Math.max(1, Number($("manLots").value) || 1)} Qty`);
 }
 
 async function openIndexFetcherAndChart(sym) {
   if (Date.now() < suppressClickUntil) return;
   const sel = $("chartSym");
-  if (sel && sel.value !== sym) { sel.value = sym; delete $("manQty").dataset.userEdited; }
+  if (sel && sel.value !== sym) { sel.value = sym; }
   switchTab("chart", 1);
   await refreshStatus();
   renderIndexFetcherCard(sym);
@@ -586,7 +630,7 @@ async function openIndexFetcherAndChart(sym) {
   await loadChart();
 }
 async function fetchIndexDetailsNow() { await api("/api/market/refresh", "POST"); await refreshStatus(); await loadChart(); }
-function onChartSelectChange() { renderIndexFetcherCard($("chartSym").value || "NIFTY"); loadChart(); }
+function onChartSelectChange() { renderIndexFetcherCard($("chartSym").value || "NIFTY"); loadChart(); if (!$("chainBox").classList.contains("hidden")) loadChain(true); }
 
 function toggleAppSettingsPanel() {
   const panel = $("appSettingsPanel");
@@ -682,7 +726,6 @@ function openTradeDetail(tradeId, isClosed) {
 }
 function closeTradeModal() { $("tradeModal").classList.add("hidden"); }
 
-
 function speakAlert(msg) {
   try {
     if (localStorage.getItem("vt_voice") === "0") return;
@@ -723,6 +766,7 @@ function updatePcrMeter(d) {
     } else { pcr = 1.00; }
     if (cur) prevNifty = cur;
   }
+  setText("pcrTitle", d.pcr ? "📊 NIFTY PCR (NSE asli OI)" : "📊 Momentum Meter (PCR Estimate)");
   const bullPct = Math.round((pcr / (1 + pcr)) * 100);
   setText("pcrVal", pcr.toFixed(2));
   setText("bullPct", bullPct + "%");
@@ -750,6 +794,57 @@ function toggleGeminiCloud(save) {
   b.textContent = on ? "CONNECTED" : "DISCONNECTED";
   b.className = "badge " + (on ? "badge-g" : "badge-r");
 }
+// ---------- SUPER ANALYST ----------
+let anInFlight = false;
+function decBadge(dec) {
+  if (!dec) return '<span class="badge badge-a">--</span>';
+  if (dec.dir === "BULL") return `<span class="badge badge-g">🟢 TEZI ${dec.conf}%</span>`;
+  if (dec.dir === "BEAR") return `<span class="badge badge-r">🔴 MANDI ${dec.conf}%</span>`;
+  return `<span class="badge badge-a">⏸ WAIT ${dec.conf}%</span>`;
+}
+async function refreshAnalyst() {
+  if (anInFlight || !appVisible) return;
+  anInFlight = true;
+  try {
+    const r = await api("/api/analyst");
+    if (!r.ok) return;
+    const d = r.data;
+    const rows = Object.entries(d.idx || {}).map(([sym, x]) => {
+      if (!x || !x.spot) return `<div class="row-item" style="cursor:default;"><div><b>${esc(sym)}</b><div class="muted">Data nahi mila</div></div></div>`;
+      const t = x.tech || {};
+      const dec = x.decision || {};
+      return `<div class="row-item" style="cursor:default; display:block;">
+        <div style="display:flex; justify-content:space-between; align-items:center;"><b>${esc(sym)}</b>${decBadge(dec)}</div>
+        <div class="muted">PCR <b>${esc(x.pcr)}</b> • Max Pain <b>${esc(x.max_pain)}</b> • S <b class="pos-green">${esc(x.support)}</b> / R <b class="pos-red">${esc(x.resistance)}</b></div>
+        <div class="muted">OI chg: CE ${Number(x.ce_oi_chg || 0).toLocaleString("en-IN")} | PE ${Number(x.pe_oi_chg || 0).toLocaleString("en-IN")} • IV ${esc(x.atm_iv)} • RSI ${esc(t.rsi ?? "--")} • EMA ${t.ema9 && t.ema21 ? (t.ema9 > t.ema21 ? "⬆" : "⬇") : "--"}</div>
+        <div class="muted" style="font-size:11px;">Kyon: ${esc(dec.why || "--")} • Expiry ${esc(x.expiry)} • ${esc(x.age)}s purana</div></div>`;
+    }).join("");
+    $("anRows").innerHTML = rows || "Data nahi mila.";
+    const f = d.fii || {};
+    setText("anFii", f.fii !== undefined ? `FII net: ₹${Math.round(f.fii)} cr • DII net: ₹${Math.round(f.dii || 0)} cr (${f.date || ""})` : "FII/DII: abhi nahi mila");
+    const bad = d.msg && d.msg !== "OK";
+    const b = $("anBadge"); b.textContent = bad ? "⚠️ " + String(d.msg).slice(0, 28) : `✅ ${d.at}`; b.className = "badge " + (bad ? "badge-a" : "badge-g");
+    $("anBoard").innerHTML = (d.scoreboard || []).map(x => {
+      const pct = x.n ? Math.round(x.w / x.n * 100) : null;
+      const col = pct === null ? "" : (pct >= 55 ? "pos-green" : (pct < 50 ? "pos-red" : ""));
+      return `<div style="display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px solid #1e293b;"><span>${esc(x.name)}</span><span class="${col}">${pct === null ? "— (0)" : pct + "% (" + x.n + ")"} • wt ${x.weight}</span></div>`;
+    }).join("");
+  } finally { anInFlight = false; }
+}
+
+
+setInterval(() => { if (appVisible && !document.hidden && activeTab === "auto") refreshAnalyst(); }, 30000);
+async function runMarketView() {
+  const box = $("anAi"); box.classList.remove("hidden"); box.textContent = "🤖 AI asli OI/PCR data padh raha hai (10-40 sec)...";
+  const r = await api("/api/agent/market-view", "POST", {}, 90000);
+  box.textContent = (r.data && (r.data.report || r.data.error)) || "Market view nahi mila.";
+}
+async function runFeatureAdvisor() {
+  const box = $("anAi"); box.classList.remove("hidden"); box.textContent = "💡 Feature Advisor naye fetcher dhoondh raha hai (10-40 sec)...";
+  const r = await api("/api/agent/feature-advisor", "POST", {}, 90000);
+  box.textContent = (r.data && (r.data.report || r.data.error)) || "Sujhav nahi mile.";
+}
+
 // ---------- AI AGENT: HEALTH + FIX-CODE ----------
 let lastHealth = null, healthInFlight = false;
 function clientChecks(latencyMs) {
@@ -837,6 +932,23 @@ async function runAiAudit() {
   if (r.data && r.data.checks) renderChecks(r.data.checks, r.data.summary);
   if (r.ok) renderAiReport(r.data.report || "Audit complete.");
   else box.textContent = r.data.error || r.data.msg || "Audit nahi ho paya.";
+}
+function pickCommitFile(inp) {
+  const f = inp.files && inp.files[0];
+  if (!f) return;
+  if (f.size > 500 * 1024) { alert("File 500KB se badi hai."); inp.value = ""; return; }
+  const rd = new FileReader();
+  rd.onload = () => {
+    const txt = String(rd.result || "");
+    $("commitCode").value = txt;
+    const guess = /<html/i.test(txt) ? "templates/index.html" : (/class VajraMultiRoleAgent/.test(txt) ? "ai_agent.py"
+      : (/class UniversalBrokerEngine/.test(txt) ? "broker_engine.py" : (/Flask\(/.test(txt) ? "app.py" : "")));
+    if (guess) $("commitFile").value = guess;
+    $("aiOutput").classList.remove("hidden");
+    $("aiOutput").textContent = `📁 ${f.name} (${Math.round(f.size / 1024)} KB) load hua → ${guess || "file khud chunein"}. Ab '1-Tap Auto-Fix & Commit' dabayein.`;
+  };
+  rd.onerror = () => alert("File padh nahi paya.");
+  rd.readAsText(f);
 }
 async function runAutoCommit() {
   const file_path = $("commitFile").value;
@@ -927,6 +1039,7 @@ setInterval(() => { if (appVisible && !document.hidden) refreshHealth(); }, 6000
 function showApp() {
   appVisible = true;
   setTimeout(refreshHealth, 2500);
+  setTimeout(refreshAnalyst, 1500);
   lastActivity = Date.now();
   $("authScreen").classList.add("hidden");
   $("mainApp").classList.remove("hidden");
@@ -970,7 +1083,6 @@ function switchTab(t, dir=0) {
   if (t === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); setTimeout(loadChart, 70); }
 }
 
-
 function setupSwipeNavigation() {
   const appEl = $("mainApp");
   if (!appEl) return;
@@ -1004,6 +1116,7 @@ function setupSwipeNavigation() {
   appEl.addEventListener("touchcancel", endSwipe, { passive: true });
 }
 
+
 function sideBadge(t) {
   const sd = String(t.side || (/ PE$/i.test(String(t.symbol || "")) ? "PUT" : "CALL")).toUpperCase();
   return sd === "PUT" ? '<span class="badge badge-r">🔴 PUT</span>' : '<span class="badge badge-g">🟢 CALL</span>';
@@ -1013,6 +1126,10 @@ function priceBadge(t) {
   const real = t.mode === "LIVE" || t.price_mode === "REAL";
   return real ? '<span class="badge badge-b">ASLI BHAV</span>' : '<span class="badge badge-a">NAKLI DAAM</span>';
 }
+function holdBadge(t) {
+  const h = t.hold || (t.strategy === "Manual Order" ? "OVERNIGHT" : "INTRADAY");
+  return h === "OVERNIGHT" ? '<span class="badge badge-b">🌙 OVERNIGHT</span>' : '<span class="badge badge-a">⚡ INTRADAY</span>';
+}
 function renderClosedRow(t) {
   const pnl = num(t.pnl);
   const invested = num(t.entry_price) * Math.max(1, num(t.qty || 1));
@@ -1021,7 +1138,7 @@ function renderClosedRow(t) {
 function renderOpenRow(p) {
   const pnl = num(p.pnl);
   const invested = num(p.entry_price) * Math.max(1, num(p.qty || 1));
-  const srcBadge = sideBadge(p) + " " + priceBadge(p);
+  const srcBadge = sideBadge(p) + " " + priceBadge(p) + " " + holdBadge(p);
   return `<div class="row-item" data-tid="${esc(p.id)}" data-closed="0"><div><div style="font-weight:700;">${esc(p.symbol)} <span class="muted">x${esc(p.qty)}</span> ${srcBadge}</div><div class="muted">Entry ₹${money(p.entry_price)} | LTP ₹${money(p.ltp)} | Inv ₹${Math.round(invested)}</div><div class="muted">SL ₹${money(p.sl_price)} | Tgt ₹${money(p.target_price)}</div>${p.why ? `<div class="muted">Kyon: ${esc(p.why)}</div>` : ""}</div><div style="text-align:right;"><div class="${pnl >= 0 ? "pos-green" : "pos-red"}" style="font-weight:800;">${signedMoney(pnl)}</div><button class="btn btn-red btn-sm" style="margin-top:4px;" data-exit="${esc(p.id)}">Exit</button></div></div>`;
 }
 function applyTickerChipChg(elId, val) {
@@ -1150,6 +1267,7 @@ async function refreshStatus() {
       $("setAiRisk").checked = !!s.ai_dynamic_risk;
       $("set247").checked = !!s.allow_24x7;
       $("setRealPaper").checked = s.paper_real_price !== false;
+      $("setAnalyst").checked = s.analyst_mode !== false;
       if (typeof s.ai_auditor_on === "boolean") { $("geminiToggle").checked = s.ai_auditor_on; toggleGeminiCloud(false); }
       $("setNews").checked = !!s.news_guard;
       $("setBe").checked = s.breakeven_lock !== false;
@@ -1219,6 +1337,7 @@ async function saveRisk() {
     ai_dynamic_risk: $("setAiRisk").checked,
     allow_24x7: $("set247").checked,
     paper_real_price: $("setRealPaper").checked,
+    analyst_mode: $("setAnalyst").checked,
     news_guard: $("setNews").checked,
     breakeven_lock: $("setBe").checked
   };
@@ -1231,24 +1350,62 @@ async function saveRisk() {
 }
 
 
-let manualBusy = false;
-async function manualBuy(side) {
+let manualBusy = false, manProduct = "MIS", chainTimer = null, chainData = null;
+function setManProduct(p) {
+  manProduct = p === "NRML" ? "NRML" : "MIS";
+  $("prodMIS").classList.toggle("on", manProduct === "MIS");
+  $("prodNRML").classList.toggle("on", manProduct === "NRML");
+  setText("prodHint", manProduct === "MIS" ? "Intraday: market close (15:15) par apne aap band hoga." : "Overnight: market close par band NAHI hoga — agle din tak rakh sakte. SL/Target app chalu rahne par lagta hai.");
+}
+async function manualBuy(side, strike) {
   if (manualBusy) return;
   const inst = $("chartSym").value;
-  const lot = getLotSizeForSymbol(inst);
-  const qty = Number($("manQty").value) || lot;
-  if (currentMode !== "LIVE" && qty % lot !== 0) { alert(`${inst} me quantity ${lot} ke multiple me daalein.`); return; }
-  if (currentMode === "LIVE" && !confirm(`LIVE ORDER: ${inst} ${side} x${qty}. Pakka?`)) return;
+  const lot = (chainData && chainData.inst === inst && chainData.lot) || getLotSizeForSymbol(inst);
+  const lots = Math.max(1, Math.min(20, Math.floor(Number($("manLots").value) || 1)));
+  const qty = lots * lot;
+  const sideTxt = side === "CE" ? "CALL" : "PUT";
+  const what = `${inst} ${strike || "ATM"} ${side} (${sideTxt}) • ${lots} lot = ${qty} qty • ${manProduct === "NRML" ? "OVERNIGHT" : "INTRADAY"}`;
+  if (!confirm((currentMode === "LIVE" ? "⚠️ LIVE ORDER (asli paisa)\n" : "PAPER order (paisa nahi lagega)\n") + what + "\n\nPakka?")) return;
   manualBusy = true;
   const btns = document.querySelectorAll('button[onclick^="manualBuy"]');
   btns.forEach(b => { b.disabled = true; });
   let res;
-  try { res = await api("/api/manual/order", "POST", { instrument: inst, side, qty }); }
+  try { res = await api("/api/manual/order", "POST", { instrument: inst, side, qty, strike: strike || 0, product: manProduct }); }
   finally { setTimeout(() => { manualBusy = false; btns.forEach(b => { b.disabled = false; }); }, 2000); }
   if (!res.ok) alert(res.data.error || "Order failed");
-  else speakAlert(`${inst} ${side} order placed`);
+  else speakAlert(`${inst} ${sideTxt} order placed`);
   refreshStatus();
 }
+function toggleChain() {
+  const box = $("chainBox");
+  const open = box.classList.contains("hidden");
+  box.classList.toggle("hidden", !open);
+  if (chainTimer) { clearInterval(chainTimer); chainTimer = null; }
+  if (open) {
+    loadChain(true);
+    chainTimer = setInterval(() => { if (activeTab === "chart" && !document.hidden && appVisible) loadChain(false); }, 5000);
+  }
+}
+async function loadChain(showLoading) {
+  const inst = $("chartSym").value;
+  if (showLoading) setText("chainHead", `${inst} option chain load ho raha hai...`);
+  const r = await api(`/api/option-chain?inst=${encodeURIComponent(inst)}&n=7`);
+  if (!r.ok || !r.data.ok) { setText("chainHead", "⚠️ " + (r.data.error || "Option chain nahi mila.")); $("chainBody").innerHTML = ""; chainData = null; return; }
+  const d = r.data;
+  if (d.inst !== $("chartSym").value) return;
+  chainData = d;
+  setText("chainHead", `${d.inst} • Spot ${money(d.spot)} • Expiry ${d.expiry} • Lot ${d.lot} • ${d.at}${d.market_open === false ? " • Market BAND" : ""}`);
+  const fmt = v => (v ? money(v) : "—");
+  $("chainBody").innerHTML = d.rows.map(row => {
+    const cls = [row.strike === d.atm ? "oc-atm" : "", row.strike < d.spot ? "oc-itm-ce" : "", row.strike > d.spot ? "oc-itm-pe" : ""].join(" ");
+    return `<tr class="${cls}"><td class="oc-ce pos-green" data-oc="CE" data-k="${row.strike}">${fmt(row.ce)}</td><td><b>${row.strike}</b>${row.strike === d.atm ? '<div class="muted" style="font-size:10px;">ATM</div>' : ""}</td><td class="oc-pe pos-red" data-oc="PE" data-k="${row.strike}">${fmt(row.pe)}</td></tr>`;
+  }).join("");
+}
+document.addEventListener("click", e => {
+  const c = e.target.closest("[data-oc]");
+  if (!c) return;
+  manualBuy(c.getAttribute("data-oc"), Number(c.getAttribute("data-k")));
+});
 
 async function addBroker() {
   const sel = $("bType");
@@ -1308,7 +1465,7 @@ function checkAppUpdate() {
   setText("updMsg", `App: ${APP_VERSION}${sv ? " • Server: " + sv : ""} — Naya APK ke liye 'Update APK' dabayein.`);
 }
 
-$("manQty").addEventListener("input", e => { e.target.dataset.userEdited = "1"; });
+$("manLots").addEventListener("input", () => renderIndexFetcherCard($("chartSym").value || "NIFTY"));
 $("pinModalInput").addEventListener("keydown", e => { if (e.key === "Enter") closePinModal(e.target.value); });
 $("authPin").addEventListener("keydown", e => { if (e.key === "Enter") submitPinAuth(); });
 
