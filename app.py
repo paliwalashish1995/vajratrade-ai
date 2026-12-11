@@ -33,7 +33,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v2.9.8"
+APP_VERSION = "v2.9.9"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -232,6 +232,8 @@ def public_broker(b):
 DEFAULT_SETTINGS = {
     "mode": "PAPER",
     "allow_24x7": False,
+    "paper_real_price": True,
+    "ai_auditor_on": False,
     "news_guard": True,
     "ai_dynamic_risk": True,
     "market_open": "09:15",
@@ -863,15 +865,23 @@ def monitor_positions_locked(s, brokers, mode):
 
     for p in runtime["open_positions"]:
         is_live = str(p.get("mode", mode)) == "LIVE"
-        if is_live:
-            real = get_live_option_ltp(brokers, p["symbol"])
+        if is_live or p.get("price_mode") == "REAL":
+            # LIVE aur "asli bhav" PAPER dono me Kotak ka asli option LTP (har 2s, Kotak par bojh kam)
+            real = None
+            if now - float(p.get("ltp_ts", 0)) >= 2.0 or p.get("price_src") == "NO_FEED":
+                real = get_live_option_ltp(brokers, p["symbol"])
+                if real:
+                    p["ltp_ts"] = now
             if real:
                 p["ltp"], p["price_src"] = real, "BROKER"
-            else:
+            elif now - float(p.get("ltp_ts", 0)) > 10:
                 p["price_src"] = "NO_FEED"
                 if now - p.get("feed_warn_ts", 0) > 60:
                     p["feed_warn_ts"] = now
-                    add_log(f"LIVE {p['symbol']}: asli LTP nahi mil raha — SL broker app me khud lagayein.", "WARN")
+                    if is_live:
+                        add_log(f"LIVE {p['symbol']}: asli LTP nahi mil raha — SL broker app me khud lagayein.", "WARN")
+                    else:
+                        add_log(f"PAPER {p['symbol']}: Kotak se asli bhav nahi mil raha — position ruki hai (nakli daam se exit nahi karenge).", "WARN")
         else:
             inst, opt_type = infer_instrument_and_side(p.get("symbol"))
             dir_mult = 1.0 if opt_type == "CE" else -1.0
@@ -951,11 +961,29 @@ def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
         cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
         if entry * qty > cap:
             return None, f"LIVE order roka: Rs.{round(entry * qty)} capital Rs.{round(cap)} se zyada hai."
+    elif s.get("paper_real_price", True):
+        # PAPER, par asli bazaar ka daam: Kotak scrip + Kotak LTP. Order nahi jata, paisa nahi lagta.
+        info = live_contract(symbol)
+        if not info:
+            return None, "PAPER (asli bhav): Kotak scrip master abhi load nahi — Demat me Kotak ON + VERIFIED rakhein. Nakli daam se trade nahi lenge."
+        if auto_lot:
+            qty = info["lot"]
+        elif qty % info["lot"] != 0:
+            return None, f"{symbol.split()[0]} ka asli lot size {info['lot']} hai. Qty uske multiple me daalein."
+        ltp = get_live_option_ltp(brokers, symbol)
+        if not ltp:
+            return None, f"PAPER (asli bhav): {symbol} ka Kotak LTP nahi mila — entry nahi li."
+        entry = ltp
+        cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
+        if entry * qty > cap:
+            return None, f"PAPER (asli bhav): {symbol} x{qty} = Rs.{round(entry * qty)} capital Rs.{round(cap)} se zyada (asli me bhi itna lagta). Risk tab me capital badhayein."
     else:
         cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
         entry = max(25.0, min(220.0, round((cap * 0.35) / max(1, qty), 2)))
     eff_sl, eff_tgt, _ = get_effective_risk(s)
+    real_px = bool(info)
     return {
+        "price_mode": "REAL" if real_px else "SIM",
         "qty": qty,
         "contract": info["ts"] if info else "",
         "expiry": info["expiry"] if info else "",
@@ -1041,6 +1069,7 @@ def step_engine_locked():
         runtime["status_text"] = "AUTO_RUNNING"
         add_log("NIFTY ka bhav phir hilne laga — entry dobara chalu.", "SUCCESS")
 
+
     runtime["tick_counter"] += 1
     now_ts = time.time()
     max_open = int(s.get("max_open_positions", 2))
@@ -1062,9 +1091,11 @@ def step_engine_locked():
         return
 
     symbol, lot, strat_name = pick_best_trade_opportunity(s)
-    inst, _ = infer_instrument_and_side(symbol)
-    if abs(float(runtime["tick_changes"].get(inst, 0.0))) < 0.05:
+    inst, opt_side = infer_instrument_and_side(symbol)
+    day_chg = float(runtime["tick_changes"].get(inst, 0.0))
+    if abs(day_chg) < 0.05:
         return
+    why = f"{inst} {'+' if day_chg >= 0 else ''}{day_chg:.2f}% {'upar' if opt_side == 'CE' else 'neeche'} → {'CALL' if opt_side == 'CE' else 'PUT'}"
 
     plan, err = build_entry(s, brokers, mode, symbol, lot, auto_lot=True)
     if err:
@@ -1084,6 +1115,10 @@ def step_engine_locked():
         "strategy": strat_name,
         "broker": acc_tag,
         "symbol": symbol,
+        "side": "CALL" if opt_side == "CE" else "PUT",
+        "why": why,
+        "price_mode": plan["price_mode"],
+        "ltp_ts": time.time(),
         "qty": lot,
         "entry_price": plan["entry"],
         "ltp": plan["entry"],
@@ -1094,7 +1129,8 @@ def step_engine_locked():
         "entry_time": now_ist().strftime("%H:%M:%S"),
     })
     persist_engine_state_locked()
-    add_log(f"{'LIVE' if mode == 'LIVE' else 'STUDY'} BUY [{acc_tag}] {symbol} x{lot} @ Rs.{plan['entry']} (Spot {inst} {runtime['ticks'].get(inst)})", "INFO")
+    px = "asli bhav" if plan["price_mode"] == "REAL" else "NAKLI daam"
+    add_log(f"{'LIVE' if mode == 'LIVE' else 'PAPER'} BUY {'CALL' if opt_side == 'CE' else 'PUT'} [{acc_tag}] {symbol} x{lot} @ Rs.{plan['entry']} ({px}) | Kyon: {why}", "INFO")
 
 
 def cloud_trading_loop():
@@ -1390,6 +1426,7 @@ def api_chart():
         except Exception:
             continue
 
+
     base = runtime["ticks"].get(sym, 2500.0)
     step_sec = {"5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
     now_t = int(time.time()) + 19800
@@ -1588,6 +1625,10 @@ def api_manual_order():
             "strategy": "Manual Order",
             "broker": acc_tag,
             "symbol": symbol,
+            "side": "CALL" if opt_type == "CE" else "PUT",
+            "why": "Manual order (aapne khud liya)",
+            "price_mode": plan["price_mode"],
+            "ltp_ts": time.time(),
             "qty": qty,
             "entry_price": plan["entry"],
             "ltp": plan["entry"],
@@ -1679,7 +1720,7 @@ _NUM_RULES = {
     "trailing_sl_pct": (0.5, 50),
     "max_open_positions": (1, 5),
 }
-_BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock")
+_BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on")
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -1853,6 +1894,9 @@ def run_health_checks(client=None):
         if mode == "PAPER" and s.get("allow_24x7"):
             _chk(out, "paper_24x7", "Engine", "WARN", "PAPER 24x7 ON hai aur market band hai — ruka bhav = nakli P&L",
                  "Risk/Settings me 24x7 OFF karein. Purana P&L asli test nahi hai — Reset Day dabayein.")
+    elif "NIFTY" not in PRICE_MOVE and now - APP_START_TS < 300:
+        _chk(out, "price_wait", "Market Feed", "WARN", f"Server {int(now - APP_START_TS)}s pehle restart hua — NIFTY bhav hilne ka intezaar",
+             "Deploy/restart ke baad 1-3 minute me apne aap ✅ ho jayega. Tab tak engine nayi entry nahi lega.")
     elif fz > 180:
         how = "abhi tak nahi hila" if fz > 86400 else f"{int(fz)}s se nahi hila"
         _chk(out, "price_frozen", "Market Feed", "FAIL", f"Market khula hai par NIFTY ka bhav {how} — {diag}",
@@ -1902,6 +1946,20 @@ def run_health_checks(client=None):
             _chk(out, "live_auto", "Safety", "FAIL", "LIVE + Auto-Mode ON, par system taiyar nahi", "Auto-Mode STOP karein.")
     if any(p.get("price_src") == "NO_FEED" for p in runtime.get("open_positions", [])):
         _chk(out, "live_nofeed", "Safety", "FAIL", "Kisi LIVE position ka asli LTP nahi aa raha", "Broker app me SL khud lagayein.")
+
+    if mode == "PAPER":
+        if not s.get("paper_real_price", True):
+            _chk(out, "paper_price", "Engine", "WARN", "PAPER nakli daam (formula + random) par chal raha hai — P&L asli jaisa nahi",
+                 "Risk tab me 'PAPER me Kotak ka asli option bhav' ON karein.")
+        elif not (k_on and SCRIP_STATUS.get("ok")):
+            _chk(out, "paper_price", "Engine", "WARN", "PAPER asli bhav ke liye Kotak ON + Scrip chahiye — tab tak nayi entry ruki",
+                 "Demat tab me Kotak ON + Test Login karein.")
+        else:
+            _chk(out, "paper_price", "Engine", "OK", "PAPER trades Kotak ke asli option bhav par (order nahi jata)")
+    sim_open = [p for p in runtime.get("open_positions", []) if p.get("mode") == "PAPER" and p.get("price_mode") != "REAL"]
+    if sim_open:
+        _chk(out, "paper_sim_open", "Engine", "WARN", f"{len(sim_open)} khuli PAPER position nakli daam wali hai",
+             "Ye purani hain — Exit karke Reset Day karein.")
 
     # 6. Settings sanity
     cap, ml = float(s.get("daily_capital", 0) or 0), float(s.get("daily_max_loss", 0) or 0)
