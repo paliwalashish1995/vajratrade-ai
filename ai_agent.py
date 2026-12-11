@@ -1,4 +1,5 @@
 import os
+import json
 import re
 import base64
 import requests
@@ -15,6 +16,59 @@ MAX_COMMIT_BYTES = 500_000
 _REPO_RE = re.compile(r"^[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+$")
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9_.\-/]{1,60}$")
 _INVISIBLE = ("\u200b", "\u200c", "\u200d", "\ufeff", "\u2060")  # escape likha hai taaki copy-paste me na mite
+
+
+_BUG_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "bugs": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "id": {"type": "STRING"},
+                    "galat_line": {"type": "STRING"},
+                    "kaaran": {"type": "STRING"},
+                    "fix": {"type": "STRING"},
+                    "code": {"type": "STRING"},
+                },
+                "required": ["id", "kaaran", "fix"],
+            },
+        },
+        "note": {"type": "STRING"},
+    },
+    "required": ["bugs"],
+}
+
+
+def _bugs_to_text(raw: str) -> str:
+    """Gemini ka JSON jawab -> '### id / Kaaran / Fix / code' wala report (app isi se Copy button banata hai)."""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return raw
+    bugs = data.get("bugs") if isinstance(data, dict) else None
+    if not isinstance(bugs, list):
+        return raw
+    if not bugs:
+        return "✅ Koi asli galti nahi mili." + (f"\n{data.get('note')}" if data.get("note") else "")
+    out = []
+    for i, b in enumerate(bugs[:5], 1):
+        if not isinstance(b, dict):
+            continue
+        out.append(f"### {i}. {str(b.get('id', 'bug'))[:60]}")
+        if b.get("galat_line"):
+            out.append(f"Galat line: {str(b['galat_line'])[:300]}")
+        out.append(f"Kaaran: {str(b.get('kaaran', ''))[:600]}")
+        out.append(f"Fix: {str(b.get('fix', ''))[:400]}")
+        code = str(b.get("code") or "").strip()
+        if code:
+            out.append("```python\n" + code[:6000] + "\n```")
+        out.append("")
+    if data.get("note"):
+        out.append(str(data["note"])[:300])
+    out.append("Pehle PAPER mode me test karein.")
+    return "\n".join(out)
 
 
 class VajraMultiRoleAgent:
@@ -118,7 +172,7 @@ class VajraMultiRoleAgent:
         return {"ok": True, "provider": "Local Agent", "report": head + body}
 
     @staticmethod
-    def _gemini(prompt: str):
+    def _gemini(prompt: str, structured: bool = False):
         key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not key:
             return None, "GEMINI_API_KEY set nahi"
@@ -137,14 +191,26 @@ class VajraMultiRoleAgent:
                                       2 if "flash" in n else 3))
             last = "Gemini se jawab nahi mila"
             for name in names[:3]:
+                gen = {"maxOutputTokens": 8192, "temperature": 0.2}
+                if structured:
+                    # JSON form me jawab: model "WAIT... look..." jaisi soch output me nahi likh pata
+                    gen.update(responseMimeType="application/json", responseSchema=_BUG_SCHEMA)
                 r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/{name}:generateContent",
-                                  headers=hdr, json={"contents": [{"parts": [{"text": prompt}]}],
-                                                     "generationConfig": {"maxOutputTokens": 8192, "temperature": 0.2}},
+                                  headers=hdr, json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen},
                                   timeout=75)
+                if r.status_code == 400 and structured:
+                    # Kuch purane model JSON schema nahi samajhte — saade text me dobara poochho
+                    gen.pop("responseMimeType", None)
+                    gen.pop("responseSchema", None)
+                    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/{name}:generateContent",
+                                      headers=hdr, json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen},
+                                      timeout=75)
                 if r.status_code == 200:
                     cands = (r.json() or {}).get("candidates") or []
                     parts = ((cands[0] if cands else {}).get("content") or {}).get("parts") or []
                     txt = "".join(x.get("text", "") for x in parts if isinstance(x, dict) and not x.get("thought")).strip()
+                    if txt and "responseSchema" in gen:
+                        txt = _bugs_to_text(txt)
                     if txt and str((cands[0] if cands else {}).get("finishReason", "")).upper() == "MAX_TOKENS":
                         # "Soch" (thinking) me token khatam hone par jawab beech me kat jata hai — user ko saaf batao
                         txt += "\n\n⚠️ Gemini ka jawab lambai ki seema par kat gaya (adhoora). Dobara Run App Audit karein."
@@ -212,7 +278,7 @@ class VajraMultiRoleAgent:
         prompt = VajraMultiRoleAgent._deep_prompt(p) if deep else VajraMultiRoleAgent._prompt(p)
         fn = {"gemini_ai": VajraMultiRoleAgent._gemini, "gemini_cloud": VajraMultiRoleAgent._vertex,
               "claude_ai": VajraMultiRoleAgent._claude}.get(provider, VajraMultiRoleAgent._gemini)
-        label, text = fn(prompt)
+        label, text = fn(prompt, structured=True) if fn is VajraMultiRoleAgent._gemini else fn(prompt)
         if label:
             return {"ok": True, "provider": label,
                     "report": f"🛠️ {label} — kamiyan aur fix-code:\n\n{text}\n\n⚠️ AI ka code lagane se pehle dhyan se padhein; galat ho sakta hai."}
