@@ -14,7 +14,7 @@ COMMIT_ALLOWED = {
 MAX_COMMIT_BYTES = 500_000
 _REPO_RE = re.compile(r"^[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+$")
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9_.\-/]{1,60}$")
-_INVISIBLE = ("​", "‌", "‍", "﻿", "⁠")
+_INVISIBLE = ("", "", "", "", "")
 
 
 class VajraMultiRoleAgent:
@@ -78,6 +78,27 @@ class VajraMultiRoleAgent:
             "```python\n<complete replacement function or small code block that can be copy-pasted; only if code change is needed>\n```\n"
             "Rules: settings/env problems need no code (just say what to set). Never put API keys or secrets in code. "
             "Keep each code block small, correct and complete. At the end add one line: 'Pehle PAPER mode me test karein.'"
+        )
+
+    @staticmethod
+    def _deep_prompt(p: dict) -> str:
+        oks = "\n".join(f"- {c['area']} / {c['id']}: {c['detail']}" for c in p["checks"][:30])
+        return (
+            "You are a senior Python engineer reviewing the core of an Indian index-options auto-trading Flask app "
+            "(PAPER and LIVE modes, NSE hours 09:15-15:30 IST Mon-Fri, prices from Yahoo/NSE). "
+            "All automatic health checks passed, so look for HIDDEN LOGIC BUGS in the code below: trades on stale or "
+            "frozen prices, trading outside market hours, wrong P&L math, race conditions, missing stop-loss/exit, "
+            "double orders, exceptions that silently stop the loop. Do NOT give trading or investment advice. "
+            "Reply in Hinglish.\n\n"
+            f"App version: {p['app_version']}\nHealth checks (all OK):\n{oks}\n\n"
+            "Source code:\n```python\n" + p["code"] + "\n```\n\n"
+            "List at most 5 REAL bugs you can point to in this code (no guesses, no style nits). For EACH write exactly:\n"
+            "### <short-bug-id>\n"
+            "Kaaran: <1-2 lines, which line/logic is wrong>\n"
+            "Fix: <1-2 lines>\n"
+            "```python\n<complete replacement function or small block>\n```\n"
+            "If you find no real bug, reply only: 'Koi asli galti nahi mili.' "
+            "Never put API keys or secrets in code. End with: 'Pehle PAPER mode me test karein.'"
         )
 
     @staticmethod
@@ -178,9 +199,11 @@ class VajraMultiRoleAgent:
         if not enabled:
             return VajraMultiRoleAgent._offline_report(provider, p, note="AI OFF — sirf local jaanch")
         bad = [c for c in p["checks"] if c["status"] != "OK"]
-        if p["checks"] and not bad:
+        deep = bool(p["checks"]) and not bad
+        if deep and not p["code"]:
             return VajraMultiRoleAgent._offline_report(provider, p, note="AI call ki zarurat nahi")
-        prompt = VajraMultiRoleAgent._prompt(p)
+        # Sab check ✅ hon tab bhi AI asli engine code padh kar chhupi (logic) galtiyan dhoondhta hai
+        prompt = VajraMultiRoleAgent._deep_prompt(p) if deep else VajraMultiRoleAgent._prompt(p)
         fn = {"gemini_ai": VajraMultiRoleAgent._gemini, "gemini_cloud": VajraMultiRoleAgent._vertex,
               "claude_ai": VajraMultiRoleAgent._claude}.get(provider, VajraMultiRoleAgent._gemini)
         label, text = fn(prompt)
