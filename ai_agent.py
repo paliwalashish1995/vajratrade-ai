@@ -92,8 +92,11 @@ class VajraMultiRoleAgent:
             "Reply in Hinglish.\n\n"
             f"App version: {p['app_version']}\nHealth checks (all OK):\n{oks}\n\n"
             "Source code:\n```python\n" + p["code"] + "\n```\n\n"
-            "List at most 5 REAL bugs you can point to in this code (no guesses, no style nits). For EACH write exactly:\n"
+            "List at most 3 REAL bugs, most serious first (no guesses, no style nits). Before calling something a bug, "
+            "re-read the WHOLE function including every if/else branch; a bug must be visible in the given code. "
+            "Keep each explanation short. For EACH write exactly:\n"
             "### <short-bug-id>\n"
+            "Galat line: `<exact line copied from the code>`\n"
             "Kaaran: <1-2 lines, which line/logic is wrong>\n"
             "Fix: <1-2 lines>\n"
             "```python\n<complete replacement function or small block>\n```\n"
@@ -136,12 +139,15 @@ class VajraMultiRoleAgent:
             for name in names[:3]:
                 r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/{name}:generateContent",
                                   headers=hdr, json={"contents": [{"parts": [{"text": prompt}]}],
-                                                     "generationConfig": {"maxOutputTokens": 3000, "temperature": 0.2}},
-                                  timeout=60)
+                                                     "generationConfig": {"maxOutputTokens": 8192, "temperature": 0.2}},
+                                  timeout=75)
                 if r.status_code == 200:
                     cands = (r.json() or {}).get("candidates") or []
                     parts = ((cands[0] if cands else {}).get("content") or {}).get("parts") or []
                     txt = "".join(x.get("text", "") for x in parts if isinstance(x, dict) and not x.get("thought")).strip()
+                    if txt and str((cands[0] if cands else {}).get("finishReason", "")).upper() == "MAX_TOKENS":
+                        # "Soch" (thinking) me token khatam hone par jawab beech me kat jata hai — user ko saaf batao
+                        txt += "\n\n⚠️ Gemini ka jawab lambai ki seema par kat gaya (adhoora). Dobara Run App Audit karein."
                     if txt:
                         return f"Gemini ({name.replace('models/', '')})", txt
                 last = f"Gemini HTTP {r.status_code} ({name.replace('models/', '')})"
