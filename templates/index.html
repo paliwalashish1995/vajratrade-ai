@@ -330,6 +330,7 @@
         <div><label>Market Close (IST)</label><input id="setClose" type="time" class="inp"></div>
       </div>
       <label class="chk-row"><input id="setAiRisk" type="checkbox"> AI Auto-Dynamic Risk (VIX & News)</label>
+      <label class="chk-row"><input id="setRealPaper" type="checkbox"> <b>PAPER me Kotak ka asli option bhav</b> (order nahi jata; Kotak ON chahiye)</label>
       <label class="chk-row"><input id="set247" type="checkbox"> 24x7 Paper Mode</label>
       <label class="chk-row"><input id="setNews" type="checkbox"> News / VIX Guard</label>
       <label class="chk-row"><input id="setBe" type="checkbox"> Breakeven / Profit Lock</label>
@@ -370,7 +371,7 @@
 
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v2.9.8</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v2.9.9</span></div>
       <div class="row-item" onclick="event.stopPropagation()">
         <div><div id="profName" style="font-weight:700; font-size:15px;">Trader</div><div class="muted">VajraTrade Pro AI • Cloud Synced</div></div>
         <button class="btn btn-dark btn-sm" onclick="logout()">Logout</button>
@@ -392,7 +393,7 @@
         <option value="gemini_cloud">☁️ Gemini Cloud (Vertex AI)</option>
         <option value="claude_ai">🤖 Claude AI (Anthropic)</option>
       </select>
-      <label class="chk-row"><input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud()"><b>AI Cloud Auditor ON</b> (Gemini / Claude) (Kabhi bhi ON/OFF karein)</label>
+      <label class="chk-row"><input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud(true)"><b>AI Cloud Auditor ON</b> (Gemini / Claude) (Kabhi bhi ON/OFF karein)</label>
       <div class="grid2" style="margin-top:8px;">
         <button class="btn btn-blue" onclick="runAiAudit()">🔍 Run App Audit</button>
         <button class="btn btn-green" onclick="getFastSignal()">⚡ AI Market Read</button>
@@ -426,7 +427,7 @@
     </div>
 
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v2.9.8</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v2.9.9</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -450,7 +451,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.9.8";
+const APP_VERSION = "v2.9.9";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "chart", "risk", "demat", "profile"];
@@ -662,7 +663,7 @@ function openTradeDetail(tradeId, isClosed) {
   const curVal = activePrice * qty;
   const pnl = t.pnl !== undefined ? num(t.pnl) : (curVal - invested);
   setText("tmSymbol", t.symbol || "TRADE");
-  setText("tmMeta", `${t.strategy || "AI Trade"} • ${t.broker || currentMode} • ${t.mode || currentMode}${t.contract ? " • " + t.contract : ""}${t.expiry ? " (Exp " + t.expiry + ")" : ""}${t.price_src ? " • Price: " + t.price_src : ""}`);
+  setText("tmMeta", `${t.strategy || "AI Trade"} • ${t.broker || currentMode} • ${t.mode || currentMode}${t.contract ? " • " + t.contract : ""}${t.expiry ? " (Exp " + t.expiry + ")" : ""}${t.price_src ? " • Price: " + t.price_src : ""}${t.price_mode ? " • " + (t.price_mode === "REAL" ? "ASLI BHAV" : "NAKLI DAAM") : ""}${t.why ? " • Kyon: " + t.why : ""}`);
   const st = $("tmStatus");
   if (isClosed) { st.textContent = t.exit_reason || "CLOSED"; st.className = "badge " + (pnl >= 0 ? "badge-g" : "badge-r"); }
   else { st.textContent = "OPEN"; st.className = "badge badge-b"; }
@@ -741,9 +742,10 @@ function applyLang(lang) {
   document.querySelectorAll("[data-i18n]").forEach(el => { const k = el.getAttribute("data-i18n"); if (dict[k]) el.textContent = dict[k]; });
 }
 
-function toggleGeminiCloud() {
+function toggleGeminiCloud(save) {
   const on = $("geminiToggle").checked;
   try { localStorage.setItem("vt_gemini_on", on ? "1" : "0"); } catch (e) {}
+  if (save === true) api("/api/settings", "POST", { ai_auditor_on: on });  // server par yaad rahe, APK update par na mite
   const b = $("geminiBadge");
   b.textContent = on ? "CONNECTED" : "DISCONNECTED";
   b.className = "badge " + (on ? "badge-g" : "badge-r");
@@ -1002,17 +1004,25 @@ function setupSwipeNavigation() {
   appEl.addEventListener("touchcancel", endSwipe, { passive: true });
 }
 
+function sideBadge(t) {
+  const sd = String(t.side || (/ PE$/i.test(String(t.symbol || "")) ? "PUT" : "CALL")).toUpperCase();
+  return sd === "PUT" ? '<span class="badge badge-r">🔴 PUT</span>' : '<span class="badge badge-g">🟢 CALL</span>';
+}
+function priceBadge(t) {
+  if (t.price_src === "NO_FEED") return '<span class="badge badge-r">BHAV NAHI MIL RAHA</span>';
+  const real = t.mode === "LIVE" || t.price_mode === "REAL";
+  return real ? '<span class="badge badge-b">ASLI BHAV</span>' : '<span class="badge badge-a">NAKLI DAAM</span>';
+}
 function renderClosedRow(t) {
   const pnl = num(t.pnl);
   const invested = num(t.entry_price) * Math.max(1, num(t.qty || 1));
-  return `<div class="row-item" data-tid="${esc(t.id)}" data-closed="1"><div><div style="font-weight:700;">${esc(t.symbol)} <span class="muted">x${esc(t.qty)}</span></div><div class="muted">${esc(t.exit_reason || "CLOSED")} • Inv ₹${Math.round(invested)} • Tap for detail</div></div><div style="text-align:right;"><div class="${pnl >= 0 ? "pos-green" : "pos-red"}" style="font-weight:800;">${signedMoney(pnl)}</div><div class="muted">${esc(t.exit_time)}</div></div></div>`;
+  return `<div class="row-item" data-tid="${esc(t.id)}" data-closed="1"><div><div style="font-weight:700;">${esc(t.symbol)} <span class="muted">x${esc(t.qty)}</span> ${sideBadge(t)} ${priceBadge(t)}</div><div class="muted">${esc(t.exit_reason || "CLOSED")} • Inv ₹${Math.round(invested)} • Tap for detail</div>${t.why ? `<div class="muted">Kyon: ${esc(t.why)}</div>` : ""}</div><div style="text-align:right;"><div class="${pnl >= 0 ? "pos-green" : "pos-red"}" style="font-weight:800;">${signedMoney(pnl)}</div><div class="muted">${esc(t.exit_time)}</div></div></div>`;
 }
 function renderOpenRow(p) {
   const pnl = num(p.pnl);
   const invested = num(p.entry_price) * Math.max(1, num(p.qty || 1));
-  const srcBadge = p.price_src === "NO_FEED" ? '<span class="badge badge-r">NO PRICE FEED</span>'
-    : (p.price_src === "SIMULATED" ? '<span class="badge badge-a">PAPER SIM</span>' : (p.price_src === "BROKER" ? '<span class="badge badge-g">LIVE LTP</span>' : ""));
-  return `<div class="row-item" data-tid="${esc(p.id)}" data-closed="0"><div><div style="font-weight:700;">${esc(p.symbol)} <span class="muted">x${esc(p.qty)}</span> ${srcBadge}</div><div class="muted">Entry ₹${money(p.entry_price)} | LTP ₹${money(p.ltp)} | Inv ₹${Math.round(invested)}</div><div class="muted">SL ₹${money(p.sl_price)} | Tgt ₹${money(p.target_price)}</div></div><div style="text-align:right;"><div class="${pnl >= 0 ? "pos-green" : "pos-red"}" style="font-weight:800;">${signedMoney(pnl)}</div><button class="btn btn-red btn-sm" style="margin-top:4px;" data-exit="${esc(p.id)}">Exit</button></div></div>`;
+  const srcBadge = sideBadge(p) + " " + priceBadge(p);
+  return `<div class="row-item" data-tid="${esc(p.id)}" data-closed="0"><div><div style="font-weight:700;">${esc(p.symbol)} <span class="muted">x${esc(p.qty)}</span> ${srcBadge}</div><div class="muted">Entry ₹${money(p.entry_price)} | LTP ₹${money(p.ltp)} | Inv ₹${Math.round(invested)}</div><div class="muted">SL ₹${money(p.sl_price)} | Tgt ₹${money(p.target_price)}</div>${p.why ? `<div class="muted">Kyon: ${esc(p.why)}</div>` : ""}</div><div style="text-align:right;"><div class="${pnl >= 0 ? "pos-green" : "pos-red"}" style="font-weight:800;">${signedMoney(pnl)}</div><button class="btn btn-red btn-sm" style="margin-top:4px;" data-exit="${esc(p.id)}">Exit</button></div></div>`;
 }
 function applyTickerChipChg(elId, val) {
   const el = $(elId);
@@ -1139,6 +1149,8 @@ async function refreshStatus() {
       $("setClose").value = /^\d{2}:\d{2}$/.test(s.market_close || "") ? s.market_close : "15:15";
       $("setAiRisk").checked = !!s.ai_dynamic_risk;
       $("set247").checked = !!s.allow_24x7;
+      $("setRealPaper").checked = s.paper_real_price !== false;
+      if (typeof s.ai_auditor_on === "boolean") { $("geminiToggle").checked = s.ai_auditor_on; toggleGeminiCloud(false); }
       $("setNews").checked = !!s.news_guard;
       $("setBe").checked = s.breakeven_lock !== false;
     }
@@ -1206,6 +1218,7 @@ async function saveRisk() {
     market_close: $("setClose").value,
     ai_dynamic_risk: $("setAiRisk").checked,
     allow_24x7: $("set247").checked,
+    paper_real_price: $("setRealPaper").checked,
     news_guard: $("setNews").checked,
     breakeven_lock: $("setBe").checked
   };
