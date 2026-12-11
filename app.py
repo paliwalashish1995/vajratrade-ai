@@ -5,6 +5,7 @@ from functools import wraps
 import gzip
 import hashlib
 import hmac
+import inspect
 import json
 import os
 import random
@@ -32,7 +33,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v2.9.5"
+APP_VERSION = "v2.9.7"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -616,7 +617,9 @@ def feed_watchdog_loop():
                 FEED_GEN["n"] += 1
                 FEED_DIAG["restarts"] += 1
                 FEED_DIAG["beat"] = time.time()
-                threading.Thread(target=real_market_data_loop, args=(FEED_GEN["n"],), daemon=True).start()
+                t = threading.Thread(target=real_market_data_loop, args=(FEED_GEN["n"],), daemon=True, name="vt-feed")
+                t.start()
+                _BG["threads"]["feed"] = t
                 _safe_log(f"Feed loop atka tha (step: {stuck_at}) — watchdog ne naya loop chalu kiya (#{FEED_DIAG['restarts']}).", "WARN")
         except Exception as e:
             print(f"Watchdog error: {e}")
@@ -762,7 +765,7 @@ def _close_position(p, mode, brokers, reason, closed):
     return True
 
 
-                                      
+
 
 def close_all_locked(mode, brokers, reason):
     closed = db_get("closed_trades", [])
@@ -1012,6 +1015,7 @@ def step_engine_locked():
 def cloud_trading_loop():
     while True:
         time.sleep(1.0)
+        runtime["engine_beat"] = time.time()
         try:
             with state_lock:
                 step_engine_locked()
@@ -1065,15 +1069,37 @@ def scrip_master_loop():
         time.sleep(wait)
 
 
-ENGINE_OWNER = _acquire_engine_lock()
-if ENGINE_OWNER:
-    threading.Thread(target=scrip_master_loop, daemon=True).start()
-    FEED_DIAG["beat"] = time.time()
-    threading.Thread(target=real_market_data_loop, args=(0,), daemon=True).start()
-    threading.Thread(target=feed_watchdog_loop, daemon=True).start()
-    threading.Thread(target=cloud_trading_loop, daemon=True).start()
-else:
-    print("Engine lock dusre worker ke paas hai — is worker me trading loop band. Render par --workers 1 rakhein.")
+# Background kaam (feed, watchdog, engine, scrip) import par NAHI, balki asli worker process me
+# pehli request par shuru hote hain. Gunicorn --preload / fork me threads naye process me nahi jaate —
+# isi wajah se pehle feed "Step: yahoo" par jam jata tha aur watchdog bhi nahi chalta tha.
+ENGINE_OWNER = False
+_BG = {"pid": None, "threads": {}}
+_bg_lock = threading.Lock()
+
+
+def ensure_background_threads():
+    global ENGINE_OWNER
+    pid = os.getpid()
+    if _BG["pid"] == pid:
+        return
+    with _bg_lock:
+        if _BG["pid"] == pid:
+            return
+        _BG["pid"] = pid
+        ENGINE_OWNER = _acquire_engine_lock()
+        if not ENGINE_OWNER:
+            print("Engine lock dusre worker ke paas hai — is worker me trading loop band. Render par --workers 1 rakhein.")
+            return
+        FEED_GEN["n"] += 1
+        FEED_DIAG.update(stage="start", beat=time.time(), yahoo="--", nse="--")
+        for name, fn, args in (("scrip", scrip_master_loop, ()), ("feed", real_market_data_loop, (FEED_GEN["n"],)),
+                               ("watchdog", feed_watchdog_loop, ()), ("engine", cloud_trading_loop, ())):
+            t = threading.Thread(target=fn, args=args, daemon=True, name=f"vt-{name}")
+            t.start()
+            _BG["threads"][name] = t
+        _safe_log(f"Background engine chalu (worker pid {pid}): feed, watchdog, auto-engine.", "SUCCESS")
+
+
 
 
 # ---------------------------------------------------------------- SECURITY MIDDLEWARE
@@ -1097,14 +1123,17 @@ def rate_limited(bucket, limit, window):
 
 
 @app.before_request
+def _start_bg():
+    ensure_background_threads()
+
+
+@app.before_request
 def security_guard():
     if request.method in ("POST", "PUT", "DELETE", "PATCH") and request.path.startswith("/api/"):
         if request.headers.get("X-Requested-With") != "VajraTrade":
             return jsonify({"error": "Blocked: invalid request origin."}), 403
         if rate_limited("api_write", 60, 60):
             return jsonify({"error": "Bahut zyada requests. 1 minute ruk kar try karein."}), 429
-
-
 
 
 @app.after_request
@@ -1418,6 +1447,8 @@ def api_status():
         })
 
 
+
+
 @app.route("/api/manual/order", methods=["POST"])
 @auth_required
 def api_manual_order():
@@ -1434,8 +1465,6 @@ def api_manual_order():
         return jsonify({"error": f"Quantity 1 se {LOT_MAP[inst] * 20} ke beech rakhein."}), 400
     if db_get("settings", DEFAULT_SETTINGS).get("mode") != "LIVE" and qty % LOT_MAP[inst] != 0:
         return jsonify({"error": f"{inst} ki quantity {LOT_MAP[inst]} ke multiple me honi chahiye (1 lot = {LOT_MAP[inst]})."}), 400
-
-
 
     with state_lock:
         now_ts = time.time()
@@ -1680,14 +1709,199 @@ def api_agent_signal():
         return jsonify({"ok": True, "signal": sig})
 
 
+# ---------------------------------------------------------------- AI AGENT: HEALTH CHECKS
+# Har check: id, area, status (OK/WARN/FAIL), detail, hint. Koi key, P&L ya client ID isme nahi jata.
+def _chk(out, cid, area, status, detail, hint=""):
+    out.append({"id": cid, "area": area, "status": status, "detail": str(detail)[:200], "hint": str(hint)[:220]})
+
+
+def run_health_checks(client=None):
+    client = client or {}
+    out, now = [], time.time()
+    s = db_get("settings", DEFAULT_SETTINGS)
+    brokers = db_get("brokers", DEFAULT_BROKERS)
+    mode = s.get("mode", "PAPER")
+
+    # 1. Background engine
+    alive = {k: t.is_alive() for k, t in _BG.get("threads", {}).items()}
+    if not ENGINE_OWNER:
+        _chk(out, "engine_owner", "Server", "FAIL", "Is worker ke paas engine lock nahi (multi-worker?)",
+             "Render Start Command: gunicorn app:app --workers 1 --threads 8 --timeout 120")
+    elif alive and all(alive.values()):
+        _chk(out, "bg_threads", "Server", "OK", "Background threads chal rahe: " + ", ".join(alive))
+    else:
+        dead = [k for k, v in alive.items() if not v] or ["sab"]
+        _chk(out, "bg_threads", "Server", "FAIL", "Band threads: " + ", ".join(dead),
+             "App restart karein (Render > Manual Deploy). Phir bhi ho to logs bhejein.")
+
+    # 2. Trading loop heartbeat
+    eb = runtime.get("engine_beat", 0.0)
+    if not eb:
+        _chk(out, "engine_loop", "Engine", "WARN", "Auto-engine loop ka abhi tak beat nahi aaya", "1-2 min ruk kar dobara audit karein.")
+    elif now - eb > 10:
+        _chk(out, "engine_loop", "Engine", "FAIL", f"Auto-engine loop {int(now - eb)}s se ruka hai", "Server restart karein; logs me 'Trading loop error' dekhein.")
+    else:
+        _chk(out, "engine_loop", "Engine", "OK", "Auto-engine har second chal raha hai")
+
+    # 3. Market feed
+    lf = runtime.get("last_market_fetch_ts") or 0.0
+    age = int(now - (lf if lf > 0 else APP_START_TS))
+    diag = f"Yahoo: {FEED_DIAG.get('yahoo')} | NSE: {FEED_DIAG.get('nse')} | Step: {FEED_DIAG.get('stage')} | Restart: {FEED_DIAG.get('restarts', 0)}"
+    if age <= 45:
+        _chk(out, "feed_age", "Market Feed", "OK", f"Feed {age}s purana ({runtime.get('market_source')})")
+    elif age <= 90:
+        _chk(out, "feed_age", "Market Feed", "WARN", f"Feed {age}s purana — {diag}", "Yahoo dheema hai; 🔄 Sync Feed dabayein.")
+    else:
+        _chk(out, "feed_age", "Market Feed", "FAIL", f"Feed {age}s purana — {diag}",
+             "Yahoo HTTP 429 = Render IP block (kuch der baad khulega); TIMEOUT = network; Step atka = thread issue.")
+    if FEED_DIAG.get("restarts", 0) >= 3:
+        _chk(out, "feed_restarts", "Market Feed", "WARN", f"Watchdog ne feed {FEED_DIAG['restarts']} baar restart kiya", "Yahoo/NSE bar-bar atak raha hai.")
+    sx = runtime["ticks"].get("SENSEX")
+    if lf and sx == 84219.45:
+        _chk(out, "sensex_feed", "Market Feed", "WARN", "SENSEX abhi bhi default daam par hai", "Yahoo ^BSESN nahi mil raha; SENSEX trade se bachein.")
+
+
+
+    # 4. Storage & security
+    if fs_db:
+        _chk(out, "db", "Storage", "OK", "Firebase DB connected")
+    else:
+        _chk(out, "db", "Storage", "WARN", "SQLite chal raha hai — Render restart par data mit sakta hai", "Render env me FIREBASE_KEY check karein.")
+    _chk(out, "encryption", "Security", "OK" if _fernet else "FAIL",
+         "Broker key encryption ON" if _fernet else "Encryption OFF", "" if _fernet else "requirements.txt me cryptography daalein.")
+    for env, label in (("SECRET_KEY", "Session key"), ("BROKER_ENC_KEY", "Broker encryption key")):
+        if os.environ.get(env, "").strip():
+            _chk(out, "env_" + env.lower(), "Security", "OK", f"{label} ({env}) set hai")
+        else:
+            _chk(out, "env_" + env.lower(), "Security", "WARN", f"{env} Render env me set nahi", f"Render > Environment me {env} jodein (40+ akshar).")
+
+    # 5. Kotak / LIVE readiness
+    kotak = [b for b in brokers if str(b.get("broker_type", "")).upper() == "KOTAK_NEO"]
+    k_on = [b for b in kotak if b.get("trade_permission")]
+    if not kotak:
+        _chk(out, "kotak", "Kotak LIVE", "WARN", "Kotak demat juda nahi", "Demat tab me Kotak Neo jodein (sirf LIVE ke liye zaroori).")
+    elif not k_on:
+        _chk(out, "kotak", "Kotak LIVE", "WARN", "Kotak juda hai par OFF hai", "LIVE se pehle Demat tab me ON karein.")
+    elif not any(b.get("verified") for b in k_on):
+        _chk(out, "kotak", "Kotak LIVE", "FAIL", "Kotak ON hai par login verify nahi hua", "Demat tab me 'Test Login' dabayein; TOTP secret check karein.")
+    else:
+        _chk(out, "kotak", "Kotak LIVE", "OK", "Kotak ON + VERIFIED")
+    if k_on:
+        _chk(out, "scrip", "Kotak LIVE", "OK" if SCRIP_STATUS.get("ok") else "FAIL", SCRIP_STATUS.get("msg", "--"),
+             "" if SCRIP_STATUS.get("ok") else "Kotak scrip master load nahi hua — Render outbound IP Kotak API dashboard me whitelist hai?")
+    if mode == "LIVE":
+        ready = bool(k_on) and SCRIP_STATUS.get("ok") and age <= 90
+        _chk(out, "live_ready", "Safety", "OK" if ready else "FAIL",
+             "LIVE mode: sab taiyar" if ready else "LIVE mode ON hai par Kotak/Scrip/Feed taiyar nahi",
+             "" if ready else "Turant PAPER par wapas jayein jab tak sab ✅ na ho.")
+        if runtime.get("auto_armed") and not ready:
+            _chk(out, "live_auto", "Safety", "FAIL", "LIVE + Auto-Mode ON, par system taiyar nahi", "Auto-Mode STOP karein.")
+    if any(p.get("price_src") == "NO_FEED" for p in runtime.get("open_positions", [])):
+        _chk(out, "live_nofeed", "Safety", "FAIL", "Kisi LIVE position ka asli LTP nahi aa raha", "Broker app me SL khud lagayein.")
+
+    # 6. Settings sanity
+    cap, ml = float(s.get("daily_capital", 0) or 0), float(s.get("daily_max_loss", 0) or 0)
+    if cap and ml / cap > 0.2:
+        _chk(out, "risk_maxloss", "Risk", "WARN", f"Max loss capital ka {int(ml / cap * 100)}% hai", "Aam taur par 5-10% rakha jata hai.")
+    else:
+        _chk(out, "risk_maxloss", "Risk", "OK", "Max loss capital ke andar")
+    if float(s.get("stop_loss_pct", 6)) > 20:
+        _chk(out, "risk_sl", "Risk", "WARN", f"Stop-loss {s.get('stop_loss_pct')}% bahut bada hai", "Options me 5-10% SL aam hai.")
+
+    # 7. Logs
+    errs = [l for l in runtime["logs"] if l.get("level") == "ERROR"]
+    if errs:
+        _chk(out, "log_errors", "Logs", "WARN", f"{len(errs)} ERROR log — aakhri: {errs[0]['msg'][:120]}", "Upar wali error line padhein.")
+    else:
+        _chk(out, "log_errors", "Logs", "OK", "Logs me koi ERROR nahi")
+
+    # 8. AI / Auto-commit config
+    _chk(out, "ai_keys", "AI Agent", "OK" if (os.environ.get("GEMINI_API_KEY") or os.environ.get("CLAUDE_API_KEY")) else "WARN",
+         ("AI key: " + ", ".join(k for k, e in (("Gemini", "GEMINI_API_KEY"), ("Claude", "CLAUDE_API_KEY"), ("Vertex", "VERTEX_AI_TOKEN")) if os.environ.get(e)))
+         if any(os.environ.get(e) for e in ("GEMINI_API_KEY", "CLAUDE_API_KEY", "VERTEX_AI_TOKEN")) else "Koi AI key set nahi",
+         "Render env me GEMINI_API_KEY ya CLAUDE_API_KEY jodein.")
+    _chk(out, "autocommit", "AI Agent", "OK" if os.environ.get("GITHUB_TOKEN") else "WARN",
+         "GitHub Auto-Commit taiyar" if os.environ.get("GITHUB_TOKEN") else "GITHUB_TOKEN set nahi", "Render env me GITHUB_TOKEN jodein.")
+
+    # 9. Client (APK/WebView) checks
+    if client:
+        cv = str(client.get("app_version", ""))[:20]
+        if cv and cv != APP_VERSION:
+            _chk(out, "version_sync", "APK/UI", "WARN", f"UI {cv} hai, server {APP_VERSION}", "templates/index.html purana hai ya cache — app band karke kholein.")
+        else:
+            _chk(out, "version_sync", "APK/UI", "OK", f"UI aur server dono {APP_VERSION}")
+        if client.get("chart_lib") is False:
+            _chk(out, "chart_lib", "APK/UI", "FAIL", "Chart library load nahi hui", "Internet/unpkg block; chart DEMO dikhega.")
+        if client.get("storage_ok") is False:
+            _chk(out, "storage", "APK/UI", "WARN", "WebView localStorage band hai", "Settings yaad nahi rahengi; Capacitor me domStorage ON karein.")
+        lat = client.get("api_latency_ms")
+        if isinstance(lat, (int, float)):
+            _chk(out, "latency", "APK/UI", "OK" if lat < 1500 else "WARN", f"Server jawab {int(lat)} ms me",
+                 "" if lat < 1500 else "Server dheema (Free plan / door region).")
+        if client.get("online") is False:
+            _chk(out, "online", "APK/UI", "FAIL", "Phone offline hai", "Internet check karein.")
+    return out
+
+
+def _summary(checks):
+    return {k: sum(1 for c in checks if c["status"] == k) for k in ("OK", "WARN", "FAIL")}
+
+
+# Kami wale area ka asli code AI ko diya jata hai taaki wo fix-code bana sake (koi key/data nahi, sirf code).
+_AREA_CODE = {
+    "Server": ("ensure_background_threads", "feed_watchdog_loop"),
+    "Engine": ("cloud_trading_loop",),
+    "Market Feed": ("fetch_yahoo_quote", "sync_market_data_once", "real_market_data_loop"),
+    "Kotak LIVE": ("scrip_master_loop",),
+    "Storage": ("db_get", "db_set"),
+    "Risk": ("api_settings",),
+}
+
+
+def _code_context(checks, limit=7000):
+    areas = [c["area"] for c in checks if c["status"] != "OK"]
+    chunks, used, seen = [], 0, set()
+    for area in areas:
+        for fn_name in _AREA_CODE.get(area, ()):
+            if fn_name in seen:
+                continue
+            seen.add(fn_name)
+            fn = globals().get(fn_name)
+            if not fn:
+                continue
+            try:
+                src = inspect.getsource(fn)
+            except (OSError, TypeError):
+                continue
+            src = src[:2500]
+            if used + len(src) > limit:
+                return "\n\n".join(chunks)
+            chunks.append(f"# --- app.py: {fn_name} ---\n{src}")
+            used += len(src)
+    return "\n\n".join(chunks)
+
+
+@app.route("/api/agent/health", methods=["GET", "POST"])
+@auth_required
+def api_agent_health():
+    client = (request.json or {}).get("client") if request.method == "POST" else None
+    checks = run_health_checks(client)
+    return jsonify({"ok": True, "version": APP_VERSION, "checks": checks, "summary": _summary(checks),
+                    "ai_keys": {"gemini": bool(os.environ.get("GEMINI_API_KEY")), "claude": bool(os.environ.get("CLAUDE_API_KEY")),
+                                "vertex": bool(os.environ.get("VERTEX_AI_TOKEN"))}})
+
+
 @app.route("/api/agent/audit", methods=["POST"])
 @auth_required
 def api_agent_audit():
+    if rate_limited("ai_audit", 6, 300):
+        return jsonify({"ok": False, "error": "5 minute me max 6 AI audit (free quota bachane ke liye)."}), 429
     data = request.json or {}
     enabled = bool(data.get("gemini_connected", False))
     provider = str(data.get("provider", "gemini_ai")).strip()
     if provider not in ("gemini_ai", "gemini_cloud", "claude_ai"):
         provider = "gemini_ai"
+    checks = run_health_checks(data.get("client") if isinstance(data.get("client"), dict) else None)
     with state_lock:
         vix = runtime["market_intel"].get("india_vix") or 14.0
         meta = {
@@ -1698,8 +1912,13 @@ def api_agent_audit():
             "keep_alive_active": True,
             "auto_armed": runtime["auto_armed"],
             "vix_level": "HIGH" if vix >= 18 else "NORMAL",
+            "checks": checks,
+            "code_context": _code_context(checks),
         }
-    return jsonify(VajraMultiRoleAgent.run_cloud_audit(enabled, provider, meta))
+    res = VajraMultiRoleAgent.run_cloud_audit(enabled, provider, meta)
+    res["checks"] = checks
+    res["summary"] = _summary(checks)
+    return jsonify(res)
 
 
 COMMIT_ALLOWED = ("ai_agent.py", "app.py", "templates/index.html", "broker_engine.py")
@@ -1754,8 +1973,6 @@ def api_agent_autocommit():
     return jsonify(res)
 
 
-
-
 @app.route("/api/brokers/test", methods=["POST"])
 @auth_required
 def api_test_broker():
@@ -1779,5 +1996,6 @@ def api_test_broker():
 
 
 if __name__ == "__main__":
+    ensure_background_threads()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), debug=False)
 
