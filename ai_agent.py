@@ -172,7 +172,7 @@ class VajraMultiRoleAgent:
         return {"ok": True, "provider": "Local Agent", "report": head + body}
 
     @staticmethod
-    def _gemini(prompt: str, structured: bool = False):
+    def _gemini(prompt: str, structured: bool = False, schema: dict = None):
         key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not key:
             return None, "GEMINI_API_KEY set nahi"
@@ -192,13 +192,13 @@ class VajraMultiRoleAgent:
             last = "Gemini se jawab nahi mila"
             for name in names[:3]:
                 gen = {"maxOutputTokens": 8192, "temperature": 0.2}
-                if structured:
+                if structured or schema:
                     # JSON form me jawab: model "WAIT... look..." jaisi soch output me nahi likh pata
-                    gen.update(responseMimeType="application/json", responseSchema=_BUG_SCHEMA)
+                    gen.update(responseMimeType="application/json", responseSchema=schema or _BUG_SCHEMA)
                 r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/{name}:generateContent",
                                   headers=hdr, json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen},
                                   timeout=75)
-                if r.status_code == 400 and structured:
+                if r.status_code == 400 and (structured or schema):
                     # Kuch purane model JSON schema nahi samajhte — saade text me dobara poochho
                     gen.pop("responseMimeType", None)
                     gen.pop("responseSchema", None)
@@ -209,7 +209,7 @@ class VajraMultiRoleAgent:
                     cands = (r.json() or {}).get("candidates") or []
                     parts = ((cands[0] if cands else {}).get("content") or {}).get("parts") or []
                     txt = "".join(x.get("text", "") for x in parts if isinstance(x, dict) and not x.get("thought")).strip()
-                    if txt and "responseSchema" in gen:
+                    if txt and "responseSchema" in gen and not schema:
                         txt = _bugs_to_text(txt)
                     if txt and str((cands[0] if cands else {}).get("finishReason", "")).upper() == "MAX_TOKENS":
                         # "Soch" (thinking) me token khatam hone par jawab beech me kat jata hai — user ko saaf batao
@@ -284,6 +284,104 @@ class VajraMultiRoleAgent:
                     "report": f"🛠️ {label} — kamiyan aur fix-code:\n\n{text}\n\n⚠️ AI ka code lagane se pehle dhyan se padhein; galat ho sakta hai."}
         # Cloud na mile to local report — har kami ka hal phir bhi milega
         return VajraMultiRoleAgent._offline_report(provider, p, note=f"AI nahi mila ({text})")
+
+    # ------------------------------------------------------------ SUPER ANALYST: MARKET VIEW
+    @staticmethod
+    def _parse_json(txt):
+        try:
+            return json.loads(txt)
+        except (ValueError, TypeError):
+            m = re.search(r"\{.*\}", str(txt or ""), re.S)
+            if m:
+                try:
+                    return json.loads(m.group(0))
+                except ValueError:
+                    return None
+        return None
+
+    @staticmethod
+    def market_view(ctx: dict) -> dict:
+        """Analyst ke asli data ka saaf Hinglish saar. Sirf data ka matlab — koi pakki salah/guarantee nahi."""
+        snap = ctx.get("analyst") or {}
+        lines = []
+        for sym, d in (snap.get("idx") or {}).items():
+            if not d:
+                continue
+            dec = d.get("decision") or {}
+            t = d.get("tech") or {}
+            lines.append(f"{sym}: spot {d.get('spot')}, PCR {d.get('pcr')}, MaxPain {d.get('max_pain')}, Support {d.get('support')}, "
+                         f"Resistance {d.get('resistance')}, CE OI chg {d.get('ce_oi_chg')}, PE OI chg {d.get('pe_oi_chg')}, ATM IV {d.get('atm_iv')}, "
+                         f"EMA9 {t.get('ema9')}, EMA21 {t.get('ema21')}, RSI {t.get('rsi')}, app-score {dec.get('score')} ({dec.get('dir')})")
+        fii = snap.get("fii") or {}
+        board = ", ".join(f"{b['id']} {b['w']}/{b['n']}" for b in (snap.get("scoreboard") or []) if b.get("n"))
+        prompt = (
+            "You are an Indian index-options market data analyst. Explain what the DATA below shows, in simple Hinglish "
+            "(Hindi in Roman script). Do not give guaranteed predictions or personal investment advice; describe bias, key levels and risks. "
+            "Be concise. Do not think aloud.\n\n"
+            f"Index data:\n" + "\n".join(lines) + "\n"
+            f"FII net: {fii.get('fii')} cr, DII net: {fii.get('dii')} cr ({fii.get('date')})\n"
+            f"India VIX: {ctx.get('vix')}, GIFT NIFTY: {ctx.get('gift')}\n"
+            f"Day change %: {ctx.get('chg')}\nNews: {ctx.get('news')}\n"
+            f"Signal scoreboard (wins/total, 15-min): {board or 'abhi data kam'}\n"
+        )
+        schema = {"type": "OBJECT", "properties": {
+            "bias": {"type": "STRING"}, "summary": {"type": "STRING"},
+            "levels": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "bull_points": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "bear_points": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "risk": {"type": "STRING"}}, "required": ["bias", "summary"]}
+        label, txt = VajraMultiRoleAgent._gemini(prompt, schema=schema) if lines else (None, "Analyst data abhi nahi")
+        data = VajraMultiRoleAgent._parse_json(txt) if label else None
+        if not data:
+            # Local saar — AI na ho tab bhi asli data dikhe
+            out = ["🧠 Local Analyst (AI nahi mila: " + str(txt)[:80] + ")"]
+            for sym, d in (snap.get("idx") or {}).items():
+                dec = (d or {}).get("decision") or {}
+                if d:
+                    out.append(f"• {sym}: {dec.get('dir', 'WAIT')} {dec.get('conf', 0)}% — {dec.get('why', '')} | S {d.get('support')} / R {d.get('resistance')} | Max Pain {d.get('max_pain')}")
+            out.append("\n(Ye data ka saar hai, investment advice nahi.)")
+            return {"ok": True, "report": "\n".join(out)}
+        rep_lines = [f"🧠 {label} — Market View", f"Bias: {data.get('bias', '--')}", str(data.get("summary", ""))]
+        if data.get("levels"):
+            rep_lines.append("📍 Levels: " + " | ".join(map(str, data["levels"][:6])))
+        if data.get("bull_points"):
+            rep_lines.append("🟢 Tezi ke paksh me:\n- " + "\n- ".join(map(str, data["bull_points"][:4])))
+        if data.get("bear_points"):
+            rep_lines.append("🔴 Mandi ke paksh me:\n- " + "\n- ".join(map(str, data["bear_points"][:4])))
+        if data.get("risk"):
+            rep_lines.append("⚠️ Jokhim: " + str(data["risk"]))
+        rep_lines.append("\n(AI ka data-saar hai, investment advice nahi. Faisla khud karein.)")
+        return {"ok": True, "report": "\n\n".join(rep_lines)}
+
+    # ------------------------------------------------------------ FEATURE ADVISOR
+    @staticmethod
+    def feature_advisor(ctx: dict) -> dict:
+        """App me kaunse naye fetcher/suvidha judne chahiye — sirf sujhav, khud code commit nahi karta."""
+        prompt = (
+            "You are a product engineer for an Indian retail index-options auto-trading app (NSE/BSE, Kotak Neo API, Flask, Render free tier). "
+            "Given the CURRENT features and signal scoreboard, suggest up to 6 NEW data fetchers or features that would most improve "
+            "trade decisions or safety. Only use legal, public or broker-API data sources (no scraping of paid/private services, no login bypass). "
+            "Prefer things feasible on a free server. Reply in short Hinglish. Do not think aloud.\n\n"
+            "Current features:\n- " + "\n- ".join(ctx.get("features") or []) +
+            f"\n\nSignal scoreboard: {ctx.get('scoreboard')}\nAnalyst status: {ctx.get('analyst_msg')}\nVersion: {ctx.get('version')}\n"
+        )
+        schema = {"type": "OBJECT", "properties": {"ideas": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+            "title": {"type": "STRING"}, "why": {"type": "STRING"}, "data_source": {"type": "STRING"},
+            "effort": {"type": "STRING", "enum": ["LOW", "MEDIUM", "HIGH"]}}, "required": ["title", "why"]}}}, "required": ["ideas"]}
+        label, txt = VajraMultiRoleAgent._gemini(prompt, schema=schema)
+        data = VajraMultiRoleAgent._parse_json(txt) if label else None
+        if not data or not data.get("ideas"):
+            return {"ok": True, "report": "💡 Feature Advisor (AI nahi mila: " + str(txt)[:80] + ")\n\nLocal sujhav:\n"
+                    "• Futures OI build-up (long/short build-up) — NSE derivatives data\n"
+                    "• Expiry-day alag niyam (theta tez) — expiry ke din chhota target\n"
+                    "• Telegram par har trade ka alert — pehle se OTP bot hai\n"
+                    "• Signal Scoreboard ke hisaab se kamzor signal apne aap band"}
+        out = [f"💡 {label} — Naye fetcher/suvidha ke sujhav:"]
+        for i, it in enumerate(data["ideas"][:6], 1):
+            out.append(f"\n{i}. {it.get('title', '')}  [{it.get('effort', '?')}]\n   Kyon: {it.get('why', '')}"
+                       + (f"\n   Data: {it.get('data_source')}" if it.get("data_source") else ""))
+        out.append("\n\nJo pasand aaye wo mujhe (Claude) batayein — main code bana dunga.")
+        return {"ok": True, "report": "\n".join(out)}
 
     # ------------------------------------------------------------ GUARDED AUTO-COMMIT
     @staticmethod
