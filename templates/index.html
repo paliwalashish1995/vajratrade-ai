@@ -157,6 +157,7 @@
       </div>
     </div>
     <div class="ticker">
+      <div class="tick-chip" title="GIFT NIFTY (NSE IX) — market khulne se pehle ka andaza">GIFT <b id="tGift">--</b> <span id="cGift"></span></div>
       <div class="tick-chip" onclick="openIndexFetcherAndChart('NIFTY')">NIFTY <b id="tNifty">--</b> <span id="cNifty"></span></div>
       <div class="tick-chip" onclick="openIndexFetcherAndChart('BANKNIFTY')">BANKNIFTY <b id="tBank">--</b> <span id="cBank"></span></div>
       <div class="tick-chip" onclick="openIndexFetcherAndChart('FINNIFTY')">FINNIFTY <b id="tFin">--</b> <span id="cFin"></span></div>
@@ -188,7 +189,6 @@
         <button id="btnSettingsToggle" class="btn btn-blue" onclick="toggleAppSettingsPanel()">⚙️ Settings</button>
         <button class="btn btn-dark" onclick="resetDay()">🔄 Reset Day</button>
       </div>
-
 
 
       <div id="appSettingsPanel" class="sub-panel hidden">
@@ -370,7 +370,7 @@
 
   <div id="tab-profile" class="wrap hidden">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v2.9.7</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v2.9.8</span></div>
       <div class="row-item" onclick="event.stopPropagation()">
         <div><div id="profName" style="font-weight:700; font-size:15px;">Trader</div><div class="muted">VajraTrade Pro AI • Cloud Synced</div></div>
         <button class="btn btn-dark btn-sm" onclick="logout()">Logout</button>
@@ -415,7 +415,6 @@
     </div>
 
 
-                                                                      
     <div class="card">
       <div class="card-title"><span data-i18n="sec_title">🔐 Security Center</span><span class="badge badge-b">PIN + OTP</span></div>
       <div class="grid2">
@@ -427,7 +426,7 @@
     </div>
 
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v2.9.7</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v2.9.8</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -451,7 +450,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v2.9.7";
+const APP_VERSION = "v2.9.8";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "chart", "risk", "demat", "profile"];
@@ -683,7 +682,6 @@ function openTradeDetail(tradeId, isClosed) {
 function closeTradeModal() { $("tradeModal").classList.add("hidden"); }
 
 
-  
 function speakAlert(msg) {
   try {
     if (localStorage.getItem("vt_voice") === "0") return;
@@ -971,7 +969,6 @@ function switchTab(t, dir=0) {
 }
 
 
-  
 function setupSwipeNavigation() {
   const appEl = $("mainApp");
   if (!appEl) return;
@@ -1062,7 +1059,8 @@ async function refreshStatus() {
       }
     }
     const ageVal = (typeof d.feed_age_sec === "number" && d.feed_age_sec >= 0 && d.feed_age_sec < 86400) ? `${d.feed_age_sec}s` : "--";
-    setText("kotakFeedMeta", `Feed: ${d.market_source || "--"} • Age: ${ageVal} • ${d.server_time || "--"}`);
+    const mkt = d.market_open === false ? " • Market BAND (pichla bhav)" : ((d.nifty_frozen_sec || 0) > 180 ? " • ⚠️ Bhav ruka" : "");
+    setText("kotakFeedMeta", `Feed: ${d.market_source || "--"} • Age: ${ageVal} • ${d.server_time || "--"}${mkt}`);
 
     if (d.scrip_status) {
       const sb = $("scripBox");
@@ -1074,6 +1072,9 @@ async function refreshStatus() {
     setText("tBank", ticks.BANKNIFTY ? money(ticks.BANKNIFTY) : "--");
     setText("tFin", ticks.FINNIFTY ? money(ticks.FINNIFTY) : "--");
     setText("tSensex", ticks.SENSEX ? money(ticks.SENSEX) : "--");
+    const g = d.gift || {};
+    setText("tGift", g.fresh && g.ltp ? money(g.ltp) : "--");
+    if (g.fresh && g.pct !== null && g.pct !== undefined) applyTickerChipChg("cGift", g.pct); else setText("cGift", "");
     const chgs = d.tick_changes || {};
     applyTickerChipChg("cNifty", chgs.NIFTY);
     applyTickerChipChg("cBank", chgs.BANKNIFTY);
@@ -1101,7 +1102,7 @@ async function refreshStatus() {
     mb.textContent = currentMode === "LIVE" ? "LIVE ORDER" : "PAPER";
     mb.className = "badge " + (currentMode === "LIVE" ? "badge-r" : "badge-a");
     const btnAuto = $("btnAuto");
-    btnAuto.textContent = isArmed ? `⏹ STOP AUTO-MODE (${d.status_text || "RUNNING"})` : "▶ ARM AUTO-MODE (ON)";
+    btnAuto.textContent = isArmed ? `⏹ STOP AUTO-MODE (${d.status_text || "RUNNING"})` : "▶ ARM AUTO-MODE";
     btnAuto.className = "btn " + (isArmed ? "btn-red" : "btn-green");
     const pnlEl = $("netPnl");
     pnlEl.textContent = signedMoney(d.total_pnl);
@@ -1217,7 +1218,6 @@ async function saveRisk() {
 }
 
 
-  
 let manualBusy = false;
 async function manualBuy(side) {
   if (manualBusy) return;
