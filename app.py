@@ -454,6 +454,7 @@ def fetch_nse_indices():
 # ---- GIFT NIFTY (NSE IX) — asli live bhav, sirf dikhane ke liye (trading NSE bhav par hi hoti hai)
 GIFT = {"ltp": None, "chg": None, "pct": None, "ts": "--", "at": 0.0, "msg": "abhi tak nahi aaya"}
 GIFT_URL = "https://www.nseindia.com/api/NextApi/apiClient?functionName=getGiftNifty"
+GIFT_HIST = [tuple(x) for x in (db_get("gift_hist", []) or []) if isinstance(x, (list, tuple)) and len(x) == 2]
 
 
 def _find_key(obj, key, depth=0):
@@ -501,6 +502,13 @@ def fetch_gift_nifty():
             return None
         GIFT.update(ltp=round(ltp, 2), chg=_num(g.get("daychange")), pct=_num(g.get("perchange")),
                     ts=str(g.get("timestmp") or "--")[:40], at=time.time(), msg="OK")
+        # GIFT ka candle chart koi free source nahi deta — app har minute ka bhav khud jama karke candle banata hai
+        if not GIFT_HIST or GIFT_HIST[-1][1] != GIFT["ltp"] or time.time() - GIFT_HIST[-1][0] > 240:
+            GIFT_HIST.append((int(time.time()), GIFT["ltp"]))
+            del GIFT_HIST[:-3000]
+            if time.time() - GIFT.get("saved", 0) > 600:
+                GIFT["saved"] = time.time()
+                db_set("gift_hist", GIFT_HIST[-3000:])
         return GIFT
     except Exception as e:
         GIFT["msg"] = type(e).__name__
@@ -1761,6 +1769,21 @@ def api_chart():
     range_map = {"5m": "5d", "15m": "5d", "1h": "1mo", "1d": "6mo"}
     if interval not in range_map:
         interval = "5m"
+    if sym == "GIFT":
+        step_sec = {"5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
+        buckets = {}
+        for ts, px in GIFT_HIST:
+            b = (ts + 19800) // step_sec * step_sec  # IST me candle
+            c = buckets.get(b)
+            if c is None:
+                buckets[b] = {"time": b, "open": px, "high": px, "low": px, "close": px}
+            else:
+                c["high"], c["low"], c["close"] = max(c["high"], px), min(c["low"], px), px
+        candles = [buckets[k] for k in sorted(buckets)][-300:]
+        if len(candles) < 2:
+            return jsonify({"ok": False, "error": "GIFT NIFTY ka chart data abhi jama ho raha hai (app har minute bhav le raha hai). Thodi der baad dekhein."})
+        return jsonify({"ok": True, "symbol": "GIFT", "candles": candles, "synthetic": False,
+                        "note": "GIFT candles app ke apne 1-minute data se (NSE IX, 5-10 min deri ho sakti hai)"})
     ysym = requests.utils.quote(map_yahoo_symbol(sym), safe="")
 
     for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
