@@ -77,6 +77,11 @@
   .code-wrap pre { background:#020617; border:1px solid #1e3a8a; border-radius:8px; padding:30px 10px 10px; overflow-x:auto; font-size:11px; line-height:1.45; white-space:pre; color:#e2e8f0; }
   .code-copy { position:absolute; top:4px; right:4px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:11px; padding:3px 8px; }
   .health-bar { cursor:pointer; }
+  /* Poora page select na ho — sirf report/log box ka text select ho (har box ka apna 📋 Copy bhi hai) */
+  body { -webkit-user-select:none; user-select:none; }
+  .ai-box, .log-box, #aiChecks, input, textarea, select, pre { -webkit-user-select:text; user-select:text; }
+  .copy-row { display:flex; justify-content:flex-end; margin:6px 0 -2px; }
+  .copy-row button { background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:8px; font-size:12px; padding:4px 10px; font-weight:700; }
   .menu-row { display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border-bottom:1px solid #1e293b; cursor:pointer; font-size:14px; font-weight:600; }
   .menu-row:active { background:#1e293b; }
   .menu-row small { font-weight:400; font-size:11px; }
@@ -1556,6 +1561,36 @@ $("manLots").addEventListener("input", () => renderIndexFetcherCard($("chartSym"
 $("pinModalInput").addEventListener("keydown", e => { if (e.key === "Enter") closePinModal(e.target.value); });
 $("authPin").addEventListener("keydown", e => { if (e.key === "Enter") submitPinAuth(); });
 
+// Har report/log box ke upar apna "📋 Copy" — sirf usi box ka text copy hota hai
+const COPY_BOXES = { anAi: "AI jawab", aiOutput: "Audit report", aiChecks: "Health jaanch", logBox: "Live logs" };
+function addCopyButtons() {
+  Object.entries(COPY_BOXES).forEach(([id, label]) => {
+    const el = $(id);
+    if (!el || el.previousElementSibling && el.previousElementSibling.classList.contains("copy-row")) return;
+    const row = document.createElement("div");
+    row.className = "copy-row";
+    row.innerHTML = `<button type="button" data-copybox="${id}">📋 Copy ${label}</button>`;
+    el.parentNode.insertBefore(row, el);
+    const sync = () => row.classList.toggle("hidden", el.classList.contains("hidden") || !el.textContent.trim());
+    sync();
+    new MutationObserver(sync).observe(el, { attributes: true, attributeFilter: ["class"], childList: true, subtree: true, characterData: true });
+  });
+}
+document.addEventListener("click", async e => {
+  const b = e.target.closest("[data-copybox]");
+  if (!b) return;
+  const el = $(b.getAttribute("data-copybox"));
+  const txt = el ? el.innerText.trim() : "";
+  const old = b.textContent;
+  try { await navigator.clipboard.writeText(txt); b.textContent = "✅ Copy ho gaya"; }
+  catch (err) {
+    const ta = document.createElement("textarea"); ta.value = txt; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); b.textContent = "✅ Copy ho gaya"; } catch (e2) { b.textContent = "❌ Copy nahi hua"; }
+    ta.remove();
+  }
+  setTimeout(() => { b.textContent = old; }, 2000);
+});
+addCopyButtons();
 setupSwipeNavigation();
 initAuth();
 </script>
