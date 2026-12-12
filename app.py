@@ -33,7 +33,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.0.1"
+APP_VERSION = "v3.1.0"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -247,6 +247,8 @@ DEFAULT_SETTINGS = {
     "trailing_sl_pct": 3.0,
     "breakeven_lock": True,
     "max_open_positions": 2,
+    "max_spread_pct": 3.0,
+    "expiry_cutoff": "14:00",
     "strategies": {
         "vwap_supertrend": {"name": "VWAP + Supertrend Momentum", "inst": "NIFTY", "lot": 65, "enabled": True},
         "oi_breakout": {"name": "Option Chain OI Breakout", "inst": "BANKNIFTY", "lot": 30, "enabled": True},
@@ -359,7 +361,7 @@ FEED_GEN = {"n": 0}
 _feed_times = {"extras": 0.0, "news": 0.0}
 
 INDEX_YAHOO = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "FINNIFTY": "NIFTY_FIN_SERVICE.NS", "SENSEX": "^BSESN"}
-EXTRA_YAHOO = {"VIX": "^INDIAVIX", "NAS": "^IXIC", "CRUDE": "CL=F", "USDINR": "INR=X"}
+EXTRA_YAHOO = {"VIX": "^INDIAVIX", "NAS": "^IXIC", "CRUDE": "CL=F", "USDINR": "INR=X", "NIKKEI": "^N225", "HANGSENG": "^HSI"}
 
 
 def map_yahoo_symbol(sym):
@@ -588,6 +590,7 @@ def sync_market_data_once(include_news=True):
     nifty_chg = updated_chgs.get("NIFTY")
     vix_p = (q.get("VIX") or nse_data.get("VIX") or (None, None))[0]
     nas_chg = (q.get("NAS") or (None, None))[1]
+    asia = [c for c in ((q.get("NIKKEI") or (None, None))[1], (q.get("HANGSENG") or (None, None))[1]) if c is not None]
     crude_p, crude_chg = q.get("CRUDE") or (None, None)
     usdinr_p = (q.get("USDINR") or (None, None))[0]
     news_items = []
@@ -630,6 +633,9 @@ def sync_market_data_once(include_news=True):
             mi["india_vix"] = vix_p
         if nas_chg is not None:
             mi["us_nasdaq"] = f"{'+' if nas_chg >= 0 else ''}{nas_chg}%"
+        if asia:
+            mi["asia_chg"] = round(sum(asia) / len(asia), 2)
+            mi["asia"] = f"Nikkei {(q.get('NIKKEI') or (0, 0))[1]:+}% • Hang Seng {(q.get('HANGSENG') or (0, 0))[1]:+}%"
         # Pehle yahan NIFTY ka % hi "GIFT NIFTY" likh diya jata tha (nakli). Ab sirf asli NSE IX bhav.
         if GIFT["ltp"] and time.time() - GIFT["at"] < 1200:
             gp = GIFT["pct"] or 0.0
@@ -788,7 +794,54 @@ SIGNALS = {
     "fii": "FII/DII net",
     "news": "News sentiment",
     "momentum": "Din ka momentum",
+    "heavy": "Heavyweights (HDFC, Reliance, ICICI...)",
+    "orb": "Opening Range Breakout (9:15-9:30)",
+    "breadth": "Advance/Decline (kitne share upar)",
+    "sector": "NIFTY-BANKNIFTY ek disha (sector sath)",
+    "mtf": "Bada trend (15m + 1h EMA)",
+    "asia": "Asian bazaar (Nikkei, Hang Seng)",
 }
+HEAVY = {  # index -> (Yahoo symbol, andazan weight)
+    "NIFTY": (("HDFCBANK.NS", 13), ("RELIANCE.NS", 9), ("ICICIBANK.NS", 9), ("INFY.NS", 5), ("BHARTIARTL.NS", 5)),
+    "BANKNIFTY": (("HDFCBANK.NS", 28), ("ICICIBANK.NS", 25), ("SBIN.NS", 9), ("KOTAKBANK.NS", 8), ("AXISBANK.NS", 8)),
+    "FINNIFTY": (("HDFCBANK.NS", 30), ("ICICIBANK.NS", 25), ("BAJFINANCE.NS", 7), ("SBIN.NS", 7), ("KOTAKBANK.NS", 6)),
+}
+BREADTH_NAME = {"NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY FINANCIAL SERVICES": "FINNIFTY"}
+FUNDS = {"net": None, "msg": "--", "at": 0.0}
+
+
+def fetch_heavyweights():
+    syms = sorted({y for v in HEAVY.values() for y, _w in v})
+    q = fast_quotes({y: y for y in syms})
+    out = {}
+    for idx, items in HEAVY.items():
+        got = [(q[y][1] or 0.0, w) for y, w in items if q.get(y)]
+        if len(got) >= 3:
+            tw = sum(w for _c, w in got)
+            out[idx] = {"chg": round(sum(c * w for c, w in got) / tw, 2), "up": sum(1 for c, _w in got if c > 0), "n": len(got)}
+    return out
+
+
+def fetch_breadth():
+    data, err = _nse_json("allIndices")
+    out = {}
+    for item in (data or {}).get("data", []) if isinstance(data, dict) else []:
+        k = BREADTH_NAME.get(item.get("index"))
+        if k:
+            adv, dec = _num(item.get("advances")) or 0, _num(item.get("declines")) or 0
+            if adv + dec > 0:
+                out[k] = {"adv": int(adv), "dec": int(dec), "ratio": round(adv / (adv + dec), 2)}
+    return out
+
+
+def expiry_today(sym):
+    exp = (ANALYST["idx"].get(sym) or {}).get("expiry")
+    if not exp:
+        return False
+    try:
+        return datetime.strptime(exp, "%d-%b-%Y").date() == now_ist().date()
+    except ValueError:
+        return False
 _PENDING = []  # scoreboard ke liye 15 min baad jaanchne wale signal
 
 
@@ -911,12 +964,39 @@ def fetch_tech(sym):
         r = _http.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{enc}?interval=5m&range=2d", timeout=(3, 5))
         if r.status_code != 200:
             return None
-        closes = [c for c in r.json()["chart"]["result"][0]["indicators"]["quote"][0]["close"] if c]
+        res = r.json()["chart"]["result"][0]
+        qt = res["indicators"]["quote"][0]
+        closes = [c for c in qt["close"] if c]
         if len(closes) < 30:
             return None
-        return {"ema9": round(_ema(closes[-60:], 9), 2), "ema21": round(_ema(closes[-60:], 21), 2), "rsi": _rsi(closes), "at": time.time()}
+        out = {"ema9": round(_ema(closes[-60:], 9), 2), "ema21": round(_ema(closes[-60:], 21), 2), "rsi": _rsi(closes), "at": time.time()}
+        # Opening Range: aaj ki pehli 3 candle (9:15-9:30 IST) ka High/Low
+        today = now_ist().date()
+        orb = [(h, l) for t, h, l in zip(res.get("timestamp") or [], qt.get("high") or [], qt.get("low") or [])
+               if h and l and datetime.fromtimestamp(t, IST).date() == today
+               and datetime.fromtimestamp(t, IST).strftime("%H:%M") < "09:30"]
+        if len(orb) >= 3 and now_ist().strftime("%H:%M") >= "09:30":
+            out["orh"], out["orl"] = round(max(h for h, _l in orb), 2), round(min(l for _h, l in orb), 2)
+        return out
     except Exception:
         return None
+
+
+def fetch_mtf(sym):
+    """15-minute aur 1-hour candle ka EMA 9/21 — 'bade trend ke saath trade'."""
+    out = {}
+    for iv, rng in (("15m", "5d"), ("60m", "1mo")):
+        try:
+            enc = requests.utils.quote(INDEX_YAHOO[sym], safe="")
+            r = _http.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{enc}?interval={iv}&range={rng}", timeout=(3, 5))
+            if r.status_code != 200:
+                continue
+            closes = [c for c in r.json()["chart"]["result"][0]["indicators"]["quote"][0]["close"] if c]
+            if len(closes) >= 25:
+                out[iv] = 1 if _ema(closes[-60:], 9) > _ema(closes[-60:], 21) else -1
+        except Exception:
+            continue
+    return out
 
 
 def _votes(sym, d, fii):
@@ -957,6 +1037,29 @@ def _votes(sym, d, fii):
     chg = float(runtime["tick_changes"].get(sym) or 0)
     v["momentum"] = 1 if chg >= 0.2 else (-1 if chg <= -0.2 else 0)
     why["momentum"] = f"Din {chg:+.2f}%"
+    hv = (ANALYST.get("heavy") or {}).get(sym)
+    if hv:
+        v["heavy"] = 1 if hv["chg"] >= 0.3 and hv["up"] >= 3 else (-1 if hv["chg"] <= -0.3 and hv["up"] <= hv["n"] - 3 else 0)
+        why["heavy"] = f"Heavyweights {hv['chg']:+.2f}% ({hv['up']}/{hv['n']} upar)"
+    if t.get("orh") and t.get("orl") and spot:
+        v["orb"] = 1 if spot > t["orh"] else (-1 if spot < t["orl"] else 0)
+        why["orb"] = f"ORB {'upar toda' if v['orb'] > 0 else ('neeche toda' if v['orb'] < 0 else 'range ke andar')} ({t['orl']}-{t['orh']})"
+    n_chg, b_chg = float(runtime["tick_changes"].get("NIFTY") or 0), float(runtime["tick_changes"].get("BANKNIFTY") or 0)
+    if abs(n_chg) >= 0.15 and abs(b_chg) >= 0.15:
+        v["sector"] = 1 if n_chg > 0 and b_chg > 0 else (-1 if n_chg < 0 and b_chg < 0 else 0)
+        why["sector"] = "NIFTY-BANKNIFTY sath" if v["sector"] else "NIFTY-BANKNIFTY ulte (bharosa kam)"
+    mt = (ANALYST.get("mtf") or {}).get(sym) or {}
+    if len(mt) == 2:
+        v["mtf"] = 1 if mt.get("15m") == 1 and mt.get("60m") == 1 else (-1 if mt.get("15m") == -1 and mt.get("60m") == -1 else 0)
+        why["mtf"] = "15m+1h trend upar" if v["mtf"] > 0 else ("15m+1h trend neeche" if v["mtf"] < 0 else "15m/1h trend alag")
+    ac = runtime["market_intel"].get("asia_chg")
+    if ac is not None:
+        v["asia"] = 1 if ac >= 0.5 else (-1 if ac <= -0.5 else 0)
+        why["asia"] = f"Asia {ac:+.2f}%"
+    br = (ANALYST.get("breadth") or {}).get(sym)
+    if br:
+        v["breadth"] = 1 if br["ratio"] >= 0.65 else (-1 if br["ratio"] <= 0.35 else 0)
+        why["breadth"] = f"A/D {br['adv']}/{br['dec']}"
     return v, why
 
 
@@ -1039,6 +1142,39 @@ def analyst_loop():
                 f, err = fetch_fii_dii()
                 if f:
                     ANALYST["fii"] = f
+            if now - ANALYST.get("heavy_at", 0) > (180 if is_open else 1800):
+                ANALYST["heavy_at"] = now
+                hv = fetch_heavyweights()
+                if hv:
+                    ANALYST["heavy"] = hv
+                br = fetch_breadth()
+                if br:
+                    ANALYST["breadth"] = br
+            if now - ANALYST.get("mtf_at", 0) > (600 if is_open else 3600):
+                ANALYST["mtf_at"] = now
+                mt = {sym: fetch_mtf(sym) for sym in ANALYST_IDX}
+                ANALYST["mtf"] = {k: v for k, v in mt.items() if v}
+            hm = now_ist().strftime("%H:%M")
+            if is_open and "14:45" <= hm < "15:15" and ANALYST.get("iv_day") != now_ist().strftime("%Y-%m-%d"):
+                # IV Rank ke liye roz ek baar ATM IV jama (20+ din baad rank milega)
+                ANALYST["iv_day"] = now_ist().strftime("%Y-%m-%d")
+                ivh = db_get("iv_hist", {})
+                for sym in ANALYST_IDX:
+                    iv = (ANALYST["idx"].get(sym) or {}).get("atm_iv")
+                    if iv:
+                        ivh.setdefault(sym, {})[ANALYST["iv_day"]] = iv
+                        ivh[sym] = dict(sorted(ivh[sym].items())[-260:])
+                db_set("iv_hist", ivh)
+            if now - FUNDS["at"] > 300:
+                FUNDS["at"] = now
+                kb = [b for b in db_get("brokers", []) if b.get("trade_permission") and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"]
+                fn = getattr(UniversalBrokerEngine, "get_funds", None)
+                if kb and callable(fn):
+                    try:
+                        fr = fn(decrypt_broker(kb[0]))
+                        FUNDS.update(net=fr.get("net"), msg=fr.get("msg", "--"))
+                    except Exception as e:
+                        FUNDS["msg"] = f"Fund check error: {type(e).__name__}"
             if is_open and now - last_snap > 900:
                 last_snap = now
                 for sym in ANALYST_IDX:
@@ -1055,12 +1191,23 @@ def analyst_loop():
 
 
 def analyst_snapshot():
-    out = {"msg": ANALYST["msg"], "at": now_ist().strftime("%H:%M:%S"), "fii": ANALYST.get("fii") or {}, "idx": {}}
+    out = {"msg": ANALYST["msg"], "at": now_ist().strftime("%H:%M:%S"), "fii": ANALYST.get("fii") or {}, "idx": {},
+           "asia": runtime["market_intel"].get("asia")}
     for sym in ANALYST_IDX:
         d = dict(ANALYST["idx"].get(sym) or {})
         if d:
             d["age"] = int(time.time() - d.get("at", 0))
             d["decision"] = analyst_decision(sym)
+            d["heavy"] = (ANALYST.get("heavy") or {}).get(sym)
+            d["breadth"] = (ANALYST.get("breadth") or {}).get(sym)
+            d["expiry_today"] = expiry_today(sym)
+            hist = list((db_get("iv_hist", {}).get(sym) or {}).values())
+            if len(hist) >= 20 and d.get("atm_iv"):
+                lo, hi = min(hist), max(hist)
+                d["iv_rank"] = int((d["atm_iv"] - lo) / (hi - lo) * 100) if hi > lo else 50
+            d["iv_days"] = len(hist)
+            d["mtf"] = (ANALYST.get("mtf") or {}).get(sym)
+            d.pop("chain", None)
         out["idx"][sym] = d
     stats, w = db_get("signal_stats", {}), signal_weights()
     out["scoreboard"] = [{"id": k, "name": nm, "n": int((stats.get(k) or {}).get("n", 0)), "w": int((stats.get(k) or {}).get("w", 0)),
@@ -1071,7 +1218,10 @@ def analyst_snapshot():
 def pick_analyst_trade(s):
     """Sabse saaf signal wala index; koi saaf na ho to None (trade nahi)."""
     best = None
+    cutoff = s.get("expiry_cutoff", "14:00")
     for sym in ANALYST_IDX:
+        if expiry_today(sym) and now_ist().strftime("%H:%M") >= cutoff:
+            continue  # Expiry ke din cutoff ke baad theta/IV crush — nayi entry nahi
         dec = analyst_decision(sym)
         if dec["dir"] == "WAIT":
             continue
@@ -1286,6 +1436,23 @@ def live_contract(symbol):
         return None
 
 
+def _spread_block(s, brokers, symbol):
+    """Bid-Ask spread bada (option patla) ho to entry rokna — slippage se bachav. Depth na mile to rok nahi."""
+    fn = getattr(UniversalBrokerEngine, "get_depth", None)
+    if not callable(fn):
+        return None
+    for b in brokers:
+        if b.get("trade_permission") and str(b.get("broker_type", "")).upper() == "KOTAK_NEO":
+            try:
+                dp = fn(decrypt_broker(b), symbol)
+            except Exception:
+                dp = None
+            if dp and dp["spread_pct"] > float(s.get("max_spread_pct", 3.0)):
+                return f"{symbol} ka Bid-Ask spread {dp['spread_pct']}% (bid {dp['bid']} / ask {dp['ask']}) — max {s.get('max_spread_pct', 3.0)}% se zyada, slippage ka khatra."
+            return None
+    return None
+
+
 def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
     info = None
     if mode == "LIVE":
@@ -1303,6 +1470,11 @@ def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
         cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
         if entry * qty > cap:
             return None, f"LIVE order roka: Rs.{round(entry * qty)} capital Rs.{round(cap)} se zyada hai."
+        err = _spread_block(s, brokers, symbol)
+        if err:
+            return None, "LIVE order roka: " + err
+        if FUNDS.get("net") is not None and time.time() - FUNDS["at"] < 900 and FUNDS["net"] < entry * qty * 1.02:
+            return None, f"LIVE order roka: Kotak me fund Rs.{FUNDS['net']} hai, chahiye ~Rs.{round(entry * qty)}."
     elif s.get("paper_real_price", True):
         # PAPER, par asli bazaar ka daam: Kotak scrip + Kotak LTP. Order nahi jata, paisa nahi lagta.
         info = live_contract(symbol)
@@ -1319,6 +1491,9 @@ def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
         cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
         if entry * qty > cap:
             return None, f"PAPER (asli bhav): {symbol} x{qty} = Rs.{round(entry * qty)} capital Rs.{round(cap)} se zyada (asli me bhi itna lagta). Risk tab me capital badhayein."
+        err = _spread_block(s, brokers, symbol)
+        if err:
+            return None, "PAPER (asli bhav): " + err
     else:
         cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
         entry = max(25.0, min(220.0, round((cap * 0.35) / max(1, qty), 2)))
@@ -1943,6 +2118,7 @@ def api_status():
                           "stage": FEED_DIAG.get("stage"), "restarts": FEED_DIAG.get("restarts", 0)},
             "market_open": is_market_session(s)[0],
             "pcr": (ANALYST["idx"].get("NIFTY") or {}).get("pcr"),
+            "funds": {"net": FUNDS.get("net"), "msg": FUNDS.get("msg")},
             "nifty_frozen_sec": int(min(price_frozen_secs("NIFTY"), 999999)),
             "gift": {"ltp": GIFT["ltp"], "pct": GIFT["pct"], "chg": GIFT["chg"], "ts": GIFT["ts"], "msg": GIFT["msg"],
                      "fresh": bool(GIFT["ltp"]) and time.time() - GIFT["at"] < 1200},
@@ -2103,6 +2279,9 @@ APP_FEATURES = (
     "Fetchers: Yahoo index bhav, NSE indices, GIFT NIFTY (NSE IX), India VIX, Nasdaq, Crude, USD/INR, Google News",
     "Super Analyst: NSE option chain (PCR, Max Pain, max OI Support/Resistance, OI change, ATM IV), FII/DII, EMA 9/21 + RSI 14 (5m)",
     "Signal Scoreboard: har signal ka 15-min hit-rate asli bhav par; weight usi se",
+    "Heavyweights tracker, Opening Range Breakout, Advance/Decline breadth, Sector sath (NIFTY-BANKNIFTY), Multi-timeframe 15m/1h, Asian markets (signals)",
+    "IV history jama ho rahi hai (20 din baad IV Rank)",
+    "Expiry-day cutoff guard, Bid-Ask spread guard, Kotak fund pre-check (LIVE)",
     "Risk: SL %, Target %, Trailing SL, Breakeven/Profit lock, Daily target, Max-loss kill-switch, max open trades, VIX/News guard",
     "Safety: ruke bhav par entry band, market close par Intraday square-off, double-order rok, PIN for LIVE",
     "AI: health audit + deep code audit (Gemini), Auto-Commit GitHub, Market View",
@@ -2211,6 +2390,7 @@ _NUM_RULES = {
     "target_pct": (0.5, 300),
     "trailing_sl_pct": (0.5, 50),
     "max_open_positions": (1, 5),
+    "max_spread_pct": (0.5, 20),
 }
 _BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode")
 
@@ -2240,7 +2420,7 @@ def api_settings():
                 s[k] = int(v) if k == "max_open_positions" else v
             except (TypeError, ValueError):
                 errors.append(f"{k} ({lo}-{hi})")
-    for k in ("market_open", "market_close"):
+    for k in ("market_open", "market_close", "expiry_cutoff"):
         if k in d:
             if _HM.match(str(d[k])):
                 s[k] = str(d[k])
