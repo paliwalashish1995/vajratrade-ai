@@ -33,7 +33,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.1.0"
+APP_VERSION = "v3.1.1"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -248,6 +248,10 @@ DEFAULT_SETTINGS = {
     "breakeven_lock": True,
     "max_open_positions": 2,
     "max_spread_pct": 3.0,
+    "cool_losses": 2,
+    "cool_minutes": 45,
+    "vix_spike_pct": 4.0,
+    "straddle_decay_pct": 15.0,
     "expiry_cutoff": "14:00",
     "strategies": {
         "vwap_supertrend": {"name": "VWAP + Supertrend Momentum", "inst": "NIFTY", "lot": 65, "enabled": True},
@@ -631,6 +635,8 @@ def sync_market_data_once(include_news=True):
         mi = runtime["market_intel"]
         if vix_p:
             mi["india_vix"] = vix_p
+            VIX_HIST.append((time.time(), float(vix_p)))
+            del VIX_HIST[:-60]
         if nas_chg is not None:
             mi["us_nasdaq"] = f"{'+' if nas_chg >= 0 else ''}{nas_chg}%"
         if asia:
@@ -806,6 +812,19 @@ HEAVY = {  # index -> (Yahoo symbol, andazan weight)
     "BANKNIFTY": (("HDFCBANK.NS", 28), ("ICICIBANK.NS", 25), ("SBIN.NS", 9), ("KOTAKBANK.NS", 8), ("AXISBANK.NS", 8)),
     "FINNIFTY": (("HDFCBANK.NS", 30), ("ICICIBANK.NS", 25), ("BAJFINANCE.NS", 7), ("SBIN.NS", 7), ("KOTAKBANK.NS", 6)),
 }
+VIX_HIST = []  # (ts, vix) — VIX achanak uchhla to entry rok
+
+
+def vix_spike(s):
+    now = time.time()
+    recent = [v for t, v in VIX_HIST if now - t <= 1800]
+    if len(recent) < 2:
+        return None
+    lo, cur = min(recent), recent[-1]
+    pct = (cur - lo) / lo * 100 if lo else 0
+    return round(pct, 1) if pct >= float(s.get("vix_spike_pct", 4.0)) else None
+
+
 BREADTH_NAME = {"NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY FINANCIAL SERVICES": "FINNIFTY"}
 FUNDS = {"net": None, "msg": "--", "at": 0.0}
 
@@ -843,6 +862,7 @@ def expiry_today(sym):
     except ValueError:
         return False
 _PENDING = []  # scoreboard ke liye 15 min baad jaanchne wale signal
+STRADDLE_OPEN = {}  # index -> (din, 9:20 ke baad pehla ATM straddle)
 
 
 def _nse_session(host):
@@ -1129,6 +1149,18 @@ def analyst_loop():
                     with _analyst_lock:
                         if d:
                             d["tech"] = tech or (ANALYST["idx"].get(sym) or {}).get("tech")
+                            # ATM Straddle (CE+PE): subah ke muqable kitna pighla — sideways din pehchanne ke liye
+                            atm_row = min(d.get("chain") or [{}], key=lambda r: abs(r.get("k", 0) - d["spot"])) if d.get("chain") else {}
+                            if atm_row.get("ce") and atm_row.get("pe"):
+                                d["straddle"] = round(atm_row["ce"] + atm_row["pe"], 1)
+                                day = now_ist().strftime("%Y-%m-%d")
+                                so = STRADDLE_OPEN.get(sym)
+                                if is_open and now_ist().strftime("%H:%M") >= "09:20" and (not so or so[0] != day):
+                                    STRADDLE_OPEN[sym] = (day, d["straddle"])
+                                so = STRADDLE_OPEN.get(sym)
+                                if so and so[0] == day and so[1]:
+                                    d["straddle_open"] = so[1]
+                                    d["straddle_decay"] = round((so[1] - d["straddle"]) / so[1] * 100, 1)
                             ANALYST["idx"][sym] = d
                         elif tech and sym in ANALYST["idx"]:
                             ANALYST["idx"][sym]["tech"] = tech
@@ -1222,6 +1254,9 @@ def pick_analyst_trade(s):
     for sym in ANALYST_IDX:
         if expiry_today(sym) and now_ist().strftime("%H:%M") >= cutoff:
             continue  # Expiry ke din cutoff ke baad theta/IV crush — nayi entry nahi
+        dd = ANALYST["idx"].get(sym) or {}
+        if (dd.get("straddle_decay") or 0) >= float(s.get("straddle_decay_pct", 15)) and abs(float(runtime["tick_changes"].get(sym) or 0)) < 0.3:
+            continue  # Premium pighal raha + index nahi hil raha = sideways din, option kharidna ghate ka
         dec = analyst_decision(sym)
         if dec["dir"] == "WAIT":
             continue
@@ -1329,7 +1364,24 @@ def _close_position(p, mode, brokers, reason, closed):
     p["exit_reason"] = reason
     runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
     closed.insert(0, p)
+    _cooling_update(p)
     return True
+
+
+def _cooling_update(p):
+    """Lagatar Stop-Loss (Auto trades) ke baad kuch der Auto rok — revenge/kharab bazaar se bachav."""
+    if p.get("strategy") == "Manual Order":
+        return
+    s = db_get("settings", DEFAULT_SETTINGS)
+    if float(p.get("pnl", 0)) < 0:
+        runtime["sl_streak"] = int(runtime.get("sl_streak", 0)) + 1
+        if runtime["sl_streak"] >= int(s.get("cool_losses", 2)):
+            mins = int(s.get("cool_minutes", 45))
+            runtime["cool_until"] = time.time() + mins * 60
+            runtime["sl_streak"] = 0
+            add_log(f"🧊 Cooling-off: lagatar {s.get('cool_losses', 2)} nuksaan wale trade — Auto {mins} min ke liye nayi entry nahi lega.", "WARN")
+    else:
+        runtime["sl_streak"] = 0
 
 
 def close_all_locked(mode, brokers, reason, keep_overnight=False):
@@ -1602,6 +1654,17 @@ def step_engine_locked():
     if time.time() - runtime.get("last_market_fetch_ts", 0.0) > 90:
         if runtime["tick_counter"] % 30 == 0:
             add_log("Market feed purana hai (90s+). Nayi entry ruki hui hai.", "WARN")
+        return
+    if now_ts < runtime.get("cool_until", 0):
+        if now_ts - runtime.get("cool_log", 0) > 600:
+            runtime["cool_log"] = now_ts
+            add_log(f"🧊 Cooling-off chalu — {int((runtime['cool_until'] - now_ts) // 60)} min baad Auto phir entry lega.", "INFO")
+        return
+    vs = vix_spike(s)
+    if vs:
+        if now_ts - runtime.get("vix_log", 0) > 600:
+            runtime["vix_log"] = now_ts
+            add_log(f"⚡ VIX 30 min me {vs}% uchhla — option premium bigde hue, nayi entry ruki.", "WARN")
         return
     if s.get("news_guard", True) and runtime["market_intel"]["sentiment"] == "HIGH_RISK":
         if runtime["tick_counter"] % 15 == 0:
@@ -2282,6 +2345,7 @@ APP_FEATURES = (
     "Heavyweights tracker, Opening Range Breakout, Advance/Decline breadth, Sector sath (NIFTY-BANKNIFTY), Multi-timeframe 15m/1h, Asian markets (signals)",
     "IV history jama ho rahi hai (20 din baad IV Rank)",
     "Expiry-day cutoff guard, Bid-Ask spread guard, Kotak fund pre-check (LIVE)",
+    "Cooling-off (lagatar nuksaan par Auto rok), VIX spike guard, ATM straddle decay (sideways din) guard",
     "Risk: SL %, Target %, Trailing SL, Breakeven/Profit lock, Daily target, Max-loss kill-switch, max open trades, VIX/News guard",
     "Safety: ruke bhav par entry band, market close par Intraday square-off, double-order rok, PIN for LIVE",
     "AI: health audit + deep code audit (Gemini), Auto-Commit GitHub, Market View",
@@ -2391,6 +2455,10 @@ _NUM_RULES = {
     "trailing_sl_pct": (0.5, 50),
     "max_open_positions": (1, 5),
     "max_spread_pct": (0.5, 20),
+    "cool_losses": (1, 10),
+    "cool_minutes": (5, 240),
+    "vix_spike_pct": (1, 50),
+    "straddle_decay_pct": (3, 80),
 }
 _BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode")
 
