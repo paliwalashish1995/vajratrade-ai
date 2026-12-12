@@ -265,6 +265,91 @@ class UniversalBrokerEngine:
         return None
 
     @staticmethod
+    def get_depth(broker: dict, symbol: str):
+        """Bid/Ask (market depth) — spread bada ho to entry rokne ke liye. Na mile to None (rok nahi lagti)."""
+        info = UniversalBrokerEngine.get_option_info(symbol)
+        if not info:
+            return None
+        login = UniversalBrokerEngine._login_for(broker)
+        if not login.get("ok"):
+            return None
+        try:
+            r = _HTTP.get(
+                f"{login['base_url'].rstrip('/')}/script-details/1.0/quotes/neosymbol/{info['seg']}|{info['token']}/depth",
+                headers={"Authorization": str(broker.get("api_key", "")).strip(),
+                         "Content-Type": "application/x-www-form-urlencoded"},
+                timeout=4,
+            )
+            if r.status_code != 200:
+                return None
+            body = r.json()
+
+            def find(o, key, d=0):
+                if d > 5:
+                    return None
+                if isinstance(o, dict):
+                    if key in o:
+                        return o[key]
+                    for v in o.values():
+                        x = find(v, key, d + 1)
+                        if x is not None:
+                            return x
+                elif isinstance(o, list):
+                    for v in o[:5]:
+                        x = find(v, key, d + 1)
+                        if x is not None:
+                            return x
+                return None
+
+            dep = find(body, "depth") or {}
+            buy, sell = dep.get("buy") or [], dep.get("sell") or []
+            bid = float((buy[0] or {}).get("price") or 0) if buy else 0.0
+            ask = float((sell[0] or {}).get("price") or 0) if sell else 0.0
+            if bid <= 0 or ask <= 0 or ask < bid:
+                return None
+            mid = (bid + ask) / 2
+            return {"bid": bid, "ask": ask, "spread_pct": round((ask - bid) / mid * 100, 2)}
+        except Exception:
+            return None
+
+    @staticmethod
+    def get_funds(broker: dict) -> dict:
+        """Kotak 'limits' (margin/fund). Field naam pakke nahi — jo number mile wahi, warna None."""
+        login = UniversalBrokerEngine._login_for(broker)
+        if not login.get("ok"):
+            return {"ok": False, "msg": login.get("msg", "Kotak login nahi hua")}
+        try:
+            r = _HTTP.post(
+                f"{login['base_url'].rstrip('/')}/quick/user/limits",
+                headers={"Sid": login["sid"], "Auth": login["session_token"],
+                         "Content-Type": "application/x-www-form-urlencoded"},
+                data={"jData": json.dumps({"seg": "ALL", "exch": "ALL", "prod": "ALL"})},
+                timeout=6,
+            )
+            body = r.json() if r.text.strip().startswith(("{", "[")) else {}
+        except Exception as e:
+            return {"ok": False, "msg": f"Limits error: {type(e).__name__}"}
+        if not isinstance(body, dict):
+            return {"ok": False, "msg": "Limits ka jawab samajh nahi aaya"}
+        flat = {}
+        for k, v in body.items():
+            if isinstance(v, dict):
+                for k2, v2 in v.items():
+                    flat[k2] = v2
+            else:
+                flat[k] = v
+        net = None
+        for key in ("Net", "net", "NetAvailable", "AvailableMargin", "availableMargin", "CollateralValue", "Collateral"):
+            try:
+                if key in flat and float(flat[key]) == float(flat[key]):
+                    net = round(float(flat[key]), 2)
+                    break
+            except (TypeError, ValueError):
+                continue
+        return {"ok": net is not None, "net": net, "keys": sorted(flat)[:25],
+                "msg": f"Fund: Rs.{net}" if net is not None else f"Fund ka number pehchana nahi gaya (fields: {', '.join(sorted(flat)[:8])})"}
+
+    @staticmethod
     def get_ltp_many(broker: dict, symbols) -> dict:
         """Option chain ke liye kai contracts ka LTP ek Kotak call me (na chale to ek-ek karke, max 30)."""
         infos = {}
