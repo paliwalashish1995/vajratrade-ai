@@ -344,6 +344,10 @@
         <div><label>Market Close (IST)</label><input id="setClose" type="time" class="inp"></div>
         <div><label>Expiry din: entry band (IST)</label><input id="setExpCut" type="time" class="inp"></div>
         <div><label>Max Bid-Ask Spread (%)</label><input id="setSpread" type="number" step="0.5" min="0.5" max="20" class="inp"></div>
+        <div><label>🧊 Kitne lagatar nuksaan par rok</label><input id="setCoolN" type="number" min="1" max="10" class="inp"></div>
+        <div><label>🧊 Rok kitni der (min)</label><input id="setCoolM" type="number" min="5" max="240" class="inp"></div>
+        <div><label>⚡ VIX uchhal par rok (% / 30 min)</label><input id="setVixSp" type="number" step="0.5" min="1" max="50" class="inp"></div>
+        <div><label>😴 Straddle pighla (%) = sideways</label><input id="setStrad" type="number" step="1" min="3" max="80" class="inp"></div>
       </div>
       <label class="chk-row"><input id="setAiRisk" type="checkbox" onchange="autoSaveToggle(this)"> AI Auto-Dynamic Risk (VIX & News)</label>
       <label class="chk-row"><input id="setAnalyst" type="checkbox" onchange="autoSaveToggle(this)"> <b>🧠 Auto me Super Analyst</b> (OI/PCR/EMA… saaf signal par hi trade; OFF = purana "din ki chaal" tareeka)</label>
@@ -389,7 +393,7 @@
   <div id="tab-profile" class="wrap hidden">
   <div id="profMain">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v3.1.0</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v3.1.1</span></div>
       <div class="row-item" onclick="event.stopPropagation()">
         <div><div id="profName" style="font-weight:700; font-size:15px;">Trader</div><div class="muted">VajraTrade Pro AI • Cloud Synced</div></div>
         <button class="btn btn-dark btn-sm" onclick="logout()">Logout</button>
@@ -498,7 +502,7 @@
   <div id="ps-apk" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ APK Update</span></div>
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.1.0</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.1.1</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -525,7 +529,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v3.1.0";
+const APP_VERSION = "v3.1.1";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "chart", "risk", "demat", "profile"];
@@ -860,7 +864,7 @@ async function refreshAnalyst() {
         <div class="muted">PCR <b>${esc(x.pcr)}</b> • Max Pain <b>${esc(x.max_pain)}</b> • S <b class="pos-green">${esc(x.support)}</b> / R <b class="pos-red">${esc(x.resistance)}</b></div>
         <div class="muted">OI chg: CE ${Number(x.ce_oi_chg || 0).toLocaleString("en-IN")} | PE ${Number(x.pe_oi_chg || 0).toLocaleString("en-IN")} • IV ${esc(x.atm_iv)} • RSI ${esc(t.rsi ?? "--")} • EMA ${t.ema9 && t.ema21 ? (t.ema9 > t.ema21 ? "⬆" : "⬇") : "--"}</div>
         <div class="muted">${x.heavy ? `Heavyweights ${x.heavy.chg >= 0 ? "+" : ""}${esc(x.heavy.chg)}% (${esc(x.heavy.up)}/${esc(x.heavy.n)} upar)` : "Heavyweights --"} • ${x.breadth ? `A/D ${esc(x.breadth.adv)}/${esc(x.breadth.dec)}` : "A/D --"} • ${t.orh ? `ORB ${esc(t.orl)}–${esc(t.orh)}` : "ORB 9:30 ke baad"}</div>
-        <div class="muted">Trend 15m ${x.mtf && x.mtf["15m"] ? (x.mtf["15m"] > 0 ? "⬆" : "⬇") : "--"} / 1h ${x.mtf && x.mtf["60m"] ? (x.mtf["60m"] > 0 ? "⬆" : "⬇") : "--"} • IV Rank ${x.iv_rank !== undefined ? esc(x.iv_rank) + "%" : `jama ho raha (${esc(x.iv_days || 0)}/20 din)`}</div>
+        <div class="muted">Trend 15m ${x.mtf && x.mtf["15m"] ? (x.mtf["15m"] > 0 ? "⬆" : "⬇") : "--"} / 1h ${x.mtf && x.mtf["60m"] ? (x.mtf["60m"] > 0 ? "⬆" : "⬇") : "--"} • IV Rank ${x.iv_rank !== undefined ? esc(x.iv_rank) + "%" : `jama ho raha (${esc(x.iv_days || 0)}/20 din)`} • Straddle ${x.straddle ? esc(x.straddle) : "--"}${x.straddle_decay !== undefined ? ` (${x.straddle_decay > 0 ? "−" : "+"}${Math.abs(x.straddle_decay)}% subah se)` : ""}</div>
         ${x.expiry_today ? '<div style="color:#fbbf24; font-size:12px; font-weight:700;">⚠️ EXPIRY AAJ — cutoff ke baad Auto nayi entry nahi lega</div>' : ""}
         <div class="muted" style="font-size:11px;">Kyon: ${esc(dec.why || "--")} • Expiry ${esc(x.expiry)} • ${esc(x.age)}s purana</div></div>`;
     }).join("");
@@ -1321,6 +1325,10 @@ async function refreshStatus() {
       $("setClose").value = /^\d{2}:\d{2}$/.test(s.market_close || "") ? s.market_close : "15:15";
       $("setExpCut").value = /^\d{2}:\d{2}$/.test(s.expiry_cutoff || "") ? s.expiry_cutoff : "14:00";
       $("setSpread").value = s.max_spread_pct || 3;
+      $("setCoolN").value = s.cool_losses || 2;
+      $("setCoolM").value = s.cool_minutes || 45;
+      $("setVixSp").value = s.vix_spike_pct || 4;
+      $("setStrad").value = s.straddle_decay_pct || 15;
       $("setAiRisk").checked = !!s.ai_dynamic_risk;
       $("set247").checked = !!s.allow_24x7;
       $("setRealPaper").checked = s.paper_real_price !== false;
@@ -1402,6 +1410,10 @@ async function saveRisk() {
     market_close: $("setClose").value,
     expiry_cutoff: $("setExpCut").value || "14:00",
     max_spread_pct: Number($("setSpread").value) || 3,
+    cool_losses: Number($("setCoolN").value) || 2,
+    cool_minutes: Number($("setCoolM").value) || 45,
+    vix_spike_pct: Number($("setVixSp").value) || 4,
+    straddle_decay_pct: Number($("setStrad").value) || 15,
     ai_dynamic_risk: $("setAiRisk").checked,
     allow_24x7: $("set247").checked,
     paper_real_price: $("setRealPaper").checked,
