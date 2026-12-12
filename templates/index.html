@@ -52,8 +52,8 @@
   .badge-b { background:rgba(59,130,246,.18); color:#60a5fa; }
   .badge-r { background:rgba(239,68,68,.18); color:var(--red); }
   .badge-a { background:rgba(245,158,11,.18); color:var(--amber); }
-  .chk-row { display:flex; align-items:center; gap:8px; font-size:13px; margin:8px 0; }
-  .chk-row input { width:16px; height:16px; }
+  .chk-row { display:block; position:relative; padding-left:26px; font-size:13px; margin:10px 0; line-height:1.4; }
+  .chk-row input { position:absolute; left:0; top:1px; width:17px; height:17px; margin:0; }
   .ai-box { background:#0b1324; border:1px solid #1e3a8a; border-radius:10px; padding:10px; font-size:12px; line-height:1.5; white-space:pre-wrap; margin-top:8px; }
   .pcr-bar-wrap { height:10px; background:#ef4444; border-radius:999px; overflow:hidden; margin:8px 0; display:flex; }
   .pcr-bar-bull { background:#10b981; height:100%; transition:width .4s ease; }
@@ -77,6 +77,10 @@
   .code-wrap pre { background:#020617; border:1px solid #1e3a8a; border-radius:8px; padding:30px 10px 10px; overflow-x:auto; font-size:11px; line-height:1.45; white-space:pre; color:#e2e8f0; }
   .code-copy { position:absolute; top:4px; right:4px; background:#1e293b; color:#e2e8f0; border:1px solid #334155; border-radius:6px; font-size:11px; padding:3px 8px; }
   .health-bar { cursor:pointer; }
+  .menu-row { display:flex; justify-content:space-between; align-items:center; padding:12px 4px; border-bottom:1px solid #1e293b; cursor:pointer; font-size:14px; font-weight:600; }
+  .menu-row:active { background:#1e293b; }
+  .menu-row small { font-weight:400; font-size:11px; }
+  .ps-back { position:sticky; top:96px; z-index:5; background:var(--bg); padding:8px 2px 10px; font-weight:700; color:#93c5fd; cursor:pointer; font-size:15px; }
   .seg { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:4px 0 10px; }
   .seg button { padding:9px; border-radius:9px; border:1px solid #334155; background:#0b1120; color:#cbd5e1; font-weight:700; font-size:13px; }
   .seg button.on { background:#1d4ed8; border-color:#3b82f6; color:#fff; }
@@ -158,7 +162,6 @@
   </div>
 </div>
 
-
 <div id="mainApp" class="hidden">
   <div class="topbar">
     <div class="top-row">
@@ -199,42 +202,10 @@
         <b>🚀 Autopilot Smooth + Fast</b> (Smart UI & Fast Execution)
       </label>
       <div class="grid2" style="margin-top:8px;">
-        <button id="btnSettingsToggle" class="btn btn-blue" onclick="toggleAppSettingsPanel()">⚙️ Settings</button>
+        <button id="btnSettingsToggle" class="btn btn-blue" onclick="openProfSection('app')">⚙️ Settings</button>
         <button class="btn btn-dark" onclick="resetDay()">🔄 Reset Day</button>
       </div>
 
-      <div id="appSettingsPanel" class="sub-panel hidden">
-        <div class="card-title" style="margin-bottom:6px;">
-          <span>🛡️ App Security, Privacy & Fetcher</span>
-          <span id="hsfBadge" class="badge badge-g">HIGH SEC FETCHER ON</span>
-        </div>
-        <div class="muted" style="margin-bottom:8px; color:#6ee7b7;">App & Data Safety Only: Market feed, price & trade signals par koi prbhav nahi padega.</div>
-        <label class="chk-row"><input id="setHighSecFetcher" type="checkbox" checked onchange="toggleHighSecFetcher()"><b>⚡ High Security Fetcher</b> (Auto-retry, no-cache & verified request header)</label>
-        <label class="chk-row"><input id="setDataSecurity" type="checkbox" checked onchange="saveAppPrefs()"><b>🔐 Data Security</b> (HttpOnly session cookie & protected local state)</label>
-        <label class="chk-row"><input id="setPrivacyShield" type="checkbox" checked onchange="saveAppPrefs()"><b>🕵️ Privacy Shield</b> (Zero Demat/P&L data shared with external auditor)</label>
-        <div class="muted" style="margin:4px 0 8px;">🔐 Broker Key Encryption: <b id="encStatus">--</b></div>
-        <label class="chk-row"><input id="setPermControl" type="checkbox" checked onchange="saveAppPrefs()"><b>🔑 Permission Control</b> (Active broker permission status: <b id="permSummary">Checking...</b>)</label>
-        <label class="chk-row"><input id="setNotifAlert" type="checkbox" checked onchange="toggleNotifAlert()"><b>🔔 Notification & Voice Alerts</b> (Order, Exit & Refresh alerts)</label>
-        <label style="margin-top:8px;">App Language / भाषा (Synced)</label>
-        <select id="setLangQuick" onchange="syncLangEverywhere(this.value)" style="margin-bottom:8px;">
-          <option value="en">English</option>
-          <option value="hi">Hinglish / हिंदी</option>
-        </select>
-        <div style="border-top:1px solid #1e293b; padding-top:8px; margin-top:4px;">
-          <label style="color:#e2e8f0; font-weight:700; margin-bottom:4px;">🔒 App PIN Security (Synced)</label>
-          <div class="grid2" style="gap:8px;">
-            <div><input id="setOldPin" type="password" class="inp" placeholder="Old PIN" style="margin-bottom:6px;"></div>
-            <div><input id="setNewPin" type="password" class="inp" placeholder="New PIN" style="margin-bottom:6px;"></div>
-          </div>
-          <button class="btn btn-dark btn-sm" style="width:100%;" onclick="changePinFromSettings()">🔑 Update App PIN</button>
-          <p id="setPinMsg" class="muted" style="margin-top:4px;"></p>
-        </div>
-        <div id="hsfStatusBox" class="muted" style="margin:8px 0 10px; color:#93c5fd;">High Security Fetcher Active: Market feed & API responses verified.</div>
-        <div class="grid2">
-          <button class="btn btn-dark btn-sm" style="width:100%;" onclick="runHighSecFetchCheck()">🛡️ Verify Fetcher</button>
-          <button class="btn btn-red btn-sm" style="width:100%;" onclick="logout()">🔒 Lock App Now</button>
-        </div>
-      </div>
     </div>
 
     <div class="card">
@@ -350,11 +321,10 @@
           <button class="btn btn-dark btn-sm" onclick="loadChain(true)">🔄</button>
         </div>
         <div class="oc-wrap"><table class="oc-table"><thead><tr><th>CALL LTP</th><th>STRIKE</th><th>PUT LTP</th></tr></thead><tbody id="chainBody"></tbody></table></div>
-        <div class="muted" style="margin-top:6px; font-size:11px;">CALL ya PUT ke bhav par tap karein → order confirm. Bhav Kotak se asli aata hai (har 5 sec).</div>
+        <div class="muted" style="margin-top:6px; font-size:11px;">CALL ya PUT ke bhav par tap karein → order confirm. Bhav Kotak se live (har 5 sec); Kotak na de to NSE ka bhav + OI. Order hamesha Kotak ke asli bhav par.</div>
       </div>
     </div>
   </div>
-
 
   <div id="tab-risk" class="wrap hidden">
     <div class="card">
@@ -414,8 +384,9 @@
   </div>
 
   <div id="tab-profile" class="wrap hidden">
+  <div id="profMain">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v3.0.0</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v3.0.1</span></div>
       <div class="row-item" onclick="event.stopPropagation()">
         <div><div id="profName" style="font-weight:700; font-size:15px;">Trader</div><div class="muted">VajraTrade Pro AI • Cloud Synced</div></div>
         <button class="btn btn-dark btn-sm" onclick="logout()">Logout</button>
@@ -427,7 +398,55 @@
       </select>
       <label class="chk-row"><input id="voiceToggle" type="checkbox" checked onchange="syncVoiceFromProfile()"><b>🔊 Voice Trade Alerts ON/OFF</b></label>
     </div>
+    <div id="profMenu" class="card">
+      <div class="card-title"><span>☰ Menu</span></div>
+      <div class="menu-row" onclick="openProfSection('app')"><span>⚙️ App Settings<br><small class="muted">Security • Privacy • Fetcher • Bhasha • Alerts</small></span><b>›</b></div>
+      <div class="menu-row" onclick="openProfSection('ai')"><span>🧠 AI Agent<br><small class="muted">Audit • Market Read • Auto-Commit</small></span><b>›</b></div>
+      <div class="menu-row" onclick="openProfSection('pin')"><span>🔐 PIN / Security Center<br><small class="muted">PIN badlein</small></span><b>›</b></div>
+      <div class="menu-row" onclick="openProfSection('apk')"><span>📲 APK Version & Update</span><b>›</b></div>
+      <div class="menu-row" onclick="openProfSection('hist')"><span>📜 Poori Trade History <span id="histCountMenu" class="badge badge-b">0</span></span><b>›</b></div>
+    </div>
+  </div>
+  <div id="ps-app" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ App Settings</span></div>
+    <div class="card">
+      <div id="appSettingsPanel">
+      <div class="card-title" style="margin-bottom:6px;">
+        <span>🛡️ App Security, Privacy & Fetcher</span>
+        <span id="hsfBadge" class="badge badge-g">HIGH SEC FETCHER ON</span>
+      </div>
+      <div class="muted" style="margin-bottom:8px; color:#6ee7b7;">App & Data Safety Only: Market feed, price & trade signals par koi prbhav nahi padega.</div>
+      <label class="chk-row"><input id="setHighSecFetcher" type="checkbox" checked onchange="toggleHighSecFetcher()"><b>⚡ High Security Fetcher</b> (Auto-retry, no-cache & verified request header)</label>
+      <label class="chk-row"><input id="setDataSecurity" type="checkbox" checked onchange="saveAppPrefs()"><b>🔐 Data Security</b> (HttpOnly session cookie & protected local state)</label>
+      <label class="chk-row"><input id="setPrivacyShield" type="checkbox" checked onchange="saveAppPrefs()"><b>🕵️ Privacy Shield</b> (Zero Demat/P&L data shared with external auditor)</label>
+      <div class="muted" style="margin:4px 0 8px;">🔐 Broker Key Encryption: <b id="encStatus">--</b></div>
+      <label class="chk-row"><input id="setPermControl" type="checkbox" checked onchange="saveAppPrefs()"><b>🔑 Permission Control</b> (Active broker permission status: <b id="permSummary">Checking...</b>)</label>
+      <label class="chk-row"><input id="setNotifAlert" type="checkbox" checked onchange="toggleNotifAlert()"><b>🔔 Notification & Voice Alerts</b> (Order, Exit & Refresh alerts)</label>
+      <label style="margin-top:8px;">App Language / भाषा (Synced)</label>
+      <select id="setLangQuick" onchange="syncLangEverywhere(this.value)" style="margin-bottom:8px;">
+        <option value="en">English</option>
+        <option value="hi">Hinglish / हिंदी</option>
+      </select>
+      <div style="border-top:1px solid #1e293b; padding-top:8px; margin-top:4px;">
+        <label style="color:#e2e8f0; font-weight:700; margin-bottom:4px;">🔒 App PIN Security (Synced)</label>
+        <div class="grid2" style="gap:8px;">
+          <div><input id="setOldPin" type="password" class="inp" placeholder="Old PIN" style="margin-bottom:6px;"></div>
+          <div><input id="setNewPin" type="password" class="inp" placeholder="New PIN" style="margin-bottom:6px;"></div>
+        </div>
+        <button class="btn btn-dark btn-sm" style="width:100%;" onclick="changePinFromSettings()">🔑 Update App PIN</button>
+        <p id="setPinMsg" class="muted" style="margin-top:4px;"></p>
+      </div>
+      <div id="hsfStatusBox" class="muted" style="margin:8px 0 10px; color:#93c5fd;">High Security Fetcher Active: Market feed & API responses verified.</div>
+      <div class="grid2">
+        <button class="btn btn-dark btn-sm" style="width:100%;" onclick="runHighSecFetchCheck()">🛡️ Verify Fetcher</button>
+        <button class="btn btn-red btn-sm" style="width:100%;" onclick="logout()">🔒 Lock App Now</button>
+      </div>
+    </div>
+    </div>
 
+  </div>
+  <div id="ps-ai" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ AI Agent</span></div>
     <div class="card">
       <div class="card-title"><span>🧠 Multi-Role AI Agent</span><span id="geminiBadge" class="badge badge-r">DISCONNECTED</span></div>
       <p class="muted" style="margin-bottom:8px;">🛡️ Privacy Shield: AI ko sirf health checks aur kami wale hisse ka app-code jata hai — koi API key, PIN, Demat ya P&L data nahi.</p>
@@ -460,7 +479,9 @@
         <p class="muted" style="margin-top:6px;">🔐 Commit se pehle PIN maanga jayega. Poori file hi paste karein — server syntax check karke galat code rok deta hai.</p>
       </div>
     </div>
-
+  </div>
+  <div id="ps-pin" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ PIN / Security</span></div>
     <div class="card">
       <div class="card-title"><span data-i18n="sec_title">🔐 Security Center</span><span class="badge badge-b">PIN + OTP</span></div>
       <div class="grid2">
@@ -470,20 +491,25 @@
       <button class="btn btn-dark" onclick="changePin()">🔑 Update Security PIN</button>
       <p id="pinMsg" class="muted" style="margin-top:6px;"></p>
     </div>
-
+  </div>
+  <div id="ps-apk" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ APK Update</span></div>
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.0.0</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.0.1</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
       </div>
       <p id="updMsg" class="muted" style="margin-top:8px;"></p>
     </div>
-
+  </div>
+  <div id="ps-hist" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Trade History</span></div>
     <div class="card">
       <div class="card-title"><span data-i18n="all_hist">📜 All Trade History</span><span id="histCount" class="badge badge-b">0</span></div>
       <div id="historyList" class="muted">No closed trades yet.</div>
     </div>
+  </div>
   </div>
 
   <div class="nav">
@@ -496,7 +522,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v3.0.0";
+const APP_VERSION = "v3.0.1";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "chart", "risk", "demat", "profile"];
@@ -579,7 +605,6 @@ async function api(url, method="GET", body=null, timeoutMs=15000) {
   }
 }
 
-
 function askPin(title, msg) {
   setText("pinModalTitle", title);
   setText("pinModalMsg", msg);
@@ -632,15 +657,16 @@ async function openIndexFetcherAndChart(sym) {
 async function fetchIndexDetailsNow() { await api("/api/market/refresh", "POST"); await refreshStatus(); await loadChart(); }
 function onChartSelectChange() { renderIndexFetcherCard($("chartSym").value || "NIFTY"); loadChart(); if (!$("chainBox").classList.contains("hidden")) loadChain(true); }
 
-function toggleAppSettingsPanel() {
-  const panel = $("appSettingsPanel");
-  const btn = $("btnSettingsToggle");
-  if (!panel) return;
+let profSection = null;
+function openProfSection(name) {
   if (Date.now() < suppressClickUntil) return;
-  const willOpen = panel.classList.contains("hidden");
-  panel.classList.toggle("hidden", !willOpen);
-  if (btn) btn.textContent = willOpen ? "✖ Close Settings" : "⚙️ Settings";
+  if (activeTab !== "profile") switchTab("profile", 1);
+  profSection = name || null;
+  $("profMain").classList.toggle("hidden", !!profSection);
+  document.querySelectorAll(".psec").forEach(el => el.classList.toggle("hidden", el.id !== "ps-" + profSection));
+  window.scrollTo({ top: 0, behavior: "auto" });
 }
+function toggleAppSettingsPanel() { openProfSection("app"); }
 function syncLangEverywhere(lang) { applyLang(lang); }
 function saveAppPrefs() {
   const prefs = {
@@ -831,8 +857,6 @@ async function refreshAnalyst() {
     }).join("");
   } finally { anInFlight = false; }
 }
-
-
 setInterval(() => { if (appVisible && !document.hidden && activeTab === "auto") refreshAnalyst(); }, 30000);
 async function runMarketView() {
   const box = $("anAi"); box.classList.remove("hidden"); box.textContent = "🤖 AI asli OI/PCR data padh raha hai (10-40 sec)...";
@@ -918,7 +942,7 @@ async function refreshHealth() {
       (!k.claude ? "  |  Claude jodne ke liye: console.anthropic.com → API Keys → key banayein → Render Environment me CLAUDE_API_KEY daalein (credit chahiye)." : ""));
   } finally { healthInFlight = false; }
 }
-function openAgentAudit() { switchTab("profile", 1); setTimeout(() => { $("aiProvider").scrollIntoView({ behavior: "smooth", block: "center" }); runAiAudit(); }, 150); }
+function openAgentAudit() { openProfSection("ai"); setTimeout(runAiAudit, 150); }
 async function runAiAudit() {
   const on = $("geminiToggle").checked;
   const box = $("aiOutput");
@@ -1091,9 +1115,9 @@ function switchTab(t, dir=0) {
     });
   }
   window.scrollTo({ top: 0, behavior: "auto" });
+  if (t === "profile" && dir === 0 && typeof openProfSection === "function" && profSection) { profSection = null; $("profMain").classList.remove("hidden"); document.querySelectorAll(".psec").forEach(el => el.classList.add("hidden")); }
   if (t === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); setTimeout(loadChart, 70); }
 }
-
 
 function setupSwipeNavigation() {
   const appEl = $("mainApp");
@@ -1256,6 +1280,7 @@ async function refreshStatus() {
     setText("recentClosedCount", recentClosed.length);
     setHtmlIfChanged("recentClosedList", recentClosed.length ? recentClosed.map(renderClosedRow).join("") : "Abhi koi trade nahi kata hai.");
     setText("histCount", closedTradesCache.length);
+    setText("histCountMenu", closedTradesCache.length);
     setHtmlIfChanged("historyList", closedTradesCache.length ? closedTradesCache.map(renderClosedRow).join("") : "No closed trades yet.");
     setHtmlIfChanged("logBox", (d.logs || []).map(l => {
       const c = l.level === "SUCCESS" ? "#10b981" : (l.level === "ERROR" ? "#ef4444" : (l.level === "WARN" ? "#f59e0b" : "#9ca3af"));
@@ -1295,7 +1320,6 @@ document.addEventListener("click", e => {
   const bg = e.target.closest("[data-btoggle]"); if (bg) { toggleBroker(bg.getAttribute("data-btoggle")); return; }
   const row = e.target.closest("[data-tid]"); if (row) openTradeDetail(row.getAttribute("data-tid"), row.getAttribute("data-closed") === "1");
 });
-
 
 async function toggleAuto() {
   if (!isArmed && currentMode === "LIVE" && !confirm("LIVE MODE me Auto-Trading ON karein? Asli paisa lagega.")) return;
@@ -1405,11 +1429,12 @@ async function loadChain(showLoading) {
   const d = r.data;
   if (d.inst !== $("chartSym").value) return;
   chainData = d;
-  setText("chainHead", `${d.inst} • Spot ${money(d.spot)} • Expiry ${d.expiry} • Lot ${d.lot} • ${d.at}${d.market_open === false ? " • Market BAND" : ""}`);
-  const fmt = v => (v ? money(v) : "—");
+  $("chainHead").innerHTML = `${esc(d.inst)} • Spot ${money(d.spot)} • Exp ${esc(d.expiry)} • Lot ${esc(d.lot)} • ${esc(d.at)}${d.market_open === false ? " • Market BAND" : ""}<br><span style="color:#93c5fd;">Bhav: ${esc(d.src || "--")}</span>${d.note ? `<br><span style="color:#fbbf24;">⚠️ ${esc(d.note)}</span>` : ""}`;
+  const fmtOi = v => (v ? (v >= 100000 ? (v / 100000).toFixed(1) + "L" : Math.round(v / 1000) + "K") : "");
+  const fmt = (v, oi) => (v ? money(v) : "—") + (oi ? `<div class="muted" style="font-size:10px; font-weight:400;">OI ${fmtOi(oi)}</div>` : "");
   $("chainBody").innerHTML = d.rows.map(row => {
     const cls = [row.strike === d.atm ? "oc-atm" : "", row.strike < d.spot ? "oc-itm-ce" : "", row.strike > d.spot ? "oc-itm-pe" : ""].join(" ");
-    return `<tr class="${cls}"><td class="oc-ce pos-green" data-oc="CE" data-k="${row.strike}">${fmt(row.ce)}</td><td><b>${row.strike}</b>${row.strike === d.atm ? '<div class="muted" style="font-size:10px;">ATM</div>' : ""}</td><td class="oc-pe pos-red" data-oc="PE" data-k="${row.strike}">${fmt(row.pe)}</td></tr>`;
+    return `<tr class="${cls}"><td class="oc-ce pos-green" data-oc="CE" data-k="${row.strike}">${fmt(row.ce, row.ce_oi)}</td><td><b>${row.strike}</b>${row.strike === d.atm ? '<div class="muted" style="font-size:10px;">ATM</div>' : ""}</td><td class="oc-pe pos-red" data-oc="PE" data-k="${row.strike}">${fmt(row.pe, row.pe_oi)}</td></tr>`;
   }).join("");
 }
 document.addEventListener("click", e => {
@@ -1485,4 +1510,3 @@ initAuth();
 </script>
 </body>
 </html>
-
