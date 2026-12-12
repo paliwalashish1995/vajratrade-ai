@@ -173,7 +173,7 @@
       </div>
     </div>
     <div class="ticker">
-      <div class="tick-chip" title="GIFT NIFTY (NSE IX) — market khulne se pehle ka andaza">GIFT <b id="tGift">--</b> <span id="cGift"></span></div>
+      <div class="tick-chip" title="GIFT NIFTY (NSE IX) — market khulne se pehle ka andaza" onclick="openIndexFetcherAndChart('GIFT')">GIFT <b id="tGift">--</b> <span id="cGift"></span></div>
       <div class="tick-chip" onclick="openIndexFetcherAndChart('NIFTY')">NIFTY <b id="tNifty">--</b> <span id="cNifty"></span></div>
       <div class="tick-chip" onclick="openIndexFetcherAndChart('BANKNIFTY')">BANKNIFTY <b id="tBank">--</b> <span id="cBank"></span></div>
       <div class="tick-chip" onclick="openIndexFetcherAndChart('FINNIFTY')">FINNIFTY <b id="tFin">--</b> <span id="cFin"></span></div>
@@ -288,6 +288,7 @@
           <option value="BANKNIFTY">BANKNIFTY</option>
           <option value="FINNIFTY">FINNIFTY</option>
           <option value="SENSEX">SENSEX</option>
+          <option value="GIFT">GIFT NIFTY (sirf chart)</option>
         </select>
         <select id="chartInt" onchange="loadChart()" style="margin:0; width:110px;">
           <option value="5m">5m</option>
@@ -342,12 +343,12 @@
         <div><label>Market Open (IST)</label><input id="setOpen" type="time" class="inp"></div>
         <div><label>Market Close (IST)</label><input id="setClose" type="time" class="inp"></div>
       </div>
-      <label class="chk-row"><input id="setAiRisk" type="checkbox"> AI Auto-Dynamic Risk (VIX & News)</label>
-      <label class="chk-row"><input id="setAnalyst" type="checkbox"> <b>🧠 Auto me Super Analyst</b> (OI/PCR/EMA… saaf signal par hi trade; OFF = purana "din ki chaal" tareeka)</label>
-      <label class="chk-row"><input id="setRealPaper" type="checkbox"> <b>PAPER me Kotak ka asli option bhav</b> (order nahi jata; Kotak ON chahiye)</label>
-      <label class="chk-row"><input id="set247" type="checkbox"> 24x7 Paper Mode</label>
-      <label class="chk-row"><input id="setNews" type="checkbox"> News / VIX Guard</label>
-      <label class="chk-row"><input id="setBe" type="checkbox"> Breakeven / Profit Lock</label>
+      <label class="chk-row"><input id="setAiRisk" type="checkbox" onchange="autoSaveToggle(this)"> AI Auto-Dynamic Risk (VIX & News)</label>
+      <label class="chk-row"><input id="setAnalyst" type="checkbox" onchange="autoSaveToggle(this)"> <b>🧠 Auto me Super Analyst</b> (OI/PCR/EMA… saaf signal par hi trade; OFF = purana "din ki chaal" tareeka)</label>
+      <label class="chk-row"><input id="setRealPaper" type="checkbox" onchange="autoSaveToggle(this)"> <b>PAPER me Kotak ka asli option bhav</b> (order nahi jata; Kotak ON chahiye)</label>
+      <label class="chk-row"><input id="set247" type="checkbox" onchange="autoSaveToggle(this)"> 24x7 Paper Mode</label>
+      <label class="chk-row"><input id="setNews" type="checkbox" onchange="autoSaveToggle(this)"> News / VIX Guard</label>
+      <label class="chk-row"><input id="setBe" type="checkbox" onchange="autoSaveToggle(this)"> Breakeven / Profit Lock</label>
       <p id="riskMsg" class="muted" style="margin-top:6px;"></p>
       <button class="btn btn-blue" style="margin-top:8px;" onclick="saveRisk()">💾 Save Risk Settings</button>
     </div>
@@ -623,6 +624,19 @@ function closePinModal(val) {
 function renderIndexFetcherCard(sym) {
   const u = String(sym || "NIFTY").toUpperCase();
   const d = latestStatusData || {};
+  if (u === "GIFT") {
+    const g = d.gift || {};
+    setText("fetcherBadge", "GIFT NIFTY • NSE IX");
+    setText("ifSymTitle", "GIFT NIFTY");
+    setText("ifSource", `Bhav: NSE IX • ${g.ts || "--"}${g.fresh ? "" : " • abhi nahi mila"}`);
+    setText("ifSpot", g.ltp ? money(g.ltp) : "--");
+    const ge = $("ifChg");
+    if (ge) { const pc = num(g.pct); ge.textContent = g.pct === null || g.pct === undefined ? "--" : `${pc >= 0 ? "+" : ""}${pc.toFixed(2)}%`; ge.className = pc >= 0 ? "pos-green" : "pos-red"; }
+    setText("ifAtm", "Trade nahi hota");
+    setText("ifLot", "—");
+    setText("manLotHint", "GIFT NIFTY sirf dekhne ke liye hai — trade ke liye NIFTY chunein.");
+    return;
+  }
   const ticks = d.ticks || {};
   const chgs = d.tick_changes || {};
   const spot = num(ticks[u]);
@@ -1357,6 +1371,15 @@ async function setModeSecure(next) {
   return true;
 }
 async function toggleMode() { await setModeSecure(currentMode === "LIVE" ? "PAPER" : "LIVE"); riskLoaded = false; refreshStatus(); }
+const TOGGLE_KEYS = { setAiRisk: "ai_dynamic_risk", setAnalyst: "analyst_mode", setRealPaper: "paper_real_price", set247: "allow_24x7", setNews: "news_guard", setBe: "breakeven_lock" };
+async function autoSaveToggle(el) {
+  // Tick lagate/hatate hi turant server par save — "Save" dabana bhool gaye to refresh par wapas na aaye
+  const key = TOGGLE_KEYS[el.id];
+  if (!key) return;
+  const r = await api("/api/settings", "POST", { [key]: el.checked });
+  if (r.ok) { setText("riskMsg", `✅ Save ho gaya: ${el.parentElement.textContent.trim().slice(0, 40)} → ${el.checked ? "ON" : "OFF"}`); refreshHealth(); }
+  else { el.checked = !el.checked; setText("riskMsg", "❌ Save nahi hua: " + (r.data.error || "dobara try karein")); }
+}
 async function saveRisk() {
   const wantMode = $("setMode").value;
   if (wantMode !== currentMode) { const ok = await setModeSecure(wantMode); if (!ok) { $("setMode").value = currentMode; return; } }
@@ -1395,6 +1418,7 @@ function setManProduct(p) {
 async function manualBuy(side, strike) {
   if (manualBusy) return;
   const inst = $("chartSym").value;
+  if (inst === "GIFT") { alert("GIFT NIFTY par yahan trade nahi hota (wo NSE IX ka contract hai). Upar NIFTY chunein."); return; }
   const lot = (chainData && chainData.inst === inst && chainData.lot) || getLotSizeForSymbol(inst);
   const lots = Math.max(1, Math.min(20, Math.floor(Number($("manLots").value) || 1)));
   const qty = lots * lot;
@@ -1423,6 +1447,7 @@ function toggleChain() {
 }
 async function loadChain(showLoading) {
   const inst = $("chartSym").value;
+  if (inst === "GIFT") { setText("chainHead", "GIFT NIFTY ki option chain yahan nahi hai — NIFTY chunein."); $("chainBody").innerHTML = ""; return; }
   if (showLoading) setText("chainHead", `${inst} option chain load ho raha hai...`);
   const r = await api(`/api/option-chain?inst=${encodeURIComponent(inst)}&n=7`);
   if (!r.ok || !r.data.ok) { setText("chainHead", "⚠️ " + (r.data.error || "Option chain nahi mila.")); $("chainBody").innerHTML = ""; chainData = null; return; }
@@ -1485,10 +1510,15 @@ async function loadChart() {
     const intv = $("chartInt").value;
     renderIndexFetcherCard(sym);
     const r = await api(`/api/chart?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(intv)}`);
-    if (r.ok && Array.isArray(r.data.candles)) {
+    if (r.ok && Array.isArray(r.data.candles) && r.data.candles.length) {
       candleSeries.setData(r.data.candles);
       chartObj.timeScale().fitContent();
-      $("chartDemoNote").classList.toggle("hidden", !r.data.synthetic);
+      $("chartDemoNote").textContent = r.data.synthetic ? "▲ Live chart feed nahi mila — ye DEMO candles hain, inpar trade na karein." : (r.data.note || "");
+      $("chartDemoNote").classList.toggle("hidden", !r.data.synthetic && !r.data.note);
+    } else {
+      candleSeries.setData([]);
+      $("chartDemoNote").textContent = "⚠️ " + ((r.data && r.data.error) || "Chart data nahi mila.");
+      $("chartDemoNote").classList.remove("hidden");
     }
   } finally {
     chartInFlight = false;
