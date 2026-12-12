@@ -41,6 +41,24 @@ _BUG_SCHEMA = {
 }
 
 
+def _degenerate(txt: str) -> bool:
+    """Ek chhota tukda 25+ baar lagatar dohraya ho (jaise ':) :) :)'), ya ek hi line baar-baar."""
+    t = str(txt or "")
+    if re.search(r"(\S{1,12})(?:\s+\1){24,}", t):
+        return True
+    words = t.split()
+    if len(words) > 200:
+        top = max(words.count(w) for w in set(words[:400]))
+        if top > len(words) * 0.3:
+            return True
+    return False
+
+
+# Sirf yahi checks code ki galti ho sakte hain; baaki settings/config hain (unka hal local hint me hai)
+CODE_CHECK_IDS = {"engine_owner", "bg_threads", "engine_loop", "feed_age", "feed_restarts", "price_frozen",
+                  "sensex_feed", "analyst", "db", "encryption"}
+
+
 def _bugs_to_text(raw: str) -> str:
     """Gemini ka JSON jawab -> '### id / Kaaran / Fix / code' wala report (app isi se Copy button banata hai)."""
     try:
@@ -191,7 +209,7 @@ class VajraMultiRoleAgent:
                                       2 if "flash" in n else 3))
             last = "Gemini se jawab nahi mila"
             for name in names[:3]:
-                gen = {"maxOutputTokens": 8192, "temperature": 0.2}
+                gen = {"maxOutputTokens": 4096 if (structured or schema) else 8192, "temperature": 0.4, "topP": 0.9}
                 if structured or schema:
                     # JSON form me jawab: model "WAIT... look..." jaisi soch output me nahi likh pata
                     gen.update(responseMimeType="application/json", responseSchema=schema or _BUG_SCHEMA)
@@ -209,6 +227,16 @@ class VajraMultiRoleAgent:
                     cands = (r.json() or {}).get("candidates") or []
                     parts = ((cands[0] if cands else {}).get("content") or {}).get("parts") or []
                     txt = "".join(x.get("text", "") for x in parts if isinstance(x, dict) and not x.get("thought")).strip()
+                    if txt and _degenerate(txt):
+                        # Model kabhi ek hi shabd/":)" baar-baar dohrata hai — aisa kachra user ko nahi dikhana
+                        last = f"Gemini ne bekaar (dohraya hua) jawab diya ({name.replace('models/', '')})"
+                        continue
+                    if txt and "responseSchema" in gen:
+                        try:
+                            json.loads(txt)
+                        except ValueError:
+                            last = f"Gemini ka JSON adhoora/toota ({name.replace('models/', '')})"
+                            continue
                     if txt and "responseSchema" in gen and not schema:
                         txt = _bugs_to_text(txt)
                     if txt and str((cands[0] if cands else {}).get("finishReason", "")).upper() == "MAX_TOKENS":
@@ -270,10 +298,15 @@ class VajraMultiRoleAgent:
         p = VajraMultiRoleAgent._sanitized(meta)
         if not enabled:
             return VajraMultiRoleAgent._offline_report(provider, p, note="AI OFF — sirf local jaanch")
-        bad = [c for c in p["checks"] if c["status"] != "OK"]
+        bad = [c for c in p["checks"] if c["status"] != "OK" and c.get("id") in CODE_CHECK_IDS]
+        cfg = [c for c in p["checks"] if c["status"] != "OK" and c.get("id") not in CODE_CHECK_IDS]
+        cfg_txt = ("⚙️ Settings ki chetavni (code ki galti nahi):\n" + "\n".join(f"• {c['detail']} → {c['hint'] or '--'}" for c in cfg) + "\n\n") if cfg else ""
+        p = dict(p, checks=[c for c in p["checks"] if c.get("id") in CODE_CHECK_IDS or c["status"] == "OK"])
         deep = bool(p["checks"]) and not bad
         if deep and not p["code"]:
-            return VajraMultiRoleAgent._offline_report(provider, p, note="AI call ki zarurat nahi")
+            r0 = VajraMultiRoleAgent._offline_report(provider, p, note="AI call ki zarurat nahi")
+            r0["report"] = cfg_txt + r0["report"]
+            return r0
         # Sab check ✅ hon tab bhi AI asli engine code padh kar chhupi (logic) galtiyan dhoondhta hai
         prompt = VajraMultiRoleAgent._deep_prompt(p) if deep else VajraMultiRoleAgent._prompt(p)
         fn = {"gemini_ai": VajraMultiRoleAgent._gemini, "gemini_cloud": VajraMultiRoleAgent._vertex,
@@ -281,9 +314,11 @@ class VajraMultiRoleAgent:
         label, text = fn(prompt, structured=True) if fn is VajraMultiRoleAgent._gemini else fn(prompt)
         if label:
             return {"ok": True, "provider": label,
-                    "report": f"🛠️ {label} — kamiyan aur fix-code:\n\n{text}\n\n⚠️ AI ka code lagane se pehle dhyan se padhein; galat ho sakta hai."}
+                    "report": f"{cfg_txt}🛠️ {label} — {'code ki gehri jaanch' if deep else 'kamiyan aur fix-code'}:\n\n{text}\n\n⚠️ AI ka code lagane se pehle dhyan se padhein; galat ho sakta hai."}
         # Cloud na mile to local report — har kami ka hal phir bhi milega
-        return VajraMultiRoleAgent._offline_report(provider, p, note=f"AI nahi mila ({text})")
+        rep_ = VajraMultiRoleAgent._offline_report(provider, p, note=f"AI nahi mila ({text})")
+        rep_["report"] = cfg_txt + rep_["report"]
+        return rep_
 
     # ------------------------------------------------------------ SUPER ANALYST: MARKET VIEW
     @staticmethod
