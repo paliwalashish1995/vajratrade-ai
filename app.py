@@ -2503,8 +2503,13 @@ _AREA_CODE = {
 _DEEP_REVIEW = ("step_engine_locked", "is_market_session", "monitor_positions_locked", "sync_market_data_once")
 
 
+_CODE_CHECK_IDS = {"engine_owner", "bg_threads", "engine_loop", "feed_age", "feed_restarts", "price_frozen",
+                   "sensex_feed", "analyst", "db", "encryption"}
+
+
 def _code_context(checks, limit=7000):
-    areas = [c["area"] for c in checks if c["status"] != "OK"]
+    # Settings wali chetavni (24x7, keys, risk...) par code nahi bheja jata — tab gehri code-jaanch hoti hai
+    areas = [c["area"] for c in checks if c["status"] != "OK" and c.get("id") in _CODE_CHECK_IDS]
     if not areas:
         # Sab check theek ho tab bhi AI asli engine code padh kar chhupi galtiyan dhoondhe
         areas = ["__deep__"]
