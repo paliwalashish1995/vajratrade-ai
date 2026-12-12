@@ -33,7 +33,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v2.9.9"
+APP_VERSION = "v3.0.0"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -233,6 +233,7 @@ DEFAULT_SETTINGS = {
     "mode": "PAPER",
     "allow_24x7": False,
     "paper_real_price": True,
+    "analyst_mode": True,
     "ai_auditor_on": False,
     "news_guard": True,
     "ai_dynamic_risk": True,
@@ -760,6 +761,322 @@ def is_market_session(s):
     return True, "OPEN"
 
 
+
+# ================================================================ SUPER ANALYST
+# Broker apps (Kotak/Zerodha/Groww/Angel) ke "analysis" jo public data use karte hain, wahi yahan seedha:
+# asli Option Chain OI, PCR, Max Pain, Support/Resistance (max OI), OI build-up, IV, EMA/RSI trend, FII/DII,
+# VIX aur news. Har signal ka hit-rate Scoreboard me asli bhav par gina jata hai — wahi signal vote karta hai jo saabit ho.
+ANALYST_IDX = ("NIFTY", "BANKNIFTY", "FINNIFTY")
+ANALYST = {"idx": {}, "fii": {}, "msg": "Analyst shuru ho raha hai...", "at": 0.0, "host": "--"}
+_analyst_lock = threading.Lock()
+_NSE_HOSTS = ("https://www.nseindia.com", "https://www.nseindia.in")
+SIGNALS = {
+    "pcr": "PCR (Put/Call OI)",
+    "oi_chg": "Aaj ka OI build-up",
+    "max_pain": "Max Pain khinchav",
+    "sr_zone": "Support/Resistance (max OI)",
+    "ema": "EMA 9/21 trend (5m)",
+    "rsi": "RSI 14 (5m)",
+    "fii": "FII/DII net",
+    "news": "News sentiment",
+    "momentum": "Din ka momentum",
+}
+_PENDING = []  # scoreboard ke liye 15 min baad jaanchne wale signal
+
+
+def _nse_session(host):
+    sess = requests.Session()
+    sess.headers.update(HTTP_HEADERS)
+    sess.headers["Referer"] = f"{host}/option-chain"
+    sess.get(f"{host}/option-chain", timeout=6)
+    return sess
+
+
+def _nse_json(path, params=None):
+    last = "--"
+    hosts = [ANALYST["host"]] + [h for h in _NSE_HOSTS if h != ANALYST["host"]] if ANALYST["host"] in _NSE_HOSTS else list(_NSE_HOSTS)
+    for host in hosts:
+        try:
+            sess = _nse_session(host)
+            r = sess.get(f"{host}/api/{path}", params=params, timeout=10)
+            if r.status_code == 200 and r.text.strip().startswith(("{", "[")):
+                ANALYST["host"] = host
+                return r.json(), None
+            last = f"HTTP {r.status_code}"
+        except Exception as e:
+            last = type(e).__name__
+    return None, last
+
+
+def fetch_option_chain_nse(sym):
+    info, err = _nse_json("option-chain-contract-info", {"symbol": sym})
+    if not info or not info.get("expiryDates"):
+        return None, f"{sym}: expiry list nahi mili ({err})"
+    expiry = info["expiryDates"][0]
+    data, err = _nse_json("option-chain-v3", {"type": "Indices", "symbol": sym, "expiry": expiry})
+    rows = ((data or {}).get("records") or {}).get("data") or []
+    if not rows:
+        return None, f"{sym}: option chain khali ({err})"
+    spot = _num(((data or {}).get("records") or {}).get("underlyingValue")) or float(runtime["ticks"].get(sym) or 0)
+    strikes = []
+    for row in rows:
+        if row.get("expiryDates") not in (None, expiry):
+            continue
+        k = _num(row.get("strikePrice"))
+        if not k:
+            continue
+        ce, pe = row.get("CE") or {}, row.get("PE") or {}
+        strikes.append((k, _num(ce.get("openInterest")) or 0.0, _num(pe.get("openInterest")) or 0.0,
+                        _num(ce.get("changeinOpenInterest")) or 0.0, _num(pe.get("changeinOpenInterest")) or 0.0,
+                        _num(ce.get("impliedVolatility")) or 0.0, _num(pe.get("impliedVolatility")) or 0.0))
+    if len(strikes) < 5:
+        return None, f"{sym}: strikes kam mile"
+    strikes.sort()
+    tot_ce = sum(x[1] for x in strikes)
+    tot_pe = sum(x[2] for x in strikes)
+    # Max Pain: jis strike par option kharidne walon ka kul fayda sabse kam
+    best_k, best_pay = None, None
+    for k, *_ in strikes:
+        pay = sum(max(0.0, k - s_) * ce_oi + max(0.0, s_ - k) * pe_oi for s_, ce_oi, pe_oi, *_r in strikes)
+        if best_pay is None or pay < best_pay:
+            best_k, best_pay = k, pay
+    step = STEP_MAP[sym]
+    near = [x for x in strikes if abs(x[0] - spot) <= step * 10]
+    atm = min(strikes, key=lambda x: abs(x[0] - spot))
+    return {
+        "expiry": expiry, "spot": round(spot, 2),
+        "pcr": round(tot_pe / tot_ce, 2) if tot_ce else None,
+        "max_pain": int(best_k) if best_k else None,
+        "resistance": int(max(near or strikes, key=lambda x: x[1])[0]),
+        "support": int(max(near or strikes, key=lambda x: x[2])[0]),
+        "ce_oi_chg": int(sum(x[3] for x in near)), "pe_oi_chg": int(sum(x[4] for x in near)),
+        "atm_iv": round(((atm[5] or 0) + (atm[6] or 0)) / (2 if atm[5] and atm[6] else 1), 1),
+        "ts": str(((data or {}).get("records") or {}).get("timestamp") or "")[:20],
+        "at": time.time(),
+    }, None
+
+
+def fetch_fii_dii():
+    data, err = _nse_json("fiidiiTradeReact")
+    if not isinstance(data, list):
+        return None, f"FII/DII nahi mila ({err})"
+    out = {}
+    for row in data:
+        cat = str(row.get("category", "")).upper()
+        key = "fii" if "FII" in cat or "FPI" in cat else ("dii" if "DII" in cat else None)
+        if key:
+            out[key] = _num(row.get("netValue"))
+            out["date"] = str(row.get("date", ""))[:15]
+    if "fii" not in out:
+        return None, "FII/DII format badal gaya"
+    out["at"] = time.time()
+    return out, None
+
+
+def _ema(vals, n):
+    k, e = 2.0 / (n + 1), None
+    for v in vals:
+        e = v if e is None else (v - e) * k + e
+    return e
+
+
+def _rsi(vals, n=14):
+    if len(vals) < n + 1:
+        return None
+    gains = losses = 0.0
+    for a, b in zip(vals[-n - 1:-1], vals[-n:]):
+        d = b - a
+        gains, losses = gains + max(d, 0), losses + max(-d, 0)
+    if losses == 0:
+        return 100.0
+    return round(100 - 100 / (1 + gains / losses), 1)
+
+
+def fetch_tech(sym):
+    """Yahoo 5-minute candles se EMA 9/21 aur RSI 14."""
+    try:
+        enc = requests.utils.quote(INDEX_YAHOO[sym], safe="")
+        r = _http.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{enc}?interval=5m&range=2d", timeout=(3, 5))
+        if r.status_code != 200:
+            return None
+        closes = [c for c in r.json()["chart"]["result"][0]["indicators"]["quote"][0]["close"] if c]
+        if len(closes) < 30:
+            return None
+        return {"ema9": round(_ema(closes[-60:], 9), 2), "ema21": round(_ema(closes[-60:], 21), 2), "rsi": _rsi(closes), "at": time.time()}
+    except Exception:
+        return None
+
+
+def _votes(sym, d, fii):
+    """Har signal ka vote: +1 tezi (CALL), -1 mandi (PUT), 0 saaf nahi."""
+    v, why = {}, {}
+    spot = float(runtime["ticks"].get(sym) or d.get("spot") or 0)
+    step = STEP_MAP[sym]
+    if d.get("pcr") is not None:
+        v["pcr"] = 1 if d["pcr"] >= 1.2 else (-1 if d["pcr"] <= 0.8 else 0)
+        why["pcr"] = f"PCR {d['pcr']}"
+    if d.get("ce_oi_chg") is not None:
+        ce, pe = d["ce_oi_chg"], d["pe_oi_chg"]
+        v["oi_chg"] = 1 if pe > max(ce, 0) * 1.3 and pe > 0 else (-1 if ce > max(pe, 0) * 1.3 and ce > 0 else 0)
+        why["oi_chg"] = "Put writing" if v["oi_chg"] > 0 else ("Call writing" if v["oi_chg"] < 0 else "OI santulit")
+    if d.get("max_pain") and spot:
+        diff = spot - d["max_pain"]
+        v["max_pain"] = -1 if diff > step * 2 else (1 if diff < -step * 2 else 0)
+        why["max_pain"] = f"Max Pain {d['max_pain']}"
+    if d.get("support") and d.get("resistance") and spot:
+        if abs(spot - d["support"]) / spot < 0.003:
+            v["sr_zone"], why["sr_zone"] = 1, f"Support {d['support']} ke paas"
+        elif abs(spot - d["resistance"]) / spot < 0.003:
+            v["sr_zone"], why["sr_zone"] = -1, f"Resistance {d['resistance']} ke paas"
+        else:
+            v["sr_zone"], why["sr_zone"] = 0, f"S {d['support']} / R {d['resistance']}"
+    t = d.get("tech") or {}
+    if t.get("ema9") and t.get("ema21"):
+        v["ema"] = 1 if t["ema9"] > t["ema21"] else -1
+        why["ema"] = "EMA upar" if v["ema"] > 0 else "EMA neeche"
+    if t.get("rsi") is not None:
+        v["rsi"] = 1 if t["rsi"] <= 30 else (-1 if t["rsi"] >= 70 else 0)
+        why["rsi"] = f"RSI {t['rsi']}"
+    if fii.get("fii") is not None:
+        v["fii"] = 1 if fii["fii"] >= 500 else (-1 if fii["fii"] <= -500 else 0)
+        why["fii"] = f"FII {int(fii['fii'])} cr"
+    sent = runtime["market_intel"].get("sentiment")
+    v["news"] = 1 if sent == "BULLISH" else (-1 if sent == "BEARISH" else 0)
+    chg = float(runtime["tick_changes"].get(sym) or 0)
+    v["momentum"] = 1 if chg >= 0.2 else (-1 if chg <= -0.2 else 0)
+    why["momentum"] = f"Din {chg:+.2f}%"
+    return v, why
+
+
+def signal_weights():
+    stats = db_get("signal_stats", {})
+    w = {}
+    for k in SIGNALS:
+        st = stats.get(k) or {}
+        n, win = int(st.get("n", 0)), int(st.get("w", 0))
+        w[k] = 0.5 if n < 20 else max(0.0, min(1.0, (win / n - 0.5) * 4))  # 20 jaanch tak barabar; phir saabit signal hi
+    return w
+
+
+def analyst_decision(sym):
+    d = ANALYST["idx"].get(sym)
+    if not d or time.time() - d.get("at", 0) > 900:
+        return {"dir": "WAIT", "score": 0.0, "conf": 0, "why": "Analyst data purana/nahi"}
+    v, why = _votes(sym, d, ANALYST.get("fii") or {})
+    w = signal_weights()
+    num = sum(v[k] * w.get(k, 0.5) for k in v)
+    # Neutral (0) signal aadha gina jata hai: ulte-seedhe signal ho to WAIT, sab ek taraf ho tabhi trade
+    den = sum(w.get(k, 0.5) * (1.0 if v[k] else 0.5) for k in v) or 1.0
+    score = round(num / den, 2)
+    agree = sum(1 for k in v if v[k] and w.get(k, 0.5) > 0 and (v[k] > 0) == (score > 0))
+    direction = "WAIT" if agree < 3 else ("BULL" if score >= 0.3 else ("BEAR" if score <= -0.3 else "WAIT"))
+    top = [why[k] for k in sorted(v, key=lambda k: -abs(v[k]) * w.get(k, 0.5)) if v[k] and k in why][:3]
+    return {"dir": direction, "score": score, "conf": int(abs(score) * 100), "votes": v, "why": ", ".join(top) or "Saaf signal nahi"}
+
+
+def _score_pending():
+    now = time.time()
+    stats, changed, keep = None, False, []
+    for p in _PENDING:
+        if now - p["ts"] < 900:
+            keep.append(p)
+            continue
+        cur = float(runtime["ticks"].get(p["sym"]) or 0)
+        if not cur or not p["px"]:
+            continue
+        mv = (cur - p["px"]) / p["px"] * 100
+        if abs(mv) < 0.05:
+            continue  # bazaar hila hi nahi — na jeet na haar
+        if stats is None:
+            stats = db_get("signal_stats", {})
+        st = stats.setdefault(p["sig"], {"n": 0, "w": 0})
+        st["n"] += 1
+        st["w"] += 1 if (mv > 0) == (p["vote"] > 0) else 0
+        changed = True
+    _PENDING[:] = keep[-500:]
+    if changed:
+        db_set("signal_stats", stats)
+
+
+def analyst_loop():
+    last_chain, last_fii, last_snap = 0.0, 0.0, 0.0
+    while True:
+        try:
+            s = db_get("settings", DEFAULT_SETTINGS)
+            is_open, _why = is_market_session(s)
+            now = time.time()
+            if now - last_chain > (180 if is_open else 1800):
+                last_chain = now
+                msgs = []
+                for sym in ANALYST_IDX:
+                    d, err = fetch_option_chain_nse(sym)
+                    tech = fetch_tech(sym)
+                    with _analyst_lock:
+                        if d:
+                            d["tech"] = tech or (ANALYST["idx"].get(sym) or {}).get("tech")
+                            ANALYST["idx"][sym] = d
+                        elif tech and sym in ANALYST["idx"]:
+                            ANALYST["idx"][sym]["tech"] = tech
+                    if err:
+                        msgs.append(err)
+                    time.sleep(2)
+                ANALYST["msg"] = "; ".join(msgs) if msgs else "OK"
+                ANALYST["at"] = now
+            if now - last_fii > 1800:
+                last_fii = now
+                f, err = fetch_fii_dii()
+                if f:
+                    ANALYST["fii"] = f
+            if is_open and now - last_snap > 900:
+                last_snap = now
+                for sym in ANALYST_IDX:
+                    dec = analyst_decision(sym)
+                    px = float(runtime["ticks"].get(sym) or 0)
+                    for k, vote in (dec.get("votes") or {}).items():
+                        if vote:
+                            _PENDING.append({"sym": sym, "sig": k, "vote": vote, "px": px, "ts": now})
+            if is_open:
+                _score_pending()
+        except Exception as e:
+            ANALYST["msg"] = f"Analyst error: {str(e)[:80]}"
+        time.sleep(20)
+
+
+def analyst_snapshot():
+    out = {"msg": ANALYST["msg"], "at": now_ist().strftime("%H:%M:%S"), "fii": ANALYST.get("fii") or {}, "idx": {}}
+    for sym in ANALYST_IDX:
+        d = dict(ANALYST["idx"].get(sym) or {})
+        if d:
+            d["age"] = int(time.time() - d.get("at", 0))
+            d["decision"] = analyst_decision(sym)
+        out["idx"][sym] = d
+    stats, w = db_get("signal_stats", {}), signal_weights()
+    out["scoreboard"] = [{"id": k, "name": nm, "n": int((stats.get(k) or {}).get("n", 0)), "w": int((stats.get(k) or {}).get("w", 0)),
+                          "weight": round(w[k], 2)} for k, nm in SIGNALS.items()]
+    return out
+
+
+def pick_analyst_trade(s):
+    """Sabse saaf signal wala index; koi saaf na ho to None (trade nahi)."""
+    best = None
+    for sym in ANALYST_IDX:
+        dec = analyst_decision(sym)
+        if dec["dir"] == "WAIT":
+            continue
+        if best is None or abs(dec["score"]) > abs(best[1]["score"]):
+            best = (sym, dec)
+    if not best:
+        return None
+    sym, dec = best
+    spot = runtime["ticks"].get(sym) or 0
+    if not spot:
+        return None
+    atm = int(round(spot / STEP_MAP[sym]) * STEP_MAP[sym])
+    side = "CE" if dec["dir"] == "BULL" else "PE"
+    why = f"Analyst {sym}: {'TEZI' if side == 'CE' else 'MANDI'} {dec['conf']}% ({dec['why']}) → {'CALL' if side == 'CE' else 'PUT'}"
+    return f"{sym} {atm} {side}", LOT_MAP[sym], "Super Analyst", side, why
+
+
 # ---------------------------------------------------------------- ORDER ROUTING
 _OK_STATUS = {"OK", "SENT", "SUCCESS", "COMPLETE", "COMPLETED", "PLACED", "FILLED", "TRADED", "OPEN"}
 _dispatch_flags = {"uncertain": False}
@@ -790,7 +1107,17 @@ def get_live_option_ltp(brokers, symbol):
     return None
 
 
-def dispatch_order(mode, brokers, symbol, side, qty, price):
+def pos_hold(p):
+    """INTRADAY (aaj hi band) ya OVERNIGHT (agle din tak rakh sakte). Purani position: manual = OVERNIGHT."""
+    return p.get("hold") or ("OVERNIGHT" if p.get("strategy") == "Manual Order" else "INTRADAY")
+
+
+def pos_product(p):
+    # Exit hamesha usi product se jisse entry hui (warna broker par ulta naya short ban sakta hai)
+    return p.get("product") or "NRML"
+
+
+def dispatch_order(mode, brokers, symbol, side, qty, price, product="MIS"):
     permitted = [b for b in brokers if b.get("trade_permission")]
     if mode == "PAPER":
         tag = ", ".join(b.get("broker_name", "Demat").split()[0] for b in permitted) or "PAPER"
@@ -802,7 +1129,7 @@ def dispatch_order(mode, brokers, symbol, side, qty, price):
     for b in permitted:
         name = b.get("broker_name", "Broker").split()[0]
         try:
-            res = UniversalBrokerEngine.place_live_order(decrypt_broker(b), symbol, side, qty, price)
+            res = UniversalBrokerEngine.place_live_order(decrypt_broker(b), symbol, side, qty, price, product=product)
         except Exception as e:
             res = {"ok": False, "status": "ERROR", "msg": str(e)[:80]}
         ok = _order_ok(res)
@@ -825,7 +1152,7 @@ def _close_position(p, mode, brokers, reason, closed):
             closed.insert(0, p)
             add_log(f"⚠️ {p['symbol']} ({p['contract']}): contract match nahi hua, SELL nahi bheja. Broker app se exit karein!", "ERROR")
             return True
-    tag, ok = dispatch_order(mode, brokers, p["symbol"], "SELL", p["qty"], p["ltp"])
+    tag, ok = dispatch_order(mode, brokers, p["symbol"], "SELL", p["qty"], p["ltp"], product=pos_product(p))
     if mode == "LIVE" and not ok:
         p["exit_failed_ts"] = time.time()
         p["exit_fail_count"] = int(p.get("exit_fail_count", 0)) + 1
@@ -843,11 +1170,14 @@ def _close_position(p, mode, brokers, reason, closed):
     return True
 
 
-def close_all_locked(mode, brokers, reason):
+def close_all_locked(mode, brokers, reason, keep_overnight=False):
     closed = db_get("closed_trades", [])
     remaining = []
     for p in runtime["open_positions"]:
-        if not _close_position(p, mode, brokers, reason, closed):
+        if keep_overnight and pos_hold(p) == "OVERNIGHT":
+            remaining.append(p)
+            continue
+        if not _close_position(p, p.get("mode", mode), brokers, reason, closed):
             remaining.append(p)
     db_set("closed_trades", closed[:100])
     runtime["open_positions"] = remaining
@@ -1014,6 +1344,14 @@ def step_engine_locked():
     if runtime["open_positions"]:
         monitor_positions_locked(s, brokers, mode)
 
+    # Intraday positions market close par band — Auto ON ho ya na ho (Overnight wali rehti hain)
+    if runtime["open_positions"] and not (mode == "PAPER" and s.get("allow_24x7")):
+        _open_now, _why_now = is_market_session(s)
+        if _why_now == "CLOSED" and any(pos_hold(p) == "INTRADAY" for p in runtime["open_positions"]):
+            n_intra = sum(1 for p in runtime["open_positions"] if pos_hold(p) == "INTRADAY")
+            close_all_locked(mode, brokers, "INTRADAY SQUARE-OFF (MARKET CLOSE)", keep_overnight=True)
+            add_log(f"Market close ({s.get('market_close')} IST): {n_intra} Intraday position band. Overnight wali rakhi gayi.", "WARN")
+
     if not runtime["auto_armed"]:
         runtime["running"] = False
         if runtime["status_text"] not in ("TARGET_HIT", "KILL_SWITCH", "MARKET_CLOSED"):
@@ -1031,7 +1369,7 @@ def step_engine_locked():
             return
         if why == "CLOSED":
             if runtime["open_positions"]:
-                close_all_locked(mode, brokers, "MARKET CLOSE SQUAREOFF")
+                close_all_locked(mode, brokers, "MARKET CLOSE SQUAREOFF", keep_overnight=True)
                 add_log(f"Market Closed ({s.get('market_close')} IST). Positions squared-off.", "WARN")
             runtime["running"] = False
             runtime["auto_armed"] = False
@@ -1046,7 +1384,7 @@ def step_engine_locked():
 
     total_pnl = round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2)
     if total_pnl >= float(s.get("daily_profit_target", 1500.0)):
-        close_all_locked(mode, brokers, "DAILY TARGET HIT")
+        close_all_locked(mode, brokers, "DAILY TARGET HIT", keep_overnight=True)
         runtime["running"], runtime["auto_armed"], runtime["status_text"] = False, False, "TARGET_HIT"
         add_log(f"DAILY TARGET ACHIEVED (Rs.{total_pnl})! Engine stopped.", "SUCCESS")
         persist_engine_state_locked()
@@ -1069,7 +1407,6 @@ def step_engine_locked():
         runtime["status_text"] = "AUTO_RUNNING"
         add_log("NIFTY ka bhav phir hilne laga — entry dobara chalu.", "SUCCESS")
 
-
     runtime["tick_counter"] += 1
     now_ts = time.time()
     max_open = int(s.get("max_open_positions", 2))
@@ -1090,12 +1427,23 @@ def step_engine_locked():
             add_log("LIVE ke liye kam se kam 1 Demat account ON karein.", "WARN")
         return
 
-    symbol, lot, strat_name = pick_best_trade_opportunity(s)
-    inst, opt_side = infer_instrument_and_side(symbol)
-    day_chg = float(runtime["tick_changes"].get(inst, 0.0))
-    if abs(day_chg) < 0.05:
-        return
-    why = f"{inst} {'+' if day_chg >= 0 else ''}{day_chg:.2f}% {'upar' if opt_side == 'CE' else 'neeche'} → {'CALL' if opt_side == 'CE' else 'PUT'}"
+    if s.get("analyst_mode", True):
+        pick = pick_analyst_trade(s)
+        if not pick:
+            if now_ts - runtime.get("analyst_wait_log", 0) > 300:
+                runtime["analyst_wait_log"] = now_ts
+                add_log("Super Analyst: abhi koi saaf signal nahi (sab WAIT) — trade nahi liya.", "INFO")
+            runtime["last_entry_ts"] = now_ts
+            return
+        symbol, lot, strat_name, opt_side, why = pick
+        inst = symbol.split()[0]
+    else:
+        symbol, lot, strat_name = pick_best_trade_opportunity(s)
+        inst, opt_side = infer_instrument_and_side(symbol)
+        day_chg = float(runtime["tick_changes"].get(inst, 0.0))
+        if abs(day_chg) < 0.05:
+            return
+        why = f"{inst} {'+' if day_chg >= 0 else ''}{day_chg:.2f}% {'upar' if opt_side == 'CE' else 'neeche'} → {'CALL' if opt_side == 'CE' else 'PUT'}"
 
     plan, err = build_entry(s, brokers, mode, symbol, lot, auto_lot=True)
     if err:
@@ -1103,7 +1451,7 @@ def step_engine_locked():
         add_log(err, "WARN")
         return
     lot = plan["qty"]
-    acc_tag, ok = dispatch_order(mode, brokers, symbol, "BUY", lot, plan["entry"])
+    acc_tag, ok = dispatch_order(mode, brokers, symbol, "BUY", lot, plan["entry"], product="MIS")
     runtime["last_entry_ts"] = now_ts
     if not ok:
         return
@@ -1117,6 +1465,8 @@ def step_engine_locked():
         "symbol": symbol,
         "side": "CALL" if opt_side == "CE" else "PUT",
         "why": why,
+        "product": "MIS",
+        "hold": "INTRADAY",
         "price_mode": plan["price_mode"],
         "ltp_ts": time.time(),
         "qty": lot,
@@ -1214,7 +1564,8 @@ def ensure_background_threads():
         FEED_GEN["n"] += 1
         FEED_DIAG.update(stage="start", beat=time.time(), yahoo="--", nse="--")
         for name, fn, args in (("scrip", scrip_master_loop, ()), ("feed", real_market_data_loop, (FEED_GEN["n"],)),
-                               ("watchdog", feed_watchdog_loop, ()), ("engine", cloud_trading_loop, ())):
+                               ("watchdog", feed_watchdog_loop, ()), ("engine", cloud_trading_loop, ()),
+                               ("analyst", analyst_loop, ())):
             t = threading.Thread(target=fn, args=args, daemon=True, name=f"vt-{name}")
             t.start()
             _BG["threads"][name] = t
@@ -1426,7 +1777,6 @@ def api_chart():
         except Exception:
             continue
 
-
     base = runtime["ticks"].get(sym, 2500.0)
     step_sec = {"5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
     now_t = int(time.time()) + 19800
@@ -1565,6 +1915,7 @@ def api_status():
             "feed_diag": {"yahoo": FEED_DIAG.get("yahoo"), "nse": FEED_DIAG.get("nse"),
                           "stage": FEED_DIAG.get("stage"), "restarts": FEED_DIAG.get("restarts", 0)},
             "market_open": is_market_session(s)[0],
+            "pcr": (ANALYST["idx"].get("NIFTY") or {}).get("pcr"),
             "nifty_frozen_sec": int(min(price_frozen_secs("NIFTY"), 999999)),
             "gift": {"ltp": GIFT["ltp"], "pct": GIFT["pct"], "chg": GIFT["chg"], "ts": GIFT["ts"], "msg": GIFT["msg"],
                      "fresh": bool(GIFT["ltp"]) and time.time() - GIFT["at"] < 1200},
@@ -1579,10 +1930,14 @@ def api_manual_order():
     opt_type = str(d.get("side", "CE")).strip().upper()
     if inst not in LOT_MAP or opt_type not in ("CE", "PE"):
         return jsonify({"error": "Galat instrument ya side."}), 400
+    product = str(d.get("product", "MIS")).strip().upper()
+    if product not in ("MIS", "NRML"):
+        return jsonify({"error": "Product Intraday (MIS) ya Overnight (NRML) chunein."}), 400
     try:
         qty = int(d.get("qty") or LOT_MAP[inst])
+        want_strike = int(d.get("strike") or 0)
     except (TypeError, ValueError):
-        return jsonify({"error": "Quantity number honi chahiye."}), 400
+        return jsonify({"error": "Quantity / strike number honi chahiye."}), 400
     if qty < 1 or qty > LOT_MAP[inst] * 20:
         return jsonify({"error": f"Quantity 1 se {LOT_MAP[inst] * 20} ke beech rakhein."}), 400
     if db_get("settings", DEFAULT_SETTINGS).get("mode") != "LIVE" and qty % LOT_MAP[inst] != 0:
@@ -1590,7 +1945,7 @@ def api_manual_order():
 
     with state_lock:
         now_ts = time.time()
-        dup_key = f"{inst}|{opt_type}|{qty}"
+        dup_key = f"{inst}|{opt_type}|{qty}|{want_strike}|{product}"
         if runtime.get("last_manual_key") == dup_key and now_ts - runtime.get("last_manual_ts", 0) < 5:
             return jsonify({"error": "Same order abhi-abhi laga hai. Double order se bachne ke liye 5 second rukein."}), 429
         runtime["last_manual_key"], runtime["last_manual_ts"] = dup_key, now_ts
@@ -1604,14 +1959,18 @@ def api_manual_order():
         spot = runtime["ticks"].get(inst) or 0
         if spot <= 0:
             return jsonify({"error": "Spot price nahi mila. Refresh karein."}), 400
-        strike = int(round(spot / STEP_MAP[inst]) * STEP_MAP[inst])
+        step = STEP_MAP[inst]
+        atm = int(round(spot / step) * step)
+        strike = want_strike or atm
+        if strike % step != 0 or abs(strike - atm) > step * 25:
+            return jsonify({"error": f"Strike {strike} galat hai (ATM {atm} ke aas-paas, {step} ke step me chunein)."}), 400
         symbol = f"{inst} {strike} {opt_type}"
 
         plan, err = build_entry(s, brokers, mode, symbol, qty)
         if err:
             add_log(err, "WARN")
             return jsonify({"error": err}), 400
-        acc_tag, ok = dispatch_order(mode, brokers, symbol, "BUY", qty, plan["entry"])
+        acc_tag, ok = dispatch_order(mode, brokers, symbol, "BUY", qty, plan["entry"], product=product)
         if not acc_tag:
             return jsonify({"error": "LIVE trade ke liye koi Demat account ON nahi hai."}), 400
         if not ok:
@@ -1626,7 +1985,9 @@ def api_manual_order():
             "broker": acc_tag,
             "symbol": symbol,
             "side": "CALL" if opt_type == "CE" else "PUT",
-            "why": "Manual order (aapne khud liya)",
+            "why": f"Manual • {'Overnight (NRML)' if product == 'NRML' else 'Intraday (MIS)'}",
+            "product": product,
+            "hold": "OVERNIGHT" if product == "NRML" else "INTRADAY",
             "price_mode": plan["price_mode"],
             "ltp_ts": time.time(),
             "qty": qty,
@@ -1639,8 +2000,96 @@ def api_manual_order():
             "entry_time": now_ist().strftime("%H:%M:%S"),
         })
         persist_engine_state_locked()
-        add_log(f"MANUAL BUY [{acc_tag}] {symbol} x{qty} @ Rs.{plan['entry']} | SL: Rs.{plan['sl']}", "SUCCESS")
+        add_log(f"MANUAL BUY {'CALL' if opt_type == 'CE' else 'PUT'} [{acc_tag}] {symbol} x{qty} @ Rs.{plan['entry']} | {'OVERNIGHT' if product == 'NRML' else 'INTRADAY'} | SL: Rs.{plan['sl']}", "SUCCESS")
         return jsonify({"status": "OK", "symbol": symbol, "entry": plan["entry"]})
+
+
+_chain_cache = {}
+
+
+@app.route("/api/option-chain", methods=["GET"])
+@auth_required
+def api_option_chain():
+    """Asli option chain (Kotak LTP). Kotak na ho to saaf error — nakli daam kabhi nahi."""
+    inst = str(request.args.get("inst", "NIFTY")).strip().upper()
+    if inst not in LOT_MAP:
+        return jsonify({"ok": False, "error": "Galat index."}), 400
+    try:
+        n = max(3, min(10, int(request.args.get("n", 6))))
+    except (TypeError, ValueError):
+        n = 6
+    hit = _chain_cache.get((inst, n))
+    if hit and time.time() - hit[0] < 3.0:
+        return jsonify(hit[1])
+    spot = float(runtime["ticks"].get(inst) or 0)
+    if spot <= 0:
+        return jsonify({"ok": False, "error": "Spot bhav nahi mila. Sync Feed karein."}), 400
+    step = STEP_MAP[inst]
+    atm = int(round(spot / step) * step)
+    kotak = [decrypt_broker(b) for b in db_get("brokers", []) if b.get("trade_permission")
+             and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"]
+    if not kotak or not SCRIP_STATUS.get("ok"):
+        return jsonify({"ok": False, "error": "Option chain ke liye Demat me Kotak ON + Scrip Master ✅ chahiye."}), 400
+    strikes = [atm + i * step for i in range(-n, n + 1)]
+    syms = [f"{inst} {k} {t}" for k in strikes for t in ("CE", "PE")]
+    fn = getattr(UniversalBrokerEngine, "get_ltp_many", None)
+    try:
+        ltps = fn(kotak[0], syms) if callable(fn) else {}
+    except Exception:
+        ltps = {}
+    first = live_contract(f"{inst} {atm} CE") or {}
+    rows = [{"strike": k, "ce": ltps.get(f"{inst} {k} CE"), "pe": ltps.get(f"{inst} {k} PE")} for k in strikes]
+    if not any(r["ce"] or r["pe"] for r in rows):
+        return jsonify({"ok": False, "error": "Kotak se option bhav nahi mila. Thodi der baad dobara try karein."}), 502
+    res = {"ok": True, "inst": inst, "spot": round(spot, 2), "atm": atm, "step": step, "lot": first.get("lot") or LOT_MAP[inst],
+           "expiry": first.get("expiry", "--"), "rows": rows, "at": now_ist().strftime("%H:%M:%S"),
+           "market_open": is_market_session(db_get("settings", DEFAULT_SETTINGS))[0]}
+    _chain_cache[(inst, n)] = (time.time(), res)
+    return jsonify(res)
+
+
+@app.route("/api/analyst", methods=["GET"])
+@auth_required
+def api_analyst():
+    return jsonify({"ok": True, **analyst_snapshot()})
+
+
+APP_FEATURES = (
+    "Auto trading (Intraday MIS) — Super Analyst signal par; PAPER (Kotak ke asli bhav) aur LIVE (Kotak Neo)",
+    "Manual order: ATM CALL/PUT ya Option Chain se strike; Intraday/Overnight; lot me qty",
+    "Fetchers: Yahoo index bhav, NSE indices, GIFT NIFTY (NSE IX), India VIX, Nasdaq, Crude, USD/INR, Google News",
+    "Super Analyst: NSE option chain (PCR, Max Pain, max OI Support/Resistance, OI change, ATM IV), FII/DII, EMA 9/21 + RSI 14 (5m)",
+    "Signal Scoreboard: har signal ka 15-min hit-rate asli bhav par; weight usi se",
+    "Risk: SL %, Target %, Trailing SL, Breakeven/Profit lock, Daily target, Max-loss kill-switch, max open trades, VIX/News guard",
+    "Safety: ruke bhav par entry band, market close par Intraday square-off, double-order rok, PIN for LIVE",
+    "AI: health audit + deep code audit (Gemini), Auto-Commit GitHub, Market View",
+    "UI: ticker, chart (lightweight-charts), PCR meter, trade detail, logs, Telegram OTP login",
+)
+
+
+@app.route("/api/agent/market-view", methods=["POST"])
+@auth_required
+def api_agent_market_view():
+    if rate_limited("ai_market", 6, 300):
+        return jsonify({"ok": False, "error": "5 minute me max 6 baar (free quota bachane ke liye)."}), 429
+    snap = analyst_snapshot()
+    with state_lock:
+        ctx = {"ticks": dict(runtime["ticks"]), "chg": dict(runtime["tick_changes"]),
+               "vix": runtime["market_intel"].get("india_vix"), "gift": GIFT.get("ltp"),
+               "news": [n["title"] for n in runtime["market_intel"].get("news_list", [])[:6]]}
+    res = VajraMultiRoleAgent.market_view({**ctx, "analyst": snap})
+    return jsonify(res)
+
+
+@app.route("/api/agent/feature-advisor", methods=["POST"])
+@auth_required
+def api_agent_feature_advisor():
+    if rate_limited("ai_feature", 4, 600):
+        return jsonify({"ok": False, "error": "10 minute me max 4 baar."}), 429
+    snap = analyst_snapshot()
+    res = VajraMultiRoleAgent.feature_advisor({"features": list(APP_FEATURES), "scoreboard": snap.get("scoreboard"),
+                                               "analyst_msg": snap.get("msg"), "version": APP_VERSION})
+    return jsonify(res)
 
 
 @app.route("/api/engine/auto-mode", methods=["POST"])
@@ -1720,7 +2169,7 @@ _NUM_RULES = {
     "trailing_sl_pct": (0.5, 50),
     "max_open_positions": (1, 5),
 }
-_BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on")
+_BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode")
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -1909,6 +2358,16 @@ def run_health_checks(client=None):
         _chk(out, "gift_nifty", "Market Feed", "WARN", f"GIFT NIFTY live nahi mila ({GIFT['msg']})",
              "NSE site Render IP ko kabhi block karti hai. Ye sirf dikhane ke liye hai — trading par asar nahi.")
 
+    fresh = [k for k, d in ANALYST["idx"].items() if now - d.get("at", 0) < (900 if is_open else 7200)]
+    if len(fresh) == len(ANALYST_IDX):
+        _chk(out, "analyst", "Super Analyst", "OK", f"Option chain + OI data taza ({', '.join(fresh)})")
+    elif now - APP_START_TS < 300:
+        _chk(out, "analyst", "Super Analyst", "WARN", "Analyst data load ho raha hai...", "2-3 minute ruken.")
+    else:
+        _chk(out, "analyst", "Super Analyst", "WARN" if fresh else "FAIL",
+             f"Option chain data nahi mila ({len(fresh)}/{len(ANALYST_IDX)}) — {ANALYST.get('msg', '--')}"[:200],
+             "NSE kabhi Render IP block karta hai. Tab Auto trade nahi lega (WAIT). Risk tab me Analyst OFF karke purana tareeka chala sakte hain.")
+
     # 4. Storage & security
     if fs_db:
         _chk(out, "db", "Storage", "OK", "Firebase DB connected")
@@ -2014,6 +2473,7 @@ _AREA_CODE = {
     "Server": ("ensure_background_threads", "feed_watchdog_loop"),
     "Engine": ("cloud_trading_loop",),
     "Market Feed": ("fetch_yahoo_quote", "sync_market_data_once", "real_market_data_loop"),
+    "Super Analyst": ("fetch_option_chain_nse", "_nse_json", "analyst_loop"),
     "Kotak LIVE": ("scrip_master_loop",),
     "Storage": ("db_get", "db_set"),
     "Risk": ("api_settings",),
@@ -2097,6 +2557,11 @@ def _precheck_code(file_path, code):
         return "Code bahut chhota hai — poori file paste karein."
     if len(code) > 500 * 1024:
         return "File 500KB se badi hai."
+    head = code.lstrip("\ufeff \t\r\n")[:200].lower()
+    if file_path.endswith(".html") and not head.startswith(("<!doctype html", "<html")):
+        return "Ye HTML file nahi hai (shuruaat <!DOCTYPE html> se honi chahiye). Galat file chuni hai."
+    if file_path.endswith(".py") and head.startswith("<"):
+        return "Ye Python file nahi, HTML hai. Galat file chuni hai."
     if file_path.endswith(".py"):
         try:
             compile(code, file_path, "exec")
@@ -2112,7 +2577,7 @@ def _precheck_code(file_path, code):
                 return f"Galat file lagti hai: '{m}' nahi mila. Sahi file chunein."
     if file_path.endswith(".html"):
         low = code.lower()
-        if "<html" not in low or "</html>" not in low or "/api/status" not in code:
+        if "</html>" not in low[-300:] or "/api/status" not in code:
             return "Ye poori index.html nahi lagti (<html>...</html> aur /api/status zaroori)."
     return None
 
@@ -2166,4 +2631,3 @@ def api_test_broker():
 if __name__ == "__main__":
     ensure_background_threads()
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), debug=False)
-
