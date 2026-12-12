@@ -33,7 +33,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.0.0"
+APP_VERSION = "v3.0.1"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -828,7 +828,8 @@ def fetch_option_chain_nse(sym):
         ce, pe = row.get("CE") or {}, row.get("PE") or {}
         strikes.append((k, _num(ce.get("openInterest")) or 0.0, _num(pe.get("openInterest")) or 0.0,
                         _num(ce.get("changeinOpenInterest")) or 0.0, _num(pe.get("changeinOpenInterest")) or 0.0,
-                        _num(ce.get("impliedVolatility")) or 0.0, _num(pe.get("impliedVolatility")) or 0.0))
+                        _num(ce.get("impliedVolatility")) or 0.0, _num(pe.get("impliedVolatility")) or 0.0,
+                        _num(ce.get("lastPrice")) or 0.0, _num(pe.get("lastPrice")) or 0.0))
     if len(strikes) < 5:
         return None, f"{sym}: strikes kam mile"
     strikes.sort()
@@ -853,6 +854,9 @@ def fetch_option_chain_nse(sym):
         "atm_iv": round(((atm[5] or 0) + (atm[6] or 0)) / (2 if atm[5] and atm[6] else 1), 1),
         "ts": str(((data or {}).get("records") or {}).get("timestamp") or "")[:20],
         "at": time.time(),
+        # Option Chain screen ke liye ATM ke aas-paas ki strikes (NSE ka LTP + OI)
+        "chain": [{"k": int(x[0]), "ce": x[7] or None, "pe": x[8] or None, "ce_oi": int(x[1]), "pe_oi": int(x[2])}
+                  for x in strikes if abs(x[0] - spot) <= step * 15],
     }, None
 
 
@@ -2028,21 +2032,37 @@ def api_option_chain():
     atm = int(round(spot / step) * step)
     kotak = [decrypt_broker(b) for b in db_get("brokers", []) if b.get("trade_permission")
              and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"]
-    if not kotak or not SCRIP_STATUS.get("ok"):
-        return jsonify({"ok": False, "error": "Option chain ke liye Demat me Kotak ON + Scrip Master ✅ chahiye."}), 400
     strikes = [atm + i * step for i in range(-n, n + 1)]
-    syms = [f"{inst} {k} {t}" for k in strikes for t in ("CE", "PE")]
-    fn = getattr(UniversalBrokerEngine, "get_ltp_many", None)
-    try:
-        ltps = fn(kotak[0], syms) if callable(fn) else {}
-    except Exception:
-        ltps = {}
+    ltps, src, note = {}, "--", ""
+    if kotak and SCRIP_STATUS.get("ok"):
+        syms = [f"{inst} {k} {t}" for k in strikes for t in ("CE", "PE")]
+        fn = getattr(UniversalBrokerEngine, "get_ltp_many", None)
+        try:
+            ltps = fn(kotak[0], syms) if callable(fn) else {}
+        except Exception:
+            ltps = {}
+        if ltps:
+            src = "KOTAK (asli, live)"
+    else:
+        note = "Kotak ON + Scrip ✅ nahi — order nahi lagega"
+    nse = {r["k"]: r for r in ((ANALYST["idx"].get(inst) or {}).get("chain") or [])}
+    nse_age = int(time.time() - (ANALYST["idx"].get(inst) or {}).get("at", 0)) if nse else None
+    if not ltps and nse:
+        src = f"NSE ({nse_age // 60} min purana)"
+        note = note or "Kotak ka live bhav abhi nahi mila — NSE ka bhav dikh raha hai; order ke waqt Kotak ka asli bhav lagega"
     first = live_contract(f"{inst} {atm} CE") or {}
-    rows = [{"strike": k, "ce": ltps.get(f"{inst} {k} CE"), "pe": ltps.get(f"{inst} {k} PE")} for k in strikes]
+    rows = []
+    for k in strikes:
+        nr = nse.get(k) or {}
+        rows.append({"strike": k,
+                     "ce": ltps.get(f"{inst} {k} CE") or (None if ltps else nr.get("ce")),
+                     "pe": ltps.get(f"{inst} {k} PE") or (None if ltps else nr.get("pe")),
+                     "ce_oi": nr.get("ce_oi"), "pe_oi": nr.get("pe_oi")})
     if not any(r["ce"] or r["pe"] for r in rows):
-        return jsonify({"ok": False, "error": "Kotak se option bhav nahi mila. Thodi der baad dobara try karein."}), 502
+        return jsonify({"ok": False, "error": "Option bhav na Kotak se mila na NSE se. Market band ho to Kotak kabhi bhav nahi deta — thodi der baad try karein."}), 502
     res = {"ok": True, "inst": inst, "spot": round(spot, 2), "atm": atm, "step": step, "lot": first.get("lot") or LOT_MAP[inst],
-           "expiry": first.get("expiry", "--"), "rows": rows, "at": now_ist().strftime("%H:%M:%S"),
+           "expiry": first.get("expiry") or (ANALYST["idx"].get(inst) or {}).get("expiry", "--"), "rows": rows,
+           "at": now_ist().strftime("%H:%M:%S"), "src": src, "note": note,
            "market_open": is_market_session(db_get("settings", DEFAULT_SETTINGS))[0]}
     _chain_cache[(inst, n)] = (time.time(), res)
     return jsonify(res)
