@@ -20,6 +20,10 @@ import requests
 from werkzeug.security import check_password_hash, generate_password_hash
 from ai_agent import VajraMultiRoleAgent
 from broker_engine import UniversalBrokerEngine
+try:
+    from broker_engine import KotakFeed
+except ImportError:  # purana broker_engine.py — live feed ke bina bhi app chale
+    KotakFeed = None
 
 try:
     import firebase_admin
@@ -33,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.2.0"
+APP_VERSION = "v3.3.1"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -251,6 +255,7 @@ DEFAULT_SETTINGS = {
     "cool_losses": 2,
     "cool_minutes": 45,
     "reentry_gap_min": 5,
+    "strategy_mode": "ANALYST",
     "brokerage_mis": 0.0,
     "brokerage_nrml": 20.0,
     "vix_spike_pct": 4.0,
@@ -800,6 +805,13 @@ def live_index_loop():
                 LIVE_IDX["msg"] = "market band"
                 time.sleep(20)
                 continue
+            if KotakFeed is not None:
+                wsi = KotakFeed.index(5.0)
+                if wsi:
+                    LIVE_IDX["ticks"].update(wsi)
+                    LIVE_IDX.update(at=time.time(), msg="Kotak live tick (websocket)")
+                    time.sleep(1)
+                    continue
             kotak = [decrypt_broker(b) for b in db_get("brokers", []) if b.get("trade_permission")
                      and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"]
             fn = getattr(UniversalBrokerEngine, "get_index_ltp", None)
@@ -814,6 +826,213 @@ def live_index_loop():
             LIVE_IDX["msg"] = type(e).__name__
             time.sleep(8)
         time.sleep(2)
+
+
+# ================================================================ PRICE ALERTS
+ALERT_EVENTS = []   # [{"seq", "at", "text"}] — app me awaaz/toast ke liye
+_ALERT_SEQ = {"n": 0}
+ALERT_SYMS = ("NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX", "GIFT")
+
+
+def _alert_price(sym):
+    if sym == "GIFT":
+        return GIFT["ltp"] if GIFT["ltp"] and time.time() - GIFT["at"] < 1200 else None
+    if time.time() - LIVE_IDX["at"] < 15 and LIVE_IDX["ticks"].get(sym):
+        return float(LIVE_IDX["ticks"][sym])
+    v = runtime["ticks"].get(sym)
+    return float(v) if v else None
+
+
+def alert_loop():
+    while True:
+        time.sleep(2)
+        try:
+            alerts = db_get("alerts", [])
+            changed = False
+            for a in alerts:
+                if not a.get("active"):
+                    continue
+                px = _alert_price(a.get("sym"))
+                if not px:
+                    continue
+                hit = px >= float(a["price"]) if a.get("cond") == "above" else px <= float(a["price"])
+                if hit:
+                    a["active"], a["fired_at"], a["fired_px"] = False, now_ist().strftime("%d-%b %H:%M:%S"), round(px, 2)
+                    changed = True
+                    txt = f"🔔 ALERT: {a['sym']} {'upar gaya' if a.get('cond') == 'above' else 'neeche gaya'} {a['price']} (abhi {round(px, 2)})" + (f" — {a['note']}" if a.get("note") else "")
+                    _ALERT_SEQ["n"] += 1
+                    ALERT_EVENTS.append({"seq": _ALERT_SEQ["n"], "at": a["fired_at"], "text": txt})
+                    del ALERT_EVENTS[:-20]
+                    with state_lock:
+                        add_log(txt, "SUCCESS")
+            if changed:
+                db_set("alerts", alerts)
+        except Exception as e:
+            print(f"Alert loop error: {e}")
+
+
+# ================================================================ STRATEGY BOT + BACKTEST
+# Auto ki strategy chunein. ANALYST = 15 signal (default). Baaki teeno sirf index candles par —
+# inka purane 60 din par backtest ho sakta hai (Analyst ka nahi, kyonki purana OI data free nahi milta).
+STRATEGIES = {
+    "ANALYST": "Super Analyst (15 signal) — default",
+    "ANALYST_EMA": "Super Analyst + EMA trend sath ho tabhi (zyada sakht, kam trade)",
+    "ORB": "Opening Range Breakout (9:15-9:30 ka High/Low toote)",
+    "EMA_CROSS": "EMA 9/21 cross (5 min)",
+    "RSI_REV": "RSI palat (30 se upar = CALL, 70 se neeche = PUT)",
+}
+_CANDLE_CACHE = {}
+
+
+def _candles_5m(sym, rng="5d"):
+    key = (sym, rng)
+    hit = _CANDLE_CACHE.get(key)
+    if hit and time.time() - hit[0] < (60 if rng in ("1d", "2d", "5d") else 900):
+        return hit[1]
+    enc = requests.utils.quote(INDEX_YAHOO[sym], safe="")
+    r = _http.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{enc}?interval=5m&range={rng}", timeout=(3, 8))
+    if r.status_code != 200:
+        return []
+    res = r.json()["chart"]["result"][0]
+    q = res["indicators"]["quote"][0]
+    out = []
+    for i, t in enumerate(res.get("timestamp") or []):
+        o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
+        if None in (o, h, l, c):
+            continue
+        dt = datetime.fromtimestamp(t, IST)
+        out.append({"t": t, "d": dt.strftime("%Y-%m-%d"), "hm": dt.strftime("%H:%M"), "o": o, "h": h, "l": l, "c": c})
+    _CANDLE_CACHE[key] = (time.time(), out)
+    return out
+
+
+def strat_signal(strategy, day_candles, i, state):
+    """Candle i (us din ki list me) par +1 (CALL) / -1 (PUT) / 0. state = us din ka chhota yaad-rakhna."""
+    c = day_candles
+    hm = c[i]["hm"]
+    if strategy == "ORB":
+        if hm < "09:30":
+            return 0
+        if "orh" not in state:
+            first = [x for x in c[:i] if x["hm"] < "09:30"]
+            if len(first) < 3:
+                return 0
+            state["orh"], state["orl"] = max(x["h"] for x in first), min(x["l"] for x in first)
+        if state.get("done"):
+            return 0
+        if c[i]["c"] > state["orh"]:
+            state["done"] = True
+            return 1
+        if c[i]["c"] < state["orl"]:
+            state["done"] = True
+            return -1
+        return 0
+    closes = [x["c"] for x in c[:i + 1]]
+    hist = state.get("hist", []) + closes
+    if strategy == "EMA_CROSS":
+        if len(hist) < 25:
+            return 0
+        e9, e21 = _ema(hist[-60:], 9), _ema(hist[-60:], 21)
+        p9, p21 = _ema(hist[-61:-1], 9), _ema(hist[-61:-1], 21)
+        if p9 <= p21 and e9 > e21:
+            return 1
+        if p9 >= p21 and e9 < e21:
+            return -1
+        return 0
+    if strategy == "RSI_REV":
+        if len(hist) < 20:
+            return 0
+        r_now, r_prev = _rsi(hist), _rsi(hist[:-1])
+        if r_now is None or r_prev is None:
+            return 0
+        if r_prev < 30 <= r_now:
+            return 1
+        if r_prev > 70 >= r_now:
+            return -1
+        return 0
+    return 0
+
+
+def run_backtest(sym, strategy, days=30, sl_pct=0.25, tgt_pct=0.5, max_bars=12):
+    """Index points par: entry signal candle ke close par, SL/Target index % me, max 1 ghanta, 15:15 se pehle band."""
+    candles = _candles_5m(sym, "60d")
+    if not candles:
+        return {"ok": False, "error": "Yahoo se purane candle nahi mile. Thodi der baad try karein."}
+    by_day = {}
+    for x in candles:
+        if "09:15" <= x["hm"] < "15:30":
+            by_day.setdefault(x["d"], []).append(x)
+    day_keys = sorted(by_day)[-int(days):]
+    trades, prev_closes = [], []
+    for d in day_keys:
+        dc = by_day[d]
+        state = {"hist": prev_closes[-60:]}
+        i, open_t = 0, None
+        while i < len(dc):
+            if open_t is None:
+                if dc[i]["hm"] < "15:00":
+                    sig = strat_signal(strategy, dc, i, state)
+                    if sig:
+                        open_t = {"d": d, "in_hm": dc[i]["hm"], "dir": sig, "px": dc[i]["c"], "i": i}
+            else:
+                e = open_t["px"]
+                sl = e * (1 - sl_pct / 100) if open_t["dir"] > 0 else e * (1 + sl_pct / 100)
+                tg = e * (1 + tgt_pct / 100) if open_t["dir"] > 0 else e * (1 - tgt_pct / 100)
+                x = dc[i]
+                hit_sl = x["l"] <= sl if open_t["dir"] > 0 else x["h"] >= sl
+                hit_tg = x["h"] >= tg if open_t["dir"] > 0 else x["l"] <= tg
+                ex, why = None, ""
+                if hit_sl:
+                    ex, why = sl, "SL"
+                elif hit_tg:
+                    ex, why = tg, "Target"
+                elif i - open_t["i"] >= max_bars or x["hm"] >= "15:10" or i == len(dc) - 1:
+                    ex, why = x["c"], "Samay"
+                if ex is not None:
+                    pts = (ex - e) * open_t["dir"]
+                    trades.append({"d": d, "in": open_t["in_hm"], "out": x["hm"], "side": "CALL" if open_t["dir"] > 0 else "PUT",
+                                   "pts": round(pts, 2), "why": why})
+                    open_t = None
+            i += 1
+        prev_closes = (prev_closes + [x["c"] for x in dc])[-120:]
+    if not trades:
+        return {"ok": True, "sym": sym, "strategy": strategy, "days": len(day_keys), "n": 0, "trades": [],
+                "note": "Is samay me koi signal nahi bana."}
+    wins = [t for t in trades if t["pts"] > 0]
+    tot = sum(t["pts"] for t in trades)
+    run, peak, dd = 0.0, 0.0, 0.0
+    for t in trades:
+        run += t["pts"]
+        peak = max(peak, run)
+        dd = min(dd, run - peak)
+    lot = LOT_MAP.get(sym, 1)
+    return {"ok": True, "sym": sym, "strategy": strategy, "name": STRATEGIES.get(strategy, strategy), "days": len(day_keys),
+            "n": len(trades), "wins": len(wins), "win_pct": round(len(wins) * 100 / len(trades)),
+            "total_pts": round(tot, 2), "avg_pts": round(tot / len(trades), 2), "max_dd_pts": round(dd, 2),
+            "approx_rs": round(tot * 0.5 * lot), "lot": lot, "trades": trades[-60:][::-1],
+            "note": f"Index points par andaza (SL {sl_pct}%, Target {tgt_pct}%, max {max_bars * 5} min). ₹ = points × 0.5 delta × lot ({lot}) — kharcha shamil nahi."}
+
+
+def strategy_direction(sym, strategy):
+    """Live: aaj ke 5m candles par strategy ka aakhri saaf signal (pichhli 2 candle me)."""
+    try:
+        candles = _candles_5m(sym, "5d")
+    except Exception:
+        return 0
+    if not candles:
+        return 0
+    today = now_ist().strftime("%Y-%m-%d")
+    dc = [x for x in candles if x["d"] == today and "09:15" <= x["hm"] < "15:30"]
+    prev = [x["c"] for x in candles if x["d"] < today][-60:]
+    if len(dc) < 2:
+        return 0
+    state = {"hist": prev}
+    sig = 0
+    for i in range(len(dc)):
+        v = strat_signal(strategy, dc, i, state)
+        if v and i >= len(dc) - 2:
+            sig = v
+    return sig
 
 
 # ================================================================ SUPER ANALYST
@@ -1285,15 +1504,26 @@ def pick_analyst_trade(s):
     """Sabse saaf signal wala index; koi saaf na ho to None (trade nahi)."""
     best = None
     cutoff = s.get("expiry_cutoff", "14:00")
+    strategy = str(s.get("strategy_mode", "ANALYST"))
     for sym in ANALYST_IDX:
         if expiry_today(sym) and now_ist().strftime("%H:%M") >= cutoff:
             continue  # Expiry ke din cutoff ke baad theta/IV crush — nayi entry nahi
         dd = ANALYST["idx"].get(sym) or {}
         if (dd.get("straddle_decay") or 0) >= float(s.get("straddle_decay_pct", 15)) and abs(float(runtime["tick_changes"].get(sym) or 0)) < 0.3:
             continue  # Premium pighal raha + index nahi hil raha = sideways din, option kharidna ghate ka
-        dec = analyst_decision(sym)
-        if dec["dir"] == "WAIT":
-            continue
+        if strategy in ("ORB", "EMA_CROSS", "RSI_REV"):
+            sd = strategy_direction(sym, strategy)
+            if not sd:
+                continue
+            dec = {"dir": "BULL" if sd > 0 else "BEAR", "score": 1.0, "conf": 100, "why": STRATEGIES[strategy].split(" (")[0]}
+        else:
+            dec = analyst_decision(sym)
+            if dec["dir"] == "WAIT":
+                continue
+            if strategy == "ANALYST_EMA":
+                t = (ANALYST["idx"].get(sym) or {}).get("tech") or {}
+                if not (t.get("ema9") and t.get("ema21")) or (t["ema9"] > t["ema21"]) != (dec["dir"] == "BULL"):
+                    continue  # EMA trend sath nahi — chhod do
         if best is None or abs(dec["score"]) > abs(best[1]["score"]):
             best = (sym, dec)
     if not best:
@@ -1304,8 +1534,9 @@ def pick_analyst_trade(s):
         return None
     atm = int(round(spot / STEP_MAP[sym]) * STEP_MAP[sym])
     side = "CE" if dec["dir"] == "BULL" else "PE"
-    why = f"Analyst {sym}: {'TEZI' if side == 'CE' else 'MANDI'} {dec['conf']}% ({dec['why']}) → {'CALL' if side == 'CE' else 'PUT'}"
-    return f"{sym} {atm} {side}", LOT_MAP[sym], "Super Analyst", side, why
+    label = "Analyst" if strategy.startswith("ANALYST") else strategy
+    why = f"{label} {sym}: {'TEZI' if side == 'CE' else 'MANDI'} {dec['conf']}% ({dec['why']}) → {'CALL' if side == 'CE' else 'PUT'}"
+    return f"{sym} {atm} {side}", LOT_MAP[sym], "Super Analyst" if strategy.startswith("ANALYST") else STRATEGIES.get(strategy, strategy)[:30], side, why
 
 
 # ---------------------------------------------------------------- ORDER ROUTING
@@ -1892,6 +2123,13 @@ _BG = {"pid": None, "threads": {}}
 _bg_lock = threading.Lock()
 
 
+def _kotak_broker_for_feed():
+    for b in db_get("brokers", []):
+        if b.get("trade_permission") and str(b.get("broker_type", "")).upper() == "KOTAK_NEO":
+            return decrypt_broker(b)
+    return None
+
+
 def ensure_background_threads():
     global ENGINE_OWNER
     pid = os.getpid()
@@ -1909,10 +2147,12 @@ def ensure_background_threads():
         FEED_DIAG.update(stage="start", beat=time.time(), yahoo="--", nse="--")
         for name, fn, args in (("scrip", scrip_master_loop, ()), ("feed", real_market_data_loop, (FEED_GEN["n"],)),
                                ("watchdog", feed_watchdog_loop, ()), ("engine", cloud_trading_loop, ()),
-                               ("analyst", analyst_loop, ()), ("liveidx", live_index_loop, ())):
+                               ("analyst", analyst_loop, ()), ("liveidx", live_index_loop, ()), ("alerts", alert_loop, ())):
             t = threading.Thread(target=fn, args=args, daemon=True, name=f"vt-{name}")
             t.start()
             _BG["threads"][name] = t
+        if KotakFeed is not None:
+            KotakFeed.start(_kotak_broker_for_feed, lambda: is_market_session(db_get("settings", DEFAULT_SETTINGS))[0])
         _safe_log(f"Background engine chalu (worker pid {pid}): feed, watchdog, auto-engine.", "SUCCESS")
 
 
@@ -2283,6 +2523,9 @@ def api_status():
             "gift": {"ltp": GIFT["ltp"], "pct": GIFT["pct"], "chg": GIFT["chg"], "ts": GIFT["ts"], "msg": GIFT["msg"],
                      "fresh": bool(GIFT["ltp"]) and time.time() - GIFT["at"] < 1200},
             "live_idx": LIVE_IDX["ticks"] if time.time() - LIVE_IDX["at"] < 15 else {},
+            "ws": ({"state": KotakFeed.status.get("state"), "msg": KotakFeed.status.get("msg"), "ticks": KotakFeed.status.get("ticks", 0),
+                    "age": int(time.time() - KotakFeed.status["last"]) if KotakFeed.status.get("last") else None} if KotakFeed is not None else None),
+            "alert_events": ALERT_EVENTS[-5:],
             "live_idx_msg": LIVE_IDX["msg"],
         })
 
@@ -2445,7 +2688,8 @@ APP_FEATURES = (
     "IV history jama ho rahi hai (20 din baad IV Rank)",
     "Expiry-day cutoff guard, Bid-Ask spread guard, Kotak fund pre-check (LIVE)",
     "Cooling-off (lagatar nuksaan par Auto rok), VIX spike guard, ATM straddle decay (sideways din) guard",
-    "Stale feed watchdog: ruka bhav 5 min = entry band, feed 90s purana = rok, LIVE me LTP na mile to chetavni (WebSocket use nahi hota)",
+    "Stale feed watchdog: ruka bhav 5 min = entry band, feed 90s purana = rok, LIVE me LTP na mile to chetavni",
+    "Kotak live tick feed (websocket): index + option LTP har tick; Price Alerts; Strategy Bot (ANALYST/ANALYST_EMA/ORB/EMA_CROSS/RSI_REV) + 60-din backtest; Screener card",
     "Option chain me OI ±10 strikes (multi-strike OI change) pehle se",
     "MANA — dobara mat sujhao: VWAP/VWAP bands (NSE index ka volume hota hi nahi)",
     "MANA — dobara mat sujhao: Economic calendar / RBI-Fed event API (free bharose layak source nahi)",
@@ -2510,6 +2754,133 @@ def api_panic_exit():
         persist_engine_state_locked()
         add_log("EMERGENCY EXIT ALL executed!" if all_closed else "EXIT ALL: kuch positions band nahi hui — broker app check karein!", "ERROR")
         return jsonify({"status": "OK" if all_closed else "PARTIAL"})
+
+
+@app.route("/api/alerts", methods=["GET"])
+@auth_required
+def api_alerts():
+    return jsonify({"ok": True, "items": db_get("alerts", []), "syms": ALERT_SYMS})
+
+
+@app.route("/api/alerts", methods=["POST"])
+@auth_required
+def api_alerts_add():
+    d = request.json or {}
+    sym = str(d.get("sym", "")).upper()
+    cond = "above" if d.get("cond") == "above" else "below"
+    try:
+        price = round(float(d.get("price")), 2)
+    except (TypeError, ValueError):
+        return jsonify({"error": "Sahi bhav daalein."}), 400
+    if sym not in ALERT_SYMS or not (1 <= price <= 10000000):
+        return jsonify({"error": "Index ya bhav galat hai."}), 400
+    with state_lock:
+        alerts = db_get("alerts", [])
+        if len([a for a in alerts if a.get("active")]) >= 20:
+            return jsonify({"error": "Max 20 chalu alert. Purane hataiye."}), 400
+        alerts.insert(0, {"id": f"al{int(time.time() * 1000)}", "sym": sym, "cond": cond, "price": price,
+                          "note": str(d.get("note", ""))[:60], "active": True, "made": now_ist().strftime("%d-%b %H:%M")})
+        db_set("alerts", alerts[:50])
+    return jsonify({"ok": True, "items": alerts[:50]})
+
+
+@app.route("/api/alerts/delete", methods=["POST"])
+@auth_required
+def api_alerts_delete():
+    aid = str((request.json or {}).get("id", ""))
+    with state_lock:
+        alerts = [a for a in db_get("alerts", []) if a.get("id") != aid]
+        db_set("alerts", alerts)
+    return jsonify({"ok": True, "items": alerts})
+
+
+_WL_RE = re.compile(r"^(NIFTY|BANKNIFTY|FINNIFTY|SENSEX) \d{3,6} (CE|PE)$")
+
+
+@app.route("/api/watchlist", methods=["GET"])
+@auth_required
+def api_watchlist():
+    items = db_get("watchlist", [])
+    idx = {}
+    for k in ("NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"):
+        idx[k] = {"ltp": _alert_price(k), "pct": runtime["tick_changes"].get(k)}
+    idx["GIFT"] = {"ltp": _alert_price("GIFT"), "pct": GIFT.get("pct")}
+    ltps, note = {}, ""
+    syms = [w["sym"] for w in items]
+    if syms:
+        broker = _kotak_broker_for_feed()
+        fn = getattr(UniversalBrokerEngine, "get_ltp_many", None)
+        if broker and SCRIP_STATUS.get("ok") and callable(fn):
+            try:
+                if KotakFeed is not None:
+                    for sy in syms:
+                        info = live_contract(sy)
+                        if info:
+                            KotakFeed.want(info["seg"], info["token"])
+                ltps = fn(broker, syms) or {}
+            except Exception:
+                ltps = {}
+        else:
+            note = "Option ka bhav Kotak se aata hai — Demat me Kotak ON + Scrip OK chahiye."
+    out, changed = [], False
+    for w in items:
+        ltp = ltps.get(w["sym"])
+        if ltp and not w.get("added_px"):
+            w["added_px"], changed = ltp, True  # pehla bhav = jodte waqt ka bhav
+        chg = round((ltp - w["added_px"]) / w["added_px"] * 100, 2) if ltp and w.get("added_px") else None
+        info = live_contract(w["sym"])
+        out.append({**w, "ltp": ltp, "chg_since": chg, "expiry": info["expiry"] if info else None})
+    if changed:
+        with state_lock:
+            db_set("watchlist", items)
+    return jsonify({"ok": True, "idx": idx, "items": out, "note": note})
+
+
+@app.route("/api/watchlist", methods=["POST"])
+@auth_required
+def api_watchlist_add():
+    sym = re.sub(r"\s+", " ", str((request.json or {}).get("sym", "")).upper().strip())
+    if not _WL_RE.match(sym):
+        return jsonify({"error": "Option sahi likhein, jaise: NIFTY 25900 CE"}), 400
+    idx = sym.split()[0]
+    if int(sym.split()[1]) % STEP_MAP[idx]:
+        return jsonify({"error": f"{idx} ka strike {STEP_MAP[idx]} ke gune me hota hai."}), 400
+    with state_lock:
+        items = db_get("watchlist", [])
+        if any(w["sym"] == sym for w in items):
+            return jsonify({"error": "Ye pehle se list me hai."}), 400
+        if len(items) >= 20:
+            return jsonify({"error": "Max 20 option. Kuch hataiye."}), 400
+        items.append({"sym": sym, "added_px": None, "added_at": now_ist().strftime("%d-%b %H:%M")})
+        db_set("watchlist", items)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/watchlist/delete", methods=["POST"])
+@auth_required
+def api_watchlist_delete():
+    sym = str((request.json or {}).get("sym", "")).upper().strip()
+    with state_lock:
+        db_set("watchlist", [w for w in db_get("watchlist", []) if w["sym"] != sym])
+    return jsonify({"ok": True})
+
+
+@app.route("/api/backtest", methods=["GET"])
+@auth_required
+def api_backtest():
+    if rate_limited("backtest", 10, 300):
+        return jsonify({"ok": False, "error": "5 minute me max 10 backtest."}), 429
+    sym = str(request.args.get("sym", "NIFTY")).upper()
+    strat = str(request.args.get("strategy", "ORB")).upper()
+    if sym not in ANALYST_IDX or strat not in ("ORB", "EMA_CROSS", "RSI_REV"):
+        return jsonify({"ok": False, "error": "Backtest sirf ORB / EMA_CROSS / RSI_REV aur NIFTY/BANKNIFTY/FINNIFTY par."}), 400
+    try:
+        days = max(5, min(55, int(request.args.get("days", 30))))
+        sl = max(0.05, min(2.0, float(request.args.get("sl", 0.25))))
+        tg = max(0.05, min(5.0, float(request.args.get("tgt", 0.5))))
+        return jsonify(run_backtest(sym, strat, days, sl, tg))
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Backtest error: {type(e).__name__}"}), 500
 
 
 @app.route("/api/reports/ledger", methods=["GET"])
@@ -2635,6 +3006,11 @@ def api_settings():
                 s[k] = int(v) if k == "max_open_positions" else v
             except (TypeError, ValueError):
                 errors.append(f"{k} ({lo}-{hi})")
+    if "strategy_mode" in d:
+        if str(d["strategy_mode"]) in STRATEGIES:
+            s["strategy_mode"] = str(d["strategy_mode"])
+        else:
+            errors.append("strategy_mode")
     for k in ("market_open", "market_close", "expiry_cutoff"):
         if k in d:
             if _HM.match(str(d[k])):
