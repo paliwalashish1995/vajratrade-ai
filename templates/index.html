@@ -354,6 +354,7 @@
   </div>
 
   <div id="tab-risk" class="wrap hidden">
+    <div class="ps-back" onclick="switchTab('profile')">← Profile <span class="muted">/ Risk Settings</span></div>
     <div class="card">
       <div class="card-title"><span>⚙️ Trading Mode & Risk Limits</span><span id="effRiskBadge" class="badge badge-g">SL: 6%</span></div>
       <label>Execution Mode</label>
@@ -390,6 +391,7 @@
   </div>
 
   <div id="tab-demat" class="wrap hidden">
+    <div class="ps-back" onclick="switchTab('profile')">← Profile <span class="muted">/ Demat / Broker</span></div>
     <div class="card">
       <div class="card-title"><span>🏦 Connected Demat Accounts</span></div>
       <div id="scripBox" class="muted" style="margin-bottom:10px;">📋 Kotak Scrip Master: --</div>
@@ -419,6 +421,70 @@
     </div>
   </div>
 
+  <div id="tab-tools" class="wrap hidden">
+    <div class="card">
+      <div class="card-title"><span>🧠 AI Tools</span></div>
+      <div class="menu-row" onclick="goAnalyst()"><span>📊 Super Analyst & AI Market View<br><small class="muted">PCR, OI, Max Pain, Signal Scoreboard (Market tab me)</small></span><b>›</b></div>
+      <div class="menu-row" onclick="goAnalyst(true)"><span>💡 Feature Advisor<br><small class="muted">AI se naye feature ke sujhav</small></span><b>›</b></div>
+      <div class="menu-row" onclick="const el=$('commitFile'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });"><span>🚀 Code Update (Auto-Commit)<br><small class="muted">Neeche: 📁 file chunein → Commit → PIN</small></span><b>↓</b></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>🧠 Multi-Role AI Agent</span><span id="geminiBadge" class="badge badge-r">DISCONNECTED</span></div>
+      <p class="muted" style="margin-bottom:8px;">🛡️ Privacy Shield: AI ko sirf health checks aur kami wale hisse ka app-code jata hai — koi API key, PIN, Demat ya P&L data nahi.</p>
+      <label>Select AI Brain</label>
+      <select id="aiProvider">
+        <option value="gemini_ai">✨ Gemini AI (Google AI Studio - Free)</option>
+        <option value="gemini_cloud">☁️ Gemini Cloud (Vertex AI)</option>
+        <option value="claude_ai">🤖 Claude AI (Anthropic)</option>
+      </select>
+      <label class="chk-row"><input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud(true)"><b>AI Cloud Auditor ON</b> (Gemini / Claude) (Kabhi bhi ON/OFF karein)</label>
+      <div class="grid2" style="margin-top:8px;">
+        <button class="btn btn-blue" onclick="runAiAudit()">🔍 Run App Audit</button>
+        <button class="btn btn-green" onclick="getFastSignal()">⚡ AI Market Read</button>
+      </div>
+      <div id="aiKeyHelp" class="muted" style="margin-top:6px;"></div>
+      <div id="aiChecks" class="sub-panel hidden"></div>
+      <div id="aiOutput" class="ai-box hidden"></div>
+      <div style="margin-top:12px; border-top:1px solid #1f2937; padding-top:10px;">
+        <label>⚡ AI Auto-Commit (Seedha GitHub Update)</label>
+        <select id="commitFile" class="inp" style="margin-bottom:6px;">
+          <option value="ai_agent.py">ai_agent.py</option>
+          <option value="app.py">app.py</option>
+          <option value="templates/index.html">templates/index.html</option>
+          <option value="broker_engine.py">broker_engine.py</option>
+        </select>
+        <input id="commitFilePick" type="file" accept=".txt,.py,.html,text/plain" class="inp" style="margin-bottom:6px;" onchange="pickCommitFile(this)">
+        <div class="muted" style="margin:-2px 0 6px;">📁 Ya file chunein (copy-paste ki zarurat nahi) — file ka naam dekh kar sahi jagah apne aap chun li jayegi.</div>
+        <textarea id="commitCode" class="inp" rows="3" spellcheck="false" autocapitalize="off" placeholder="Naya code yahan paste karein..." style="margin-bottom:6px; font-family:monospace;"></textarea>
+        <button id="btnCommit" class="btn btn-blue" onclick="runAutoCommit()">🚀 1-Tap Auto-Fix & Commit</button>
+        <p class="muted" style="margin-top:6px;">🔐 Commit se pehle PIN maanga jayega. Poori file hi paste karein — server syntax check karke galat code rok deta hai.</p>
+      </div>
+    </div>
+  
+    <div class="card">
+      <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Reports, Render, GitHub, cron-job ›</span></summary>
+      <div style="margin-top:8px;">
+    <div class="sub-panel">
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.2.0</span></div>
+      <div class="grid2">
+        <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
+        <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
+      </div>
+      <p id="updMsg" class="muted" style="margin-top:8px;"></p>
+    </div>
+      <div class="sub-panel">
+      <div class="grp-title">🔗 Bahar ki links</div>
+      <div class="menu-row" onclick="openExt('https://service.kotakneo.com')"><span>📄 Kotak Neo — asli Reports / Ledger<br><small class="muted">LIVE trade ka asli hisaab yahin</small></span><b>↗</b></div>
+      <div class="menu-row" onclick="openExt('https://dashboard.render.com')"><span>☁️ Render (server) Dashboard</span><b>↗</b></div>
+      <div class="menu-row" onclick="openExt('https://github.com/paliwalashish1995/vajratrade-ai')"><span>💻 GitHub Code</span><b>↗</b></div>
+      <div class="menu-row" onclick="openExt('https://console.cron-job.org')"><span>⏰ cron-job.org (server jagaye rakhna)</span><b>↗</b></div>
+    </div>
+      </div>
+      </details>
+    </div>
+  </div>
+
   <div id="tab-profile" class="wrap hidden">
   <div id="profMain">
     <div class="card">
@@ -427,8 +493,8 @@
         <span id="verBadge" class="badge badge-g">v3.2.0</span>
       </div>
       <div class="tile4">
-        <div onclick="openProfSection('web')"><span>🌐</span>Web login</div>
-        <div onclick="openProfSection('svc')"><span>🧩</span>Services</div>
+        <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
+        <div onclick="switchTab('demat')"><span>🏦</span>Demat</div>
         <div onclick="openProfSection('set')"><span>⚙️</span>Settings</div>
         <div onclick="openProfSection('sup')"><span>❓</span>Support</div>
       </div>
@@ -443,6 +509,7 @@
       </div>
     </div>
     <div id="profMenu" class="card">
+      <div class="menu-row" onclick="openProfSection('web')"><span>🌐 Web login<br><small class="muted">Laptop/doosre phone par yahi app kholein</small></span><b>›</b></div>
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
@@ -465,19 +532,7 @@
       <p class="muted" style="margin-top:8px;">🔐 Link kisi ko na bhejein. Kaam khatam ho to doosre device par Logout zaroor karein.</p>
     </div>
   </div>
-  <div id="ps-svc" class="psec hidden">
-    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Services</span></div>
-    <div class="card">
-      <div class="menu-row" onclick="openProfSection('ai')"><span>🧠 AI Agent<br><small class="muted">App Audit • Market Read • Auto-Commit (code update)</small></span><b>›</b></div>
-      <div class="menu-row" onclick="openProfSection('apk')"><span>📲 APK Version & Update</span><b>›</b></div>
-      <div class="grp-title">Bahar ki links</div>
-      <div class="menu-row" onclick="openExt('https://service.kotakneo.com')"><span>📄 Kotak Neo — asli Reports / Ledger<br><small class="muted">LIVE trade ka asli hisaab yahin</small></span><b>↗</b></div>
-      <div class="menu-row" onclick="openExt('https://dashboard.render.com')"><span>☁️ Render (server) Dashboard</span><b>↗</b></div>
-      <div class="menu-row" onclick="openExt('https://github.com/paliwalashish1995/vajratrade-ai')"><span>💻 GitHub Code</span><b>↗</b></div>
-      <div class="menu-row" onclick="openExt('https://console.cron-job.org')"><span>⏰ cron-job.org (server jagaye rakhna)</span><b>↗</b></div>
-    </div>
-  </div>
-  <div id="ps-set" class="psec hidden">
+    <div id="ps-set" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Settings</span></div>
     <div class="card">
       <div class="grp-title">Security</div>
@@ -514,7 +569,7 @@
         <details><summary>Trade kyon nahi ho raha?</summary><p>Auto tab ka Live Log dekhein — har rok ki wajah wahan likhi hoti hai: market band, signal kam, Cooling-off, exit ke baad gap, VIX, expiry cutoff, capital kam, ya Kotak bhav nahi mila.</p></details>
         <details><summary>PAPER aur LIVE me fark?</summary><p>PAPER me Kotak ka asli bhav lekar trade sirf likha jata hai, paisa nahi lagta. LIVE me asli order Kotak me jata hai — LIVE ke liye PIN chahiye. Pehle 3-5 din PAPER ke nateeje dekhein.</p></details>
         <details><summary>P&L me kharcha kyon ghatta hai?</summary><p>Har trade par STT, exchange charge, GST, stamp duty (aur Overnight par brokerage) lagta hai. App andaza ghatata hai taaki PAPER ka munafa asli jaisa dikhe. Dar Profile → Brokerage & Charges me.</p></details>
-        <details><summary>Naya code kaise lagayein?</summary><p>Profile → AI Agent → Auto-Commit → 📁 file chunein → Commit → PIN. 3 min baad phone Settings → Apps → VajraTrade → Storage → Clear cache.</p></details>
+        <details><summary>Naya code kaise lagayein?</summary><p>Neeche 🧠 AI Tools tab → Code Update → 📁 file chunein → Commit → PIN. 3 min baad phone Settings → Apps → VajraTrade → Storage → Clear cache.</p></details>
         <details><summary>App atak jaye / bhav na aaye?</summary><p>Upar 🔄 dabayein. Phir bhi na chale to Live Log copy karke bhejein. Render free plan par server kabhi so jata hai — cron-job.org chalu rakhein.</p></details>
       </div>
       <div class="grp-title">Madad ke liye</div>
@@ -597,42 +652,7 @@
     </div>
 
   </div>
-  <div id="ps-ai" class="psec hidden">
-    <div class="ps-back" onclick="openProfSection('svc')">← Services <span class="muted">/ AI Agent</span></div>
-    <div class="card">
-      <div class="card-title"><span>🧠 Multi-Role AI Agent</span><span id="geminiBadge" class="badge badge-r">DISCONNECTED</span></div>
-      <p class="muted" style="margin-bottom:8px;">🛡️ Privacy Shield: AI ko sirf health checks aur kami wale hisse ka app-code jata hai — koi API key, PIN, Demat ya P&L data nahi.</p>
-      <label>Select AI Brain</label>
-      <select id="aiProvider">
-        <option value="gemini_ai">✨ Gemini AI (Google AI Studio - Free)</option>
-        <option value="gemini_cloud">☁️ Gemini Cloud (Vertex AI)</option>
-        <option value="claude_ai">🤖 Claude AI (Anthropic)</option>
-      </select>
-      <label class="chk-row"><input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud(true)"><b>AI Cloud Auditor ON</b> (Gemini / Claude) (Kabhi bhi ON/OFF karein)</label>
-      <div class="grid2" style="margin-top:8px;">
-        <button class="btn btn-blue" onclick="runAiAudit()">🔍 Run App Audit</button>
-        <button class="btn btn-green" onclick="getFastSignal()">⚡ AI Market Read</button>
-      </div>
-      <div id="aiKeyHelp" class="muted" style="margin-top:6px;"></div>
-      <div id="aiChecks" class="sub-panel hidden"></div>
-      <div id="aiOutput" class="ai-box hidden"></div>
-      <div style="margin-top:12px; border-top:1px solid #1f2937; padding-top:10px;">
-        <label>⚡ AI Auto-Commit (Seedha GitHub Update)</label>
-        <select id="commitFile" class="inp" style="margin-bottom:6px;">
-          <option value="ai_agent.py">ai_agent.py</option>
-          <option value="app.py">app.py</option>
-          <option value="templates/index.html">templates/index.html</option>
-          <option value="broker_engine.py">broker_engine.py</option>
-        </select>
-        <input id="commitFilePick" type="file" accept=".txt,.py,.html,text/plain" class="inp" style="margin-bottom:6px;" onchange="pickCommitFile(this)">
-        <div class="muted" style="margin:-2px 0 6px;">📁 Ya file chunein (copy-paste ki zarurat nahi) — file ka naam dekh kar sahi jagah apne aap chun li jayegi.</div>
-        <textarea id="commitCode" class="inp" rows="3" spellcheck="false" autocapitalize="off" placeholder="Naya code yahan paste karein..." style="margin-bottom:6px; font-family:monospace;"></textarea>
-        <button id="btnCommit" class="btn btn-blue" onclick="runAutoCommit()">🚀 1-Tap Auto-Fix & Commit</button>
-        <p class="muted" style="margin-top:6px;">🔐 Commit se pehle PIN maanga jayega. Poori file hi paste karein — server syntax check karke galat code rok deta hai.</p>
-      </div>
-    </div>
-  </div>
-  <div id="ps-pin" class="psec hidden">
+    <div id="ps-pin" class="psec hidden">
     <div class="ps-back" onclick="openProfSection('set')">← Settings <span class="muted">/ PIN badlein</span></div>
     <div class="card">
       <div class="card-title"><span data-i18n="sec_title">🔐 Security Center</span><span class="badge badge-b">PIN + OTP</span></div>
@@ -644,24 +664,12 @@
       <p id="pinMsg" class="muted" style="margin-top:6px;"></p>
     </div>
   </div>
-  <div id="ps-apk" class="psec hidden">
-    <div class="ps-back" onclick="openProfSection('svc')">← Services <span class="muted">/ APK Update</span></div>
-    <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.2.0</span></div>
-      <div class="grid2">
-        <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
-        <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
-      </div>
-      <p id="updMsg" class="muted" style="margin-top:8px;"></p>
     </div>
-  </div>
-  </div>
 
   <div class="nav">
     <button id="nav-auto" class="active" onclick="switchTab('auto')"><span class="nav-ico">🏠</span>Home</button>
     <button id="nav-chart" onclick="switchTab('chart')"><span class="nav-ico">📊</span>Market</button>
-    <button id="nav-risk" onclick="switchTab('risk')"><span class="nav-ico">🛡️</span>Risk</button>
-    <button id="nav-demat" onclick="switchTab('demat')"><span class="nav-ico">🏦</span>Demat</button>
+    <button id="nav-tools" onclick="switchTab('tools')"><span class="nav-ico">🧠</span>AI Tools</button>
     <button id="nav-profile" onclick="switchTab('profile')"><span class="nav-ico">👤</span>Profile</button>
   </div>
 </div>
@@ -670,7 +678,8 @@
 const APP_VERSION = "v3.2.0";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
-const TABS = ["auto", "chart", "risk", "demat", "profile"];
+const TABS = ["auto", "chart", "tools", "profile", "risk", "demat"];
+const NAV_TABS = ["auto", "chart", "tools", "profile"];
 let IDLE_LOCK_MS = 15 * 60 * 1000;
 try { const m = Number(localStorage.getItem("vt_idle_min")); if ([5, 15, 30, 60].includes(m)) IDLE_LOCK_MS = m * 60 * 1000; } catch (e) {}
 let activeTab = "auto";
@@ -829,6 +838,13 @@ function openProfSection(name) {
 function toggleAppSettingsPanel() { openProfSection("app"); }
 
 // ---------------- Profile: Account / Web / Settings / Reports / Feedback ----------------
+function goAnalyst(advisor) {
+  switchTab("chart");
+  setTimeout(() => {
+    const el = $("anRows"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (advisor && typeof runFeatureAdvisor === "function") runFeatureAdvisor();
+  }, 400);
+}
 function openExt(url) { try { window.open(url, "_blank", "noopener"); } catch (e) { location.href = url; } }
 async function copyText(txt, okMsg) {
   try { await navigator.clipboard.writeText(String(txt || "")); alert(okMsg || "Copy ho gaya"); }
@@ -1248,7 +1264,7 @@ async function refreshHealth() {
       (!k.claude ? "  |  Claude jodne ke liye: console.anthropic.com → API Keys → key banayein → Render Environment me CLAUDE_API_KEY daalein (credit chahiye)." : ""));
   } finally { healthInFlight = false; }
 }
-function openAgentAudit() { openProfSection("ai"); setTimeout(runAiAudit, 150); }
+function openAgentAudit() { switchTab("tools"); setTimeout(runAiAudit, 150); }
 async function runAiAudit() {
   const on = $("geminiToggle").checked;
   const box = $("aiOutput");
@@ -1408,7 +1424,8 @@ function switchTab(t, dir=0) {
   activeTab = t;
   TABS.forEach(x => {
     $("tab-" + x).classList.toggle("hidden", x !== t);
-    $("nav-" + x).classList.toggle("active", x === t);
+    const nb = $("nav-" + x);
+    if (nb) nb.classList.toggle("active", x === t || (x === "profile" && (t === "risk" || t === "demat")));
   });
   if (el && dir !== 0 && isAutopilot) {
     el.style.transition = "none";
@@ -1448,9 +1465,10 @@ function setupSwipeNavigation() {
     const dx = e.changedTouches && e.changedTouches.length ? (e.changedTouches[0].clientX - touchStartX) : 0;
     if (curTabEl) { curTabEl.style.transition = "transform .16s cubic-bezier(0.22, 1, 0.36, 1), opacity .16s ease"; curTabEl.style.transform = "translate3d(0, 0, 0)"; curTabEl.style.opacity = "1"; }
     if (swipeLocked && Math.abs(dx) >= 45) {
-      const idx = TABS.indexOf(activeTab);
-      if (dx < 0 && idx < TABS.length - 1) switchTab(TABS[idx + 1], 1);
-      else if (dx > 0 && idx > 0) switchTab(TABS[idx - 1], -1);
+      const idx = NAV_TABS.indexOf(activeTab);
+      if (idx < 0) { if (dx > 0) switchTab("profile", -1); }
+      else if (dx < 0 && idx < NAV_TABS.length - 1) switchTab(NAV_TABS[idx + 1], 1);
+      else if (dx > 0 && idx > 0) switchTab(NAV_TABS[idx - 1], -1);
     }
     swipeLocked = false;
   };
