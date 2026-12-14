@@ -33,7 +33,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.1.5"
+APP_VERSION = "v3.2.0"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1394,6 +1394,27 @@ def _apply_charges(p):
         p["charges"] = 0.0
 
 
+LEDGER_MAX = 1500
+
+
+def _ledger_add(p):
+    """Har band trade ki pakki entry (Reset Day se nahi mitti) — Reports: Ledger, Realised P&L, Tax P&L."""
+    try:
+        t = now_ist()
+        p.setdefault("exit_date", t.strftime("%Y-%m-%d"))
+        row = {"d": p["exit_date"], "t": p.get("exit_time") or t.strftime("%H:%M:%S"),
+               "sym": p.get("symbol"), "side": p.get("side"), "mode": p.get("mode", "PAPER"),
+               "prod": pos_product(p), "qty": int(p.get("qty", 0)), "en": float(p.get("entry", 0)),
+               "ex": float(p.get("exit_price", p.get("ltp", 0)) or 0), "g": float(p.get("gross_pnl", p.get("pnl", 0))),
+               "c": float(p.get("charges", 0) or 0), "n": float(p.get("pnl", 0)),
+               "why": str(p.get("exit_reason", ""))[:40], "st": str(p.get("strategy", ""))[:30]}
+        led = db_get("trade_ledger", None) or []
+        led.insert(0, row)
+        db_set("trade_ledger", led[:LEDGER_MAX])
+    except Exception as e:
+        print(f"Ledger error: {e}")
+
+
 def _close_position(p, mode, brokers, reason, closed):
     if mode == "LIVE" and p.get("contract"):
         info = live_contract(p["symbol"])
@@ -1403,6 +1424,7 @@ def _close_position(p, mode, brokers, reason, closed):
             _apply_charges(p)
             runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
             closed.insert(0, p)
+            _ledger_add(p)
             add_log(f"⚠️ {p['symbol']} ({p['contract']}): contract match nahi hua, SELL nahi bheja. Broker app se exit karein!", "ERROR")
             return True
     tag, ok = dispatch_order(mode, brokers, p["symbol"], "SELL", p["qty"], p["ltp"], product=pos_product(p))
@@ -1421,6 +1443,7 @@ def _close_position(p, mode, brokers, reason, closed):
     _apply_charges(p)
     runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
     closed.insert(0, p)
+    _ledger_add(p)
     _cooling_update(p)
     return True
 
@@ -2487,6 +2510,45 @@ def api_panic_exit():
         persist_engine_state_locked()
         add_log("EMERGENCY EXIT ALL executed!" if all_closed else "EXIT ALL: kuch positions band nahi hui — broker app check karein!", "ERROR")
         return jsonify({"status": "OK" if all_closed else "PARTIAL"})
+
+
+@app.route("/api/reports/ledger", methods=["GET"])
+@auth_required
+def api_reports_ledger():
+    """Poori pakki trade list (Reports ke liye). Hisaab frontend karta hai."""
+    rows = db_get("trade_ledger", None)
+    if rows is None:  # pehli baar: aaj ki band trades se shuru karo
+        rows = []
+        for p in db_get("closed_trades", []):
+            rows.append({"d": p.get("exit_date") or runtime.get("trade_date") or now_ist().strftime("%Y-%m-%d"),
+                         "t": p.get("exit_time", ""), "sym": p.get("symbol"), "side": p.get("side"),
+                         "mode": p.get("mode", "PAPER"), "prod": pos_product(p), "qty": int(p.get("qty", 0)),
+                         "en": float(p.get("entry", 0)), "ex": float(p.get("exit_price", 0) or 0),
+                         "g": float(p.get("gross_pnl", p.get("pnl", 0))), "c": float(p.get("charges", 0) or 0),
+                         "n": float(p.get("pnl", 0)), "why": str(p.get("exit_reason", ""))[:40],
+                         "st": str(p.get("strategy", ""))[:30]})
+        db_set("trade_ledger", rows)
+    return jsonify({"ok": True, "rows": rows, "max": LEDGER_MAX})
+
+
+@app.route("/api/feedback", methods=["POST"])
+@auth_required
+def api_feedback():
+    txt = str((request.json or {}).get("text", "")).strip()[:1000]
+    if len(txt) < 3:
+        return jsonify({"error": "Kuch likhiye (kam se kam 3 akshar)."}), 400
+    with state_lock:
+        fb = db_get("feedback", [])
+        fb.insert(0, {"at": now_ist().strftime("%Y-%m-%d %H:%M"), "text": txt, "ver": APP_VERSION})
+        db_set("feedback", fb[:200])
+        add_log("📝 Naya feedback save hua (Profile → Feedback me dikhega).", "INFO")
+    return jsonify({"ok": True, "items": fb[:20]})
+
+
+@app.route("/api/feedback", methods=["GET"])
+@auth_required
+def api_feedback_list():
+    return jsonify({"ok": True, "items": db_get("feedback", [])[:20]})
 
 
 @app.route("/api/engine/exit-pos", methods=["POST"])
