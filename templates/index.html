@@ -352,6 +352,9 @@
         <div><label>Max Bid-Ask Spread (%)</label><input id="setSpread" type="number" step="0.5" min="0.5" max="20" class="inp"></div>
         <div><label>🧊 Kitne lagatar nuksaan par rok</label><input id="setCoolN" type="number" min="1" max="10" class="inp"></div>
         <div><label>🧊 Rok kitni der (min)</label><input id="setCoolM" type="number" min="5" max="240" class="inp"></div>
+        <div><label>⏳ Exit ke baad agli entry (min)</label><input id="setGap" type="number" min="0" max="60" class="inp"></div>
+        <div><label>💸 Brokerage / order — Intraday (₹)</label><input id="setBrokMis" type="number" step="1" min="0" max="100" class="inp"></div>
+        <div><label>💸 Brokerage / order — Overnight (₹)</label><input id="setBrokNrml" type="number" step="1" min="0" max="100" class="inp"></div>
         <div><label>⚡ VIX uchhal par rok (% / 30 min)</label><input id="setVixSp" type="number" step="0.5" min="1" max="50" class="inp"></div>
         <div><label>😴 Straddle pighla (%) = sideways</label><input id="setStrad" type="number" step="1" min="3" max="80" class="inp"></div>
       </div>
@@ -399,7 +402,7 @@
   <div id="tab-profile" class="wrap hidden">
   <div id="profMain">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v3.1.4</span></div>
+      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v3.1.5</span></div>
       <div class="row-item" onclick="event.stopPropagation()">
         <div><div id="profName" style="font-weight:700; font-size:15px;">Trader</div><div class="muted">VajraTrade Pro AI • Cloud Synced</div></div>
         <button class="btn btn-dark btn-sm" onclick="logout()">Logout</button>
@@ -508,7 +511,7 @@
   <div id="ps-apk" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ APK Update</span></div>
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.1.4</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.1.5</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -535,7 +538,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v3.1.4";
+const APP_VERSION = "v3.1.5";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "chart", "risk", "demat", "profile"];
@@ -1333,6 +1336,9 @@ async function refreshStatus() {
       $("setSpread").value = s.max_spread_pct || 3;
       $("setCoolN").value = s.cool_losses || 2;
       $("setCoolM").value = s.cool_minutes || 45;
+      $("setGap").value = s.reentry_gap_min ?? 5;
+      $("setBrokMis").value = s.brokerage_mis ?? 0;
+      $("setBrokNrml").value = s.brokerage_nrml ?? 20;
       $("setVixSp").value = s.vix_spike_pct || 4;
       $("setStrad").value = s.straddle_decay_pct || 15;
       $("setAiRisk").checked = !!s.ai_dynamic_risk;
@@ -1418,6 +1424,9 @@ async function saveRisk() {
     max_spread_pct: Number($("setSpread").value) || 3,
     cool_losses: Number($("setCoolN").value) || 2,
     cool_minutes: Number($("setCoolM").value) || 45,
+    reentry_gap_min: $("setGap").value === "" ? 5 : Number($("setGap").value),
+    brokerage_mis: $("setBrokMis").value === "" ? 0 : Number($("setBrokMis").value),
+    brokerage_nrml: $("setBrokNrml").value === "" ? 20 : Number($("setBrokNrml").value),
     vix_spike_pct: Number($("setVixSp").value) || 4,
     straddle_decay_pct: Number($("setStrad").value) || 15,
     ai_dynamic_risk: $("setAiRisk").checked,
