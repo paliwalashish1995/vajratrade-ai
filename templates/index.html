@@ -475,7 +475,7 @@
     </div>
       <div class="sub-panel">
       <div class="grp-title">🔗 Bahar ki links</div>
-      <div class="menu-row" onclick="openExt('market://details?id=com.kotak.neo')"><span>📱 Kotak Neo app kholein<br><small class="muted">Asli Reports, Ledger, Contract note, Charges — Play Store se "Open" dabayein</small></span><b>↗</b></div>
+      <div class="menu-row" onclick="openExt('https://neo.kotaksecurities.com/Login')"><span>📱 Kotak Neo Web<br><small class="muted">Asli Reports, Ledger, Contract note, Charges — ek baar login karein</small></span><b>↗</b></div>
       <div class="menu-row" onclick="openExt('https://dashboard.render.com')"><span>☁️ Render (server) Dashboard<br><small class="muted">Chrome me khulega — ek baar login, phir yaad rahega</small></span><b>↗</b></div>
       <div class="menu-row" onclick="openExt('https://console.cron-job.org')"><span>⏰ cron-job.org (server jagaye rakhna)<br><small class="muted">Chrome me khulega — ek baar login, phir yaad rahega</small></span><b>↗</b></div>
       <div class="menu-row" onclick="openExt('https://github.com/paliwalashish1995/vajratrade-ai')"><span>💻 GitHub Code<br><small class="muted">App ka poora code dekhein (bina login khulta hai)</small></span><b>↗</b></div>
@@ -587,8 +587,8 @@
       <div class="menu-row" onclick="openReport('tax')"><span>🧾 Tax P&L<br><small class="muted">FY-wise F&O hisaab (andaza) — ITR ke liye CA ko dikhayein</small></span><b>›</b></div>
       <div class="menu-row" onclick="openReport('trades')"><span>📄 Transaction Statement<br><small class="muted">Har trade: samay, Buy/Sell bhav, kharcha</small></span><b>›</b></div>
       <div class="menu-row" onclick="openReport('chg')"><span>💸 Brokerage & Charges<br><small class="muted">App kaise kharcha ginta hai</small></span><b>›</b></div>
-      <div class="led-row"><span>🏛️ Kotak ke asli Reports (Contract note, Ledger, Tax P&L)<br><small class="muted">LIVE ke liye yahi manya — Kotak Neo app → Profile → Reports</small></span></div>
-      <div class="menu-row" onclick="openExt('market://details?id=com.kotak.neo')"><span>📱 Kotak Neo app kholein</span><b>↗</b></div>
+      <div class="led-row"><span>🏛️ Kotak ke asli Reports (Contract note, Ledger, Tax P&L)<br><small class="muted">LIVE ke liye yahi manya — Kotak Neo Web/App → Reports</small></span></div>
+      <div class="menu-row" onclick="openExt('https://neo.kotaksecurities.com/Login')"><span>📱 Kotak Neo Web kholein</span><b>↗</b></div>
     </div>
   </div>
   <div id="ps-report" class="psec hidden">
@@ -939,7 +939,7 @@ function renderReport() {
       <div class="led-row"><span>GST</span><span class="r">18% (brokerage+exchange)</span></div>
       <div class="led-row"><span>Stamp duty</span><span class="r">0.003% buy value</span></div>
       <p class="muted" style="margin-top:8px;">Brokerage Risk tab me badal sakte hain. Ye sirf andaza hai — asli kharcha Kotak ke contract note me. VajraTrade khud koi charge nahi leta.</p>
-      <div class="grid2" style="margin-top:8px;"><button class="btn btn-dark btn-sm" onclick="switchTab('risk')">🛡️ Risk tab</button><button class="btn btn-dark btn-sm" onclick="openExt('market://details?id=com.kotak.neo')">📱 Kotak Neo app</button></div>`;
+      <div class="grid2" style="margin-top:8px;"><button class="btn btn-dark btn-sm" onclick="switchTab('risk')">🛡️ Risk tab</button><button class="btn btn-dark btn-sm" onclick="openExt('https://neo.kotaksecurities.com/Login')">📱 Kotak Neo Web</button></div>`;
     return;
   }
   const rows = repFiltered();
