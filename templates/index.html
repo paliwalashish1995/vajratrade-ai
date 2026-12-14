@@ -86,6 +86,21 @@
   .menu-row:active { background:#1e293b; }
   .menu-row small { font-weight:400; font-size:11px; }
   .ps-back { position:sticky; top:96px; z-index:5; background:var(--bg); padding:8px 2px 10px; font-weight:700; color:#93c5fd; cursor:pointer; font-size:15px; }
+  .tile4 { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:4px 0 2px; }
+  .tile4 div { background:var(--card2); border:1px solid var(--border); border-radius:12px; padding:10px 2px; text-align:center; font-size:12px; font-weight:700; cursor:pointer; }
+  .tile4 div span { display:block; font-size:22px; margin-bottom:4px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+  .chips button { background:#0b1120; border:1px solid #334155; color:#e2e8f0; border-radius:10px; padding:9px 12px; font-weight:700; font-size:13px; }
+  .grp-title { color:#93c5fd; font-weight:800; font-size:13px; margin:12px 0 2px; }
+  .rep-sum { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin:8px 0; }
+  .rep-sum div { background:var(--card2); border:1px solid var(--border); border-radius:10px; padding:8px; font-size:11px; color:var(--muted); }
+  .rep-sum b { display:block; font-size:15px; color:#e2e8f0; margin-top:2px; }
+  .led-row { display:flex; justify-content:space-between; gap:8px; padding:9px 2px; border-bottom:1px solid #1e293b; font-size:12px; }
+  .led-row .r { text-align:right; white-space:nowrap; }
+  .faq summary { padding:10px 2px; font-weight:700; border-bottom:1px solid #1e293b; cursor:pointer; font-size:13px; }
+  .faq p { padding:8px 4px 10px; font-size:12px; color:#cbd5e1; }
+  .prof-foot { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); padding:10px 4px 4px; }
+  .prof-foot a { color:#93c5fd; text-decoration:underline; cursor:pointer; }
   .seg { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin:4px 0 10px; }
   .seg button { padding:9px; border-radius:9px; border:1px solid #334155; background:#0b1120; color:#cbd5e1; font-weight:700; font-size:13px; }
   .seg button.on { background:#1d4ed8; border-color:#3b82f6; color:#fff; }
@@ -207,40 +222,10 @@
         <b>🚀 Autopilot Smooth + Fast</b> (Smart UI & Fast Execution)
       </label>
       <div class="grid2" style="margin-top:8px;">
-        <button id="btnSettingsToggle" class="btn btn-blue" onclick="openProfSection('app')">⚙️ Settings</button>
+        <button id="btnSettingsToggle" class="btn btn-blue" onclick="switchTab('risk')">🛡️ Risk Settings</button>
         <button class="btn btn-dark" onclick="resetDay()">🔄 Reset Day</button>
       </div>
 
-    </div>
-
-    <div class="card">
-      <div class="card-title">
-        <span id="pcrTitle">📊 Momentum Meter (PCR Estimate)</span>
-        <span id="pcrBadge" class="badge badge-a">SIDEWAYS</span>
-      </div>
-      <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700;">
-        <span class="pos-green">PUT OI (Bulls): <span id="bullPct">50%</span></span>
-        <span>PCR: <b id="pcrVal">1.00</b></span>
-        <span class="pos-red">CALL OI (Bears): <span id="bearPct">50%</span></span>
-      </div>
-      <div class="pcr-bar-wrap"><div id="pcrBarBull" class="pcr-bar-bull" style="width:50%;"></div></div>
-      <div id="pcrHint" class="muted">NIFTY momentum se bana andaza (asli Option OI data nahi).</div>
-      <div class="muted" style="margin-top:4px; font-size:11px;">▲ Ye sirf andaza hai — asli PCR NSE option chain se check karein.</div>
-    </div>
-
-    <div class="card">
-      <div class="card-title"><span>🧠 Super Analyst</span><span id="anBadge" class="badge badge-b">--</span></div>
-      <div id="anRows" class="muted">Option chain, OI, PCR, Max Pain, FII/DII load ho raha hai...</div>
-      <div id="anFii" class="muted" style="margin-top:6px;"></div>
-      <div class="grid2" style="margin-top:10px;">
-        <button class="btn btn-blue btn-sm" style="width:100%;" onclick="runMarketView()">🤖 AI Market View</button>
-        <button class="btn btn-dark btn-sm" style="width:100%;" onclick="runFeatureAdvisor()">💡 Feature Advisor</button>
-      </div>
-      <div id="anAi" class="ai-box hidden"></div>
-      <details style="margin-top:10px;"><summary class="muted" style="cursor:pointer;">📊 Signal Scoreboard (kaunsa signal kitna sahi)</summary>
-        <div id="anBoard" class="muted" style="margin-top:6px;">--</div>
-        <div class="muted" style="font-size:11px; margin-top:4px;">Har 15 min har signal ka andaza asli bhav se jaancha jata hai. 20 jaanch ke baad jo 50% se kam sahi ho, uska vote apne aap band.</div>
-      </details>
     </div>
 
     <div class="grid2" style="margin-bottom:12px;">
@@ -264,6 +249,11 @@
     <div class="card">
       <div class="card-title"><span>✅ Kate Hue Trades (Last 8)</span><span id="recentClosedCount" class="badge badge-g">0</span></div>
       <div id="recentClosedList" class="muted">Abhi koi trade nahi kata hai.</div>
+      <details style="margin-top:8px;"><summary class="muted" style="cursor:pointer; font-weight:700;">📜 Aaj ke sab trades dekhein (<span id="histCountMenu">0</span>)</summary>
+        <div id="historyList" class="muted" style="margin-top:6px;">No closed trades yet.</div>
+        <span id="histCount" class="hidden">0</span>
+      </details>
+      <button class="btn btn-dark btn-sm" style="width:100%; margin-top:8px;" onclick="openReport('rpl')">💹 Poora hisaab (Reports) ›</button>
     </div>
 
     <div class="card">
@@ -331,6 +321,36 @@
         <div class="muted" style="margin-top:6px; font-size:11px;">CALL ya PUT ke bhav par tap karein → order confirm. Bhav Kotak se live (har 5 sec); Kotak na de to NSE ka bhav + OI. Order hamesha Kotak ke asli bhav par.</div>
       </div>
     </div>
+    <div class="card">
+      <div class="card-title">
+        <span id="pcrTitle">📊 Momentum Meter (PCR Estimate)</span>
+        <span id="pcrBadge" class="badge badge-a">SIDEWAYS</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700;">
+        <span class="pos-green">PUT OI (Bulls): <span id="bullPct">50%</span></span>
+        <span>PCR: <b id="pcrVal">1.00</b></span>
+        <span class="pos-red">CALL OI (Bears): <span id="bearPct">50%</span></span>
+      </div>
+      <div class="pcr-bar-wrap"><div id="pcrBarBull" class="pcr-bar-bull" style="width:50%;"></div></div>
+      <div id="pcrHint" class="muted">NIFTY momentum se bana andaza (asli Option OI data nahi).</div>
+      <div class="muted" style="margin-top:4px; font-size:11px;">▲ Ye sirf andaza hai — asli PCR NSE option chain se check karein.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>🧠 Super Analyst</span><span id="anBadge" class="badge badge-b">--</span></div>
+      <div id="anRows" class="muted">Option chain, OI, PCR, Max Pain, FII/DII load ho raha hai...</div>
+      <div id="anFii" class="muted" style="margin-top:6px;"></div>
+      <div class="grid2" style="margin-top:10px;">
+        <button class="btn btn-blue btn-sm" style="width:100%;" onclick="runMarketView()">🤖 AI Market View</button>
+        <button class="btn btn-dark btn-sm" style="width:100%;" onclick="runFeatureAdvisor()">💡 Feature Advisor</button>
+      </div>
+      <div id="anAi" class="ai-box hidden"></div>
+      <details style="margin-top:10px;"><summary class="muted" style="cursor:pointer;">📊 Signal Scoreboard (kaunsa signal kitna sahi)</summary>
+        <div id="anBoard" class="muted" style="margin-top:6px;">--</div>
+        <div class="muted" style="font-size:11px; margin-top:4px;">Har 15 min har signal ka andaza asli bhav se jaancha jata hai. 20 jaanch ke baad jo 50% se kam sahi ho, uska vote apne aap band.</div>
+      </details>
+    </div>
+
   </div>
 
   <div id="tab-risk" class="wrap hidden">
@@ -402,29 +422,145 @@
   <div id="tab-profile" class="wrap hidden">
   <div id="profMain">
     <div class="card">
-      <div class="card-title"><span data-i18n="prof_title">👤 Profile & Language</span><span id="verBadge" class="badge badge-g">v3.1.5</span></div>
-      <div class="row-item" onclick="event.stopPropagation()">
-        <div><div id="profName" style="font-weight:700; font-size:15px;">Trader</div><div class="muted">VajraTrade Pro AI • Cloud Synced</div></div>
-        <button class="btn btn-dark btn-sm" onclick="logout()">Logout</button>
+      <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
+        <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
+        <span id="verBadge" class="badge badge-g">v3.2.0</span>
       </div>
-      <label style="margin-top:8px;">App Language / भाषा</label>
+      <div class="tile4">
+        <div onclick="openProfSection('web')"><span>🌐</span>Web login</div>
+        <div onclick="openProfSection('svc')"><span>🧩</span>Services</div>
+        <div onclick="openProfSection('set')"><span>⚙️</span>Settings</div>
+        <div onclick="openProfSection('sup')"><span>❓</span>Support</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span>📑 Reports</span></div>
+      <div class="chips">
+        <button onclick="openReport('ledger')">📒 Account Statement (Ledger)</button>
+        <button onclick="openReport('rpl')">💹 Realised P&L</button>
+        <button onclick="openReport('tax')">🧾 Tax P&L</button>
+        <button onclick="openProfSection('rep')">⋮ View all reports</button>
+      </div>
+    </div>
+    <div id="profMenu" class="card">
+      <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
+      <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
+    </div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v3.2.0</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+  </div>
+  <div id="ps-acct" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
+    <div class="card"><div id="acctBox" class="muted">Load ho raha hai...</div></div>
+  </div>
+  <div id="ps-web" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Web login</span></div>
+    <div class="card">
+      <div class="card-title"><span>🌐 Web login</span></div>
+      <p class="muted">Yahi app kisi bhi browser (laptop/doosra phone) me khol sakte hain. Login wahi: Login ID + PIN + OTP.</p>
+      <div class="sub-panel" style="font-weight:700; word-break:break-all;" id="webUrl">--</div>
+      <div class="grid2" style="margin-top:10px;">
+        <button class="btn btn-blue" onclick="copyText(location.origin, 'Link copy ho gaya')">📋 Link copy</button>
+        <button class="btn btn-dark" onclick="window.open(location.origin, '_blank', 'noopener')">↗ Browser me kholein</button>
+      </div>
+      <p class="muted" style="margin-top:8px;">🔐 Link kisi ko na bhejein. Kaam khatam ho to doosre device par Logout zaroor karein.</p>
+    </div>
+  </div>
+  <div id="ps-svc" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Services</span></div>
+    <div class="card">
+      <div class="menu-row" onclick="openProfSection('ai')"><span>🧠 AI Agent<br><small class="muted">App Audit • Market Read • Auto-Commit (code update)</small></span><b>›</b></div>
+      <div class="menu-row" onclick="openProfSection('apk')"><span>📲 APK Version & Update</span><b>›</b></div>
+      <div class="grp-title">Bahar ki links</div>
+      <div class="menu-row" onclick="openExt('https://service.kotakneo.com')"><span>📄 Kotak Neo — asli Reports / Ledger<br><small class="muted">LIVE trade ka asli hisaab yahin</small></span><b>↗</b></div>
+      <div class="menu-row" onclick="openExt('https://dashboard.render.com')"><span>☁️ Render (server) Dashboard</span><b>↗</b></div>
+      <div class="menu-row" onclick="openExt('https://github.com/paliwalashish1995/vajratrade-ai')"><span>💻 GitHub Code</span><b>↗</b></div>
+      <div class="menu-row" onclick="openExt('https://console.cron-job.org')"><span>⏰ cron-job.org (server jagaye rakhna)</span><b>↗</b></div>
+    </div>
+  </div>
+  <div id="ps-set" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Settings</span></div>
+    <div class="card">
+      <div class="grp-title">Security</div>
+      <div class="menu-row" onclick="openProfSection('pin')"><span>🔑 PIN badlein</span><b>›</b></div>
+      <div class="menu-row" onclick="openProfSection('app')"><span>🛡️ App Security & Privacy<br><small class="muted">Fetcher, Data security, Broker permission</small></span><b>›</b></div>
+      <label style="margin-top:8px;">⏱️ Kitni der kuch na karne par app lock ho</label>
+      <select id="setIdleLock" onchange="saveIdleLock(this.value)">
+        <option value="5">5 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="60">60 min</option>
+      </select>
+      <div class="grp-title">Appearance</div>
+      <label>App Language / भाषा</label>
       <select id="langSel" onchange="syncLangEverywhere(this.value)">
         <option value="en">English</option>
         <option value="hi">Hinglish / हिंदी</option>
       </select>
-      <label class="chk-row"><input id="voiceToggle" type="checkbox" checked onchange="syncVoiceFromProfile()"><b>🔊 Voice Trade Alerts ON/OFF</b></label>
+      <label>🔠 Text ka size</label>
+      <select id="setTextSize" onchange="saveTextSize(this.value)">
+        <option value="0.92">Chhota</option><option value="1">Normal</option><option value="1.1">Bada</option>
+      </select>
+      <div class="grp-title">Notification</div>
+      <label class="chk-row"><input id="voiceToggle" type="checkbox" checked onchange="syncVoiceFromProfile()"><b>🔊 Voice Trade Alerts</b> (Order, Exit, Refresh par awaaz)</label>
+      <div class="grp-title">Device security</div>
+      <div class="muted" id="devInfo">--</div>
+      <p class="muted" style="margin-top:6px;">📱 Linked devices: jis device par login hai wahan alag se Logout karna hota hai. Shak ho to PIN badal dein.</p>
+      <button class="btn btn-red btn-sm" style="width:100%; margin-top:6px;" onclick="logout()">🔒 Is device se Logout</button>
     </div>
-    <div id="profMenu" class="card">
-      <div class="card-title"><span>☰ Menu</span></div>
-      <div class="menu-row" onclick="openProfSection('app')"><span>⚙️ App Settings<br><small class="muted">Security • Privacy • Fetcher • Bhasha • Alerts</small></span><b>›</b></div>
-      <div class="menu-row" onclick="openProfSection('ai')"><span>🧠 AI Agent<br><small class="muted">Audit • Market Read • Auto-Commit</small></span><b>›</b></div>
-      <div class="menu-row" onclick="openProfSection('pin')"><span>🔐 PIN / Security Center<br><small class="muted">PIN badlein</small></span><b>›</b></div>
-      <div class="menu-row" onclick="openProfSection('apk')"><span>📲 APK Version & Update</span><b>›</b></div>
-      <div class="menu-row" onclick="openProfSection('hist')"><span>📜 Poori Trade History <span id="histCountMenu" class="badge badge-b">0</span></span><b>›</b></div>
+  </div>
+  <div id="ps-sup" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Support</span></div>
+    <div class="card">
+      <div class="card-title"><span>❓ Aksar puchhe sawaal</span></div>
+      <div class="faq">
+        <details><summary>Auto trading kaise shuru karein?</summary><p>9:15 se pehle Reset Day → Demat me Kotak ON (VERIFIED) → mode PAPER → 9:15 ke baad Auto tab me ▶ ARM AUTO-MODE.</p></details>
+        <details><summary>Trade kyon nahi ho raha?</summary><p>Auto tab ka Live Log dekhein — har rok ki wajah wahan likhi hoti hai: market band, signal kam, Cooling-off, exit ke baad gap, VIX, expiry cutoff, capital kam, ya Kotak bhav nahi mila.</p></details>
+        <details><summary>PAPER aur LIVE me fark?</summary><p>PAPER me Kotak ka asli bhav lekar trade sirf likha jata hai, paisa nahi lagta. LIVE me asli order Kotak me jata hai — LIVE ke liye PIN chahiye. Pehle 3-5 din PAPER ke nateeje dekhein.</p></details>
+        <details><summary>P&L me kharcha kyon ghatta hai?</summary><p>Har trade par STT, exchange charge, GST, stamp duty (aur Overnight par brokerage) lagta hai. App andaza ghatata hai taaki PAPER ka munafa asli jaisa dikhe. Dar Profile → Brokerage & Charges me.</p></details>
+        <details><summary>Naya code kaise lagayein?</summary><p>Profile → AI Agent → Auto-Commit → 📁 file chunein → Commit → PIN. 3 min baad phone Settings → Apps → VajraTrade → Storage → Clear cache.</p></details>
+        <details><summary>App atak jaye / bhav na aaye?</summary><p>Upar 🔄 dabayein. Phir bhi na chale to Live Log copy karke bhejein. Render free plan par server kabhi so jata hai — cron-job.org chalu rakhein.</p></details>
+      </div>
+      <div class="grp-title">Madad ke liye</div>
+      <div class="menu-row" onclick="copyText(($('logBox')||{}).innerText||'', 'Live Log copy ho gaya — ise bhej dein')"><span>📋 Live Log copy karein<br><small class="muted">Galti batane ke liye sabse kaam ka</small></span><b>›</b></div>
+      <div class="grp-title">Kotak Neo (broker) support</div>
+      <div class="menu-row" onclick="openExt('tel:18002099191')"><span>📞 1800 209 9191</span><b>↗</b></div>
+      <div class="menu-row" onclick="openExt('mailto:support@kotakneo.com')"><span>✉️ support@kotakneo.com</span><b>↗</b></div>
+    </div>
+  </div>
+  <div id="ps-rep" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ All Reports</span></div>
+    <div class="card">
+      <div class="menu-row" onclick="openReport('ledger')"><span>📒 Account Statement (Ledger)<br><small class="muted">Har band trade ka jama/naam aur chalta balance</small></span><b>›</b></div>
+      <div class="menu-row" onclick="openReport('rpl')"><span>💹 Realised P&L<br><small class="muted">Din-wise munafa/nuksaan, jeet %, kharcha</small></span><b>›</b></div>
+      <div class="menu-row" onclick="openReport('tax')"><span>🧾 Tax P&L<br><small class="muted">FY-wise F&O hisaab (andaza) — ITR ke liye CA ko dikhayein</small></span><b>›</b></div>
+      <div class="menu-row" onclick="openReport('trades')"><span>📄 Transaction Statement<br><small class="muted">Har trade: samay, Buy/Sell bhav, kharcha</small></span><b>›</b></div>
+      <div class="menu-row" onclick="openReport('chg')"><span>💸 Brokerage & Charges<br><small class="muted">App kaise kharcha ginta hai</small></span><b>›</b></div>
+      <div class="menu-row" onclick="openExt('https://service.kotakneo.com')"><span>🏛️ Kotak ke asli Reports<br><small class="muted">Contract notes, Ledger, Tax P&L (LIVE ke liye yahi manya)</small></span><b>↗</b></div>
+    </div>
+  </div>
+  <div id="ps-report" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection('rep')">← Reports <span class="muted" id="repTitle">/ Report</span></div>
+    <div class="card">
+      <div class="grid2" id="repFilters">
+        <div><label>Saal (FY)</label><select id="repFy" onchange="renderReport()"></select></div>
+        <div><label>Mode</label><select id="repMode" onchange="renderReport()"><option value="ALL">Sab</option><option value="PAPER">PAPER</option><option value="LIVE">LIVE</option></select></div>
+      </div>
+      <div id="repBody" class="muted">Load ho raha hai...</div>
+      <div class="grid2" id="repActions" style="margin-top:10px;">
+        <button class="btn btn-dark btn-sm" onclick="exportReport(false)">⬇️ CSV download</button>
+        <button class="btn btn-dark btn-sm" onclick="exportReport(true)">📋 CSV copy</button>
+      </div>
+    </div>
+  </div>
+  <div id="ps-fb" class="psec hidden">
+    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Feedback</span></div>
+    <div class="card">
+      <div class="card-title"><span>📝 Submit feedback</span></div>
+      <textarea id="fbText" class="inp" rows="4" maxlength="1000" placeholder="Kya kami dikhi, ya kya naya chahiye..."></textarea>
+      <button class="btn btn-blue" style="margin-top:8px;" onclick="sendFeedback()">📨 Save karein</button>
+      <p class="muted" style="margin-top:6px;">Ye aapke server par save hota hai — agli baar update banwate waqt yahin se copy karke bhej sakte hain.</p>
+      <div id="fbList" class="muted" style="margin-top:8px;"></div>
     </div>
   </div>
   <div id="ps-app" class="psec hidden">
-    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ App Settings</span></div>
+    <div class="ps-back" onclick="openProfSection('set')">← Settings <span class="muted">/ App Security</span></div>
     <div class="card">
       <div id="appSettingsPanel">
       <div class="card-title" style="margin-bottom:6px;">
@@ -437,13 +573,13 @@
       <label class="chk-row"><input id="setPrivacyShield" type="checkbox" checked onchange="saveAppPrefs()"><b>🕵️ Privacy Shield</b> (Zero Demat/P&L data shared with external auditor)</label>
       <div class="muted" style="margin:4px 0 8px;">🔐 Broker Key Encryption: <b id="encStatus">--</b></div>
       <label class="chk-row"><input id="setPermControl" type="checkbox" checked onchange="saveAppPrefs()"><b>🔑 Permission Control</b> (Active broker permission status: <b id="permSummary">Checking...</b>)</label>
-      <label class="chk-row"><input id="setNotifAlert" type="checkbox" checked onchange="toggleNotifAlert()"><b>🔔 Notification & Voice Alerts</b> (Order, Exit & Refresh alerts)</label>
-      <label style="margin-top:8px;">App Language / भाषा (Synced)</label>
-      <select id="setLangQuick" onchange="syncLangEverywhere(this.value)" style="margin-bottom:8px;">
+      <label class="chk-row hidden"><input id="setNotifAlert" type="checkbox" checked onchange="toggleNotifAlert()"><b>🔔 Notification & Voice Alerts</b> (Order, Exit & Refresh alerts)</label>
+      <label class="hidden">App Language / भाषा (Synced)</label>
+      <select id="setLangQuick" class="hidden" onchange="syncLangEverywhere(this.value)" style="margin-bottom:8px;">
         <option value="en">English</option>
         <option value="hi">Hinglish / हिंदी</option>
       </select>
-      <div style="border-top:1px solid #1e293b; padding-top:8px; margin-top:4px;">
+      <div class="hidden" style="border-top:1px solid #1e293b; padding-top:8px; margin-top:4px;">
         <label style="color:#e2e8f0; font-weight:700; margin-bottom:4px;">🔒 App PIN Security (Synced)</label>
         <div class="grid2" style="gap:8px;">
           <div><input id="setOldPin" type="password" class="inp" placeholder="Old PIN" style="margin-bottom:6px;"></div>
@@ -462,7 +598,7 @@
 
   </div>
   <div id="ps-ai" class="psec hidden">
-    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ AI Agent</span></div>
+    <div class="ps-back" onclick="openProfSection('svc')">← Services <span class="muted">/ AI Agent</span></div>
     <div class="card">
       <div class="card-title"><span>🧠 Multi-Role AI Agent</span><span id="geminiBadge" class="badge badge-r">DISCONNECTED</span></div>
       <p class="muted" style="margin-bottom:8px;">🛡️ Privacy Shield: AI ko sirf health checks aur kami wale hisse ka app-code jata hai — koi API key, PIN, Demat ya P&L data nahi.</p>
@@ -497,7 +633,7 @@
     </div>
   </div>
   <div id="ps-pin" class="psec hidden">
-    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ PIN / Security</span></div>
+    <div class="ps-back" onclick="openProfSection('set')">← Settings <span class="muted">/ PIN badlein</span></div>
     <div class="card">
       <div class="card-title"><span data-i18n="sec_title">🔐 Security Center</span><span class="badge badge-b">PIN + OTP</span></div>
       <div class="grid2">
@@ -509,9 +645,9 @@
     </div>
   </div>
   <div id="ps-apk" class="psec hidden">
-    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ APK Update</span></div>
+    <div class="ps-back" onclick="openProfSection('svc')">← Services <span class="muted">/ APK Update</span></div>
     <div class="card">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.1.5</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.2.0</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -519,30 +655,24 @@
       <p id="updMsg" class="muted" style="margin-top:8px;"></p>
     </div>
   </div>
-  <div id="ps-hist" class="psec hidden">
-    <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Trade History</span></div>
-    <div class="card">
-      <div class="card-title"><span data-i18n="all_hist">📜 All Trade History</span><span id="histCount" class="badge badge-b">0</span></div>
-      <div id="historyList" class="muted">No closed trades yet.</div>
-    </div>
-  </div>
   </div>
 
   <div class="nav">
-    <button id="nav-auto" class="active" onclick="switchTab('auto')"><span class="nav-ico">🤖</span>Auto</button>
-    <button id="nav-chart" onclick="switchTab('chart')"><span class="nav-ico">📊</span>Chart</button>
-    <button id="nav-risk" onclick="switchTab('risk')"><span class="nav-ico">⚙️</span>Risk</button>
+    <button id="nav-auto" class="active" onclick="switchTab('auto')"><span class="nav-ico">🏠</span>Home</button>
+    <button id="nav-chart" onclick="switchTab('chart')"><span class="nav-ico">📊</span>Market</button>
+    <button id="nav-risk" onclick="switchTab('risk')"><span class="nav-ico">🛡️</span>Risk</button>
     <button id="nav-demat" onclick="switchTab('demat')"><span class="nav-ico">🏦</span>Demat</button>
     <button id="nav-profile" onclick="switchTab('profile')"><span class="nav-ico">👤</span>Profile</button>
   </div>
 </div>
 
 <script>
-const APP_VERSION = "v3.1.5";
+const APP_VERSION = "v3.2.0";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "chart", "risk", "demat", "profile"];
-const IDLE_LOCK_MS = 15 * 60 * 1000;
+let IDLE_LOCK_MS = 15 * 60 * 1000;
+try { const m = Number(localStorage.getItem("vt_idle_min")); if ([5, 15, 30, 60].includes(m)) IDLE_LOCK_MS = m * 60 * 1000; } catch (e) {}
 let activeTab = "auto";
 let isRegMode = false, currentMode = "PAPER", isArmed = false, isAutopilot = true, riskLoaded = false, pollTimer = null, prevNifty = null, pinResolver = null;
 let chartObj = null, candleSeries = null;
@@ -694,8 +824,152 @@ function openProfSection(name) {
   $("profMain").classList.toggle("hidden", !!profSection);
   document.querySelectorAll(".psec").forEach(el => el.classList.toggle("hidden", el.id !== "ps-" + profSection));
   window.scrollTo({ top: 0, behavior: "auto" });
+  if (profSection) try { fillProfPages(profSection); } catch (e) {}
 }
 function toggleAppSettingsPanel() { openProfSection("app"); }
+
+// ---------------- Profile: Account / Web / Settings / Reports / Feedback ----------------
+function openExt(url) { try { window.open(url, "_blank", "noopener"); } catch (e) { location.href = url; } }
+async function copyText(txt, okMsg) {
+  try { await navigator.clipboard.writeText(String(txt || "")); alert(okMsg || "Copy ho gaya"); }
+  catch (e) { const t = document.createElement("textarea"); t.value = String(txt || ""); document.body.appendChild(t); t.select(); try { document.execCommand("copy"); alert(okMsg || "Copy ho gaya"); } catch (e2) { alert("Copy nahi hua"); } t.remove(); }
+}
+function saveIdleLock(v) { const m = Number(v) || 15; IDLE_LOCK_MS = m * 60 * 1000; try { localStorage.setItem("vt_idle_min", String(m)); } catch (e) {} }
+function saveTextSize(v) { const z = Number(v) || 1; document.body.style.zoom = z === 1 ? "" : String(z); try { localStorage.setItem("vt_zoom", String(z)); } catch (e) {} }
+(function initProfPrefs() {
+  try { const z = Number(localStorage.getItem("vt_zoom")); if (z && z !== 1) document.body.style.zoom = String(z); } catch (e) {}
+})();
+function fillProfPages(name) {
+  if (name === "set") {
+    $("setIdleLock").value = String(Math.round(IDLE_LOCK_MS / 60000));
+    let z = "1"; try { z = localStorage.getItem("vt_zoom") || "1"; } catch (e) {}
+    $("setTextSize").value = ["0.92", "1", "1.1"].includes(z) ? z : "1";
+    const ua = navigator.userAgent || "";
+    const dev = /Android/i.test(ua) ? "Android" : /iPhone|iPad/i.test(ua) ? "iPhone/iPad" : /Windows/i.test(ua) ? "Windows" : /Mac/i.test(ua) ? "Mac" : "Browser";
+    setText("devInfo", `Ye device: ${dev}${/wv|Capacitor/i.test(ua) ? " (VajraTrade APK)" : " (Browser)"} • Screen ${screen.width}×${screen.height} • Lock: ${Math.round(IDLE_LOCK_MS / 60000)} min`);
+  }
+  if (name === "web") setText("webUrl", location.origin);
+  if (name === "acct") {
+    const d = latestStatusData || {};
+    const ss = d.scrip_status || {}, fu = d.funds || {};
+    const rows = [
+      ["Naam", ($("profName") || {}).textContent || "Trader"],
+      ["Mode", currentMode === "LIVE" ? "LIVE (asli paisa)" : "PAPER (abhyas)"],
+      ["App version", APP_VERSION], ["Server version", d.version || "--"],
+      ["Kotak", ss.msg ? (ss.ok ? "✅ " : "⏳ ") + ss.msg : "--"],
+      ["Kotak fund", fu.msg && fu.msg !== "--" ? fu.msg : "--"],
+      ["Server", location.host],
+    ];
+    $("acctBox").innerHTML = rows.map(r => `<div class="led-row"><span>${esc(r[0])}</span><span class="r" style="color:#e2e8f0;">${esc(r[1])}</span></div>`).join("") +
+      `<p class="muted" style="margin-top:8px;">🔐 API key, PIN aur Demat ki details yahan kabhi nahi dikhayi jaati.</p>`;
+  }
+  if (name === "fb") loadFeedback();
+}
+async function loadFeedback() {
+  const r = await api("/api/feedback");
+  const it = (r.ok && r.data.items) || [];
+  $("fbList").innerHTML = it.length ? "<b>Pichhle feedback:</b>" + it.map(f => `<div class="led-row"><span>${esc(f.text)}</span><span class="r">${esc(f.at)}</span></div>`).join("") : "";
+}
+async function sendFeedback() {
+  const t = ($("fbText").value || "").trim();
+  if (t.length < 3) { alert("Kuch likhiye."); return; }
+  const r = await api("/api/feedback", "POST", { text: t });
+  if (r.ok) { $("fbText").value = ""; alert("✅ Feedback save ho gaya"); loadFeedback(); } else alert((r.data && r.data.error) || "Save nahi hua");
+}
+
+let repKind = "rpl", repRows = [], repCsv = "";
+const REP_TITLES = { ledger: "Account Statement (Ledger)", rpl: "Realised P&L", tax: "Tax P&L", trades: "Transaction Statement", chg: "Brokerage & Charges" };
+function fyOf(d) { const y = Number(String(d).slice(0, 4)), m = Number(String(d).slice(5, 7)); return m >= 4 ? y : y - 1; }
+function fyLabel(y) { return `FY ${y}-${String(y + 1).slice(2)}`; }
+function inr(v) { const n = num(v); return (n < 0 ? "-₹" : "₹") + money(Math.abs(n)); }
+function pnlSpan(v) { const n = num(v); return `<b style="color:${n >= 0 ? "#34d399" : "#f87171"}">${n >= 0 ? "+" : "-"}₹${money(Math.abs(n))}</b>`; }
+async function openReport(kind) {
+  repKind = kind;
+  openProfSection("report");
+  setText("repTitle", "/ " + (REP_TITLES[kind] || "Report"));
+  const showF = kind !== "chg";
+  $("repFilters").classList.toggle("hidden", !showF);
+  $("repActions").classList.toggle("hidden", !showF);
+  if (kind === "chg") { renderReport(); return; }
+  $("repBody").textContent = "Load ho raha hai...";
+  const r = await api("/api/reports/ledger");
+  repRows = (r.ok && Array.isArray(r.data.rows)) ? r.data.rows : [];
+  const fys = [...new Set(repRows.map(x => fyOf(x.d)))].sort((a, b) => b - a);
+  const cur = fyOf(new Date(Date.now() + 19800000).toISOString().slice(0, 10));
+  if (!fys.includes(cur)) fys.unshift(cur);
+  $("repFy").innerHTML = fys.map(y => `<option value="${y}">${fyLabel(y)}</option>`).join("");
+  $("repMode").value = kind === "tax" ? "LIVE" : "ALL";
+  renderReport();
+}
+function repFiltered() {
+  const fy = Number($("repFy").value), md = $("repMode").value;
+  return repRows.filter(x => fyOf(x.d) === fy && (md === "ALL" || x.mode === md));
+}
+function renderReport() {
+  const B = $("repBody");
+  if (repKind === "chg") {
+    const s = (latestStatusData && latestStatusData.settings) || {};
+    B.innerHTML = `<p>Har band trade ke P&L se ye <b>andaza</b> kharcha ghataya jata hai:</p>
+      <div class="led-row"><span>Brokerage — Intraday (MIS)</span><span class="r">₹${esc(s.brokerage_mis ?? 0)} / order</span></div>
+      <div class="led-row"><span>Brokerage — Overnight (NRML)</span><span class="r">₹${esc(s.brokerage_nrml ?? 20)} / order</span></div>
+      <div class="led-row"><span>STT (option bechne par)</span><span class="r">0.15% sell value</span></div>
+      <div class="led-row"><span>Exchange + SEBI charge</span><span class="r">~0.04% (buy+sell)</span></div>
+      <div class="led-row"><span>GST</span><span class="r">18% (brokerage+exchange)</span></div>
+      <div class="led-row"><span>Stamp duty</span><span class="r">0.003% buy value</span></div>
+      <p class="muted" style="margin-top:8px;">Brokerage Risk tab me badal sakte hain. Ye sirf andaza hai — asli kharcha Kotak ke contract note me. VajraTrade khud koi charge nahi leta.</p>
+      <div class="grid2" style="margin-top:8px;"><button class="btn btn-dark btn-sm" onclick="switchTab('risk')">🛡️ Risk tab</button><button class="btn btn-dark btn-sm" onclick="openExt('https://service.kotakneo.com')">↗ Kotak charges</button></div>`;
+    return;
+  }
+  const rows = repFiltered();
+  if (!rows.length) { B.innerHTML = `<p class="muted">Is saal/mode me koi band trade nahi.${repRows.length ? "" : " (Reports aaj ke naye update ke baad se jama hone shuru hue hain.)"}</p>`; repCsv = ""; return; }
+  const asc = rows.slice().reverse();
+  const G = rows.reduce((a, x) => a + num(x.g), 0), C = rows.reduce((a, x) => a + num(x.c), 0), N = rows.reduce((a, x) => a + num(x.n), 0);
+  const wins = rows.filter(x => num(x.n) > 0).length;
+  if (repKind === "ledger") {
+    let bal = 0;
+    const out = asc.map(x => { bal += num(x.n); return { x, bal }; }).reverse();
+    B.innerHTML = `<div class="rep-sum"><div>Shuruaati<b>₹0.00</b></div><div>Kul jama/naam<b>${inr(N)}</b></div><div>Balance<b>${inr(bal)}</b></div></div>` +
+      out.map(o => `<div class="led-row"><span>${esc(o.x.d)} ${esc(o.x.t)}<br><small class="muted">${esc(o.x.sym)} • ${esc(o.x.mode)} • ${esc(o.x.why)}</small></span><span class="r">${pnlSpan(o.x.n)}<br><small class="muted">Bal ${inr(o.bal)}</small></span></div>`).join("") +
+      `<p class="muted" style="margin-top:8px;">Ye app ka trade-ledger hai (PAPER me kaagzi). Bank/fund ka asli ledger Kotak Reports me.</p>`;
+    repCsv = "Date,Time,Symbol,Mode,Net,Balance\n" + out.slice().reverse().map(o => [o.x.d, o.x.t, o.x.sym, o.x.mode, num(o.x.n).toFixed(2), o.bal.toFixed(2)].join(",")).join("\n");
+  } else if (repKind === "rpl") {
+    const days = {};
+    rows.forEach(x => { const k = x.d; days[k] = days[k] || { n: 0, c: 0, t: 0, w: 0 }; days[k].n += num(x.n); days[k].c += num(x.c); days[k].t++; if (num(x.n) > 0) days[k].w++; });
+    const dk = Object.keys(days).sort().reverse();
+    B.innerHTML = `<div class="rep-sum"><div>Net P&L<b>${inr(N)}</b></div><div>Gross P&L<b>${inr(G)}</b></div><div>Kharcha<b>${inr(C)}</b></div></div>
+      <div class="rep-sum"><div>Trades<b>${rows.length}</b></div><div>Jeet<b>${wins}</b></div><div>Jeet %<b>${Math.round(wins * 100 / rows.length)}%</b></div></div>` +
+      dk.map(k => `<div class="led-row"><span>${esc(k)}<br><small class="muted">${days[k].t} trade • ${days[k].w} jeet • kharcha ${inr(days[k].c)}</small></span><span class="r">${pnlSpan(days[k].n)}</span></div>`).join("");
+    repCsv = "Date,Trades,Wins,Charges,Net\n" + dk.slice().reverse().map(k => [k, days[k].t, days[k].w, days[k].c.toFixed(2), days[k].n.toFixed(2)].join(",")).join("\n");
+  } else if (repKind === "tax") {
+    const turnover = rows.reduce((a, x) => a + Math.abs(num(x.g)), 0);
+    const md = $("repMode").value;
+    B.innerHTML = `${md !== "LIVE" ? '<div class="warn-strip">⚠️ PAPER trade asli nahi hote — tax me sirf LIVE gine jaate hain. Mode "LIVE" chunein.</div>' : ""}
+      <div class="led-row"><span>Aay ka prakar</span><span class="r">F&O — Non-speculative business</span></div>
+      <div class="led-row"><span>Gross P&L</span><span class="r">${inr(G)}</span></div>
+      <div class="led-row"><span>Kharcha (andaza)</span><span class="r">${inr(C)}</span></div>
+      <div class="led-row"><span><b>Net P&L</b></span><span class="r">${pnlSpan(N)}</span></div>
+      <div class="led-row"><span>Turnover (andaza: har trade ka |P&L| jod)</span><span class="r">${inr(turnover)}</span></div>
+      <div class="led-row"><span>Trades</span><span class="r">${rows.length}</span></div>
+      <p class="muted" style="margin-top:8px;">📌 Ye sirf andaza hai, tax salah nahi. ITR (aam taur par ITR-3) bharte waqt Kotak ka asli Tax P&L aur CA ki salah lein.</p>`;
+    repCsv = "FY,Mode,Gross,Charges,Net,Turnover,Trades\n" + [fyLabel(Number($("repFy").value)), md, G.toFixed(2), C.toFixed(2), N.toFixed(2), turnover.toFixed(2), rows.length].join(",");
+  } else {
+    B.innerHTML = `<div class="rep-sum"><div>Trades<b>${rows.length}</b></div><div>Kharcha<b>${inr(C)}</b></div><div>Net<b>${inr(N)}</b></div></div>` +
+      rows.map(x => `<div class="led-row"><span>${esc(x.d)} ${esc(x.t)} • ${esc(x.sym)} x${esc(x.qty)}<br><small class="muted">${esc(x.side || "")} ${esc(x.prod)} • Buy ₹${money(x.en)} → Sell ₹${money(x.ex)} • kharcha ₹${money(x.c)} • ${esc(x.why)}</small></span><span class="r">${pnlSpan(x.n)}</span></div>`).join("");
+    repCsv = "Date,Time,Symbol,Side,Product,Mode,Qty,Buy,Sell,Gross,Charges,Net,Reason,Strategy\n" +
+      rows.slice().reverse().map(x => [x.d, x.t, x.sym, x.side, x.prod, x.mode, x.qty, x.en, x.ex, num(x.g).toFixed(2), num(x.c).toFixed(2), num(x.n).toFixed(2), `"${String(x.why || "").replace(/"/g, "'")}"`, `"${String(x.st || "").replace(/"/g, "'")}"`].join(",")).join("\n");
+  }
+}
+function exportReport(copyOnly) {
+  if (!repCsv) { alert("Report me data nahi hai."); return; }
+  if (copyOnly) { copyText(repCsv, "CSV copy ho gaya — Excel/Sheets me paste karein"); return; }
+  try {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([repCsv], { type: "text/csv" }));
+    a.download = `VajraTrade_${repKind}_${$("repFy").value}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => alert("Download na hua ho (APK me kabhi rukta hai) to '📋 CSV copy' dabayein."), 600);
+  } catch (e) { copyText(repCsv, "Download nahi hua — CSV copy kar diya"); }
+}
 function syncLangEverywhere(lang) { applyLang(lang); }
 function saveAppPrefs() {
   const prefs = {
@@ -889,7 +1163,7 @@ async function refreshAnalyst() {
     }).join("");
   } finally { anInFlight = false; }
 }
-setInterval(() => { if (appVisible && !document.hidden && activeTab === "auto") refreshAnalyst(); }, 30000);
+setInterval(() => { if (appVisible && !document.hidden && activeTab === "chart") refreshAnalyst(); }, 30000);
 async function runMarketView() {
   const box = $("anAi"); box.classList.remove("hidden"); box.textContent = "🤖 AI asli OI/PCR data padh raha hai (10-40 sec)...";
   const r = await api("/api/agent/market-view", "POST", {}, 90000);
@@ -1148,7 +1422,7 @@ function switchTab(t, dir=0) {
   }
   window.scrollTo({ top: 0, behavior: "auto" });
   if (t === "profile" && dir === 0 && typeof openProfSection === "function" && profSection) { profSection = null; $("profMain").classList.remove("hidden"); document.querySelectorAll(".psec").forEach(el => el.classList.add("hidden")); }
-  if (t === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); setTimeout(loadChart, 70); }
+  if (t === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); setTimeout(loadChart, 70); setTimeout(refreshAnalyst, 300); }
 }
 
 function setupSwipeNavigation() {
@@ -1236,7 +1510,7 @@ async function refreshStatus() {
     const activeBrokers = brokers.filter(b => b.trade_permission);
     setText("permSummary", activeBrokers.length ? activeBrokers.map(b => String(b.broker_name || "").split(" ")[0]).join(", ") + " ON" : "None ON");
     setText("encStatus", d.encryption || "--");
-    if (d.version) setText("verBadge", d.version);
+    if (d.version) { setText("verBadge", d.version); setText("footVer", APP_VERSION + (d.version !== APP_VERSION ? " • server " + d.version : "")); }
 
     const kl = d.kotak_live || {};
     const kEl = $("kotakLiveText");
