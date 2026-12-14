@@ -1270,7 +1270,7 @@ async function refreshStatus() {
     applyTickerChipChg("cBank", chgs.BANKNIFTY);
     applyTickerChipChg("cFin", chgs.FINNIFTY);
     applyTickerChipChg("cSensex", chgs.SENSEX);
-    if (activeTab === "chart") renderIndexFetcherCard($("chartSym").value || "NIFTY");
+    if (activeTab === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); liveChartTick(d); }
     updatePcrMeter(d);
 
     const warns = [];
@@ -1538,17 +1538,39 @@ async function loadChart() {
     const r = await api(`/api/chart?symbol=${encodeURIComponent(sym)}&interval=${encodeURIComponent(intv)}`);
     if (r.ok && Array.isArray(r.data.candles) && r.data.candles.length) {
       candleSeries.setData(r.data.candles);
-      chartObj.timeScale().fitContent();
+      chartLast = Object.assign({}, r.data.candles[r.data.candles.length - 1]);
+      chartStepSec = { "5m": 300, "15m": 900, "1h": 3600, "1d": 86400 }[intv] || 300;
+      const key = sym + "|" + intv;
+      if (key !== chartKey) { chartObj.timeScale().fitContent(); chartKey = key; }
       $("chartDemoNote").textContent = r.data.synthetic ? "▲ Live chart feed nahi mila — ye DEMO candles hain, inpar trade na karein." : (r.data.note || "");
       $("chartDemoNote").classList.toggle("hidden", !r.data.synthetic && !r.data.note);
     } else {
-      candleSeries.setData([]);
+      candleSeries.setData([]); chartLast = null; chartKey = "";
       $("chartDemoNote").textContent = "⚠️ " + ((r.data && r.data.error) || "Chart data nahi mila.");
       $("chartDemoNote").classList.remove("hidden");
     }
   } finally {
     chartInFlight = false;
   }
+}
+
+// Chart live: har 30 sec naya data, aur har status par aakhri candle live bhav se
+let chartLast = null, chartKey = "", chartStepSec = 300;
+setInterval(() => { if (appVisible && !document.hidden && activeTab === "chart") loadChart(); }, 30000);
+function liveChartTick(d) {
+  if (!candleSeries || !chartLast || activeTab !== "chart" || !d) return;
+  const sym = $("chartSym").value;
+  let px = null;
+  if (sym === "GIFT") { const g = d.gift || {}; if (g.fresh) px = num(g.ltp); }
+  else px = num(d.ticks && d.ticks[sym]);
+  if (!px || px <= 0) return;
+  const b = Math.floor((Math.floor(Date.now() / 1000) + 19800) / chartStepSec) * chartStepSec;
+  try {
+    if (b > chartLast.time) chartLast = { time: b, open: chartLast.close, high: Math.max(chartLast.close, px), low: Math.min(chartLast.close, px), close: px };
+    else if (b === chartLast.time) chartLast = { time: b, open: chartLast.open, high: Math.max(chartLast.high, px), low: Math.min(chartLast.low, px), close: px };
+    else return;
+    candleSeries.update(chartLast);
+  } catch (e) {}
 }
 
 function downloadLatestApk() { window.open(APK_RELEASE_URL, "_blank", "noopener"); }
