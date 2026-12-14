@@ -33,7 +33,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.1.1"
+APP_VERSION = "v3.1.3"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -780,6 +780,37 @@ def is_market_session(s):
         return False, "CLOSED"
     return True, "OPEN"
 
+
+
+# ================================================================ LIVE INDEX (chart ke liye)
+# Kotak se index ka bhav har ~2 sec — sirf chart/chip dikhane ke liye. Auto-trade ka faisla purane feed par hi rehta hai.
+LIVE_IDX = {"ticks": {}, "at": 0.0, "msg": "--"}
+
+
+def live_index_loop():
+    s, s_at = DEFAULT_SETTINGS, 0.0
+    while True:
+        try:
+            if time.time() - s_at > 30:
+                s, s_at = db_get("settings", DEFAULT_SETTINGS), time.time()
+            if not is_market_session(s)[0]:
+                LIVE_IDX["msg"] = "market band"
+                time.sleep(20)
+                continue
+            kotak = [decrypt_broker(b) for b in db_get("brokers", []) if b.get("trade_permission")
+                     and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"]
+            fn = getattr(UniversalBrokerEngine, "get_index_ltp", None)
+            got = fn(kotak[0]) if kotak and callable(fn) else {}
+            if got:
+                LIVE_IDX["ticks"].update(got)
+                LIVE_IDX.update(at=time.time(), msg="Kotak live")
+            else:
+                LIVE_IDX["msg"] = "Kotak index bhav nahi mila" if kotak else "Kotak ON nahi"
+                time.sleep(8)
+        except Exception as e:
+            LIVE_IDX["msg"] = type(e).__name__
+            time.sleep(8)
+        time.sleep(2)
 
 
 # ================================================================ SUPER ANALYST
@@ -1815,7 +1846,7 @@ def ensure_background_threads():
         FEED_DIAG.update(stage="start", beat=time.time(), yahoo="--", nse="--")
         for name, fn, args in (("scrip", scrip_master_loop, ()), ("feed", real_market_data_loop, (FEED_GEN["n"],)),
                                ("watchdog", feed_watchdog_loop, ()), ("engine", cloud_trading_loop, ()),
-                               ("analyst", analyst_loop, ())):
+                               ("analyst", analyst_loop, ()), ("liveidx", live_index_loop, ())):
             t = threading.Thread(target=fn, args=args, daemon=True, name=f"vt-{name}")
             t.start()
             _BG["threads"][name] = t
@@ -1867,6 +1898,9 @@ def security_headers(resp):
     if request.path.startswith("/api/"):
         resp.headers["Cache-Control"] = "no-store"
     else:
+        # Page ko phone/APK purana cache na kare — naya code deploy hote hi app me aaye
+        if resp.mimetype == "text/html":
+            resp.headers["Cache-Control"] = "no-cache, must-revalidate"
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self' 'unsafe-inline' https://unpkg.com; "
             "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
@@ -2004,11 +2038,11 @@ def api_verify_otp():
 def api_chart():
     sym = request.args.get("symbol", "NIFTY").upper().strip()[:30]
     interval = request.args.get("interval", "5m")
-    range_map = {"5m": "5d", "15m": "5d", "1h": "1mo", "1d": "6mo"}
+    range_map = {"1m": "1d", "5m": "5d", "15m": "5d", "1h": "1mo", "1d": "6mo"}
     if interval not in range_map:
         interval = "5m"
     if sym == "GIFT":
-        step_sec = {"5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
+        step_sec = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
         buckets = {}
         for ts, px in GIFT_HIST:
             b = (ts + 19800) // step_sec * step_sec  # IST me candle
@@ -2043,7 +2077,7 @@ def api_chart():
             continue
 
     base = runtime["ticks"].get(sym, 2500.0)
-    step_sec = {"5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
+    step_sec = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
     now_t = int(time.time()) + 19800
     candles, p = [], base * 0.992
     for i in range(60, 0, -1):
@@ -2185,6 +2219,8 @@ def api_status():
             "nifty_frozen_sec": int(min(price_frozen_secs("NIFTY"), 999999)),
             "gift": {"ltp": GIFT["ltp"], "pct": GIFT["pct"], "chg": GIFT["chg"], "ts": GIFT["ts"], "msg": GIFT["msg"],
                      "fresh": bool(GIFT["ltp"]) and time.time() - GIFT["at"] < 1200},
+            "live_idx": LIVE_IDX["ticks"] if time.time() - LIVE_IDX["at"] < 15 else {},
+            "live_idx_msg": LIVE_IDX["msg"],
         })
 
 
