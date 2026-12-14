@@ -350,6 +350,35 @@ class UniversalBrokerEngine:
                 "msg": f"Fund: Rs.{net}" if net is not None else f"Fund ka number pehchana nahi gaya (fields: {', '.join(sorted(flat)[:8])})"}
 
     @staticmethod
+    def get_index_ltp(broker: dict) -> dict:
+        """Chart ke liye index ka live bhav Kotak se (har 2 sec). Sirf dikhane ke liye — trading isse nahi badalti."""
+        names = {"NIFTY": "nse_cm|Nifty 50", "BANKNIFTY": "nse_cm|Nifty Bank",
+                 "FINNIFTY": "nse_cm|Nifty Fin Service", "SENSEX": "bse_cm|SENSEX"}
+        login = UniversalBrokerEngine._login_for(broker)
+        if not login.get("ok"):
+            return {}
+        out = {}
+        hdr = {"Authorization": str(broker.get("api_key", "")).strip(),
+               "Content-Type": "application/x-www-form-urlencoded"}
+        for key, neo in names.items():
+            try:
+                r = _HTTP.get(f"{login['base_url'].rstrip('/')}/script-details/1.0/quotes/neosymbol/{neo}/ltp",
+                              headers=hdr, timeout=3)
+                if r.status_code != 200:
+                    continue
+                body = r.json()
+                items = body if isinstance(body, list) else (body.get("data") if isinstance(body, dict) else None)
+                for q in items or []:
+                    if isinstance(q, dict) and q.get("ltp") not in (None, ""):
+                        v = float(q["ltp"])
+                        if v > 0:
+                            out[key] = v
+                            break
+            except Exception:
+                continue
+        return out
+
+    @staticmethod
     def get_ltp_many(broker: dict, symbols) -> dict:
         """Option chain ke liye kai contracts ka LTP ek Kotak call me (na chale to ek-ek karke, max 30)."""
         infos = {}
