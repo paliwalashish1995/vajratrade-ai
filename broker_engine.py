@@ -108,6 +108,8 @@ class UniversalBrokerEngine:
                 "session_token": trade_token,
                 "sid": trade_sid,
                 "base_url": base_url,
+                "feed_url": str(data2.get("feedUrl") or ""),
+                "ucc": ucc,
             }
         except Exception as e:
             return {"ok": False, "msg": f"Kotak Server Error: {str(e)[:80]}"}
@@ -237,6 +239,10 @@ class UniversalBrokerEngine:
         info = UniversalBrokerEngine.get_option_info(symbol)
         if not info:
             return None
+        KotakFeed.want(info["seg"], info["token"])
+        ws = KotakFeed.ltp(info["token"])
+        if ws:
+            return ws
         hit = _ltp_cache.get(info["token"])
         if hit and time.time() - hit[0] < 1.0:
             return hit[1]
@@ -541,3 +547,280 @@ class UniversalBrokerEngine:
                 continue
             break
         return {"status": "FAILED", "msg": last_msg}
+
+
+# ======================================================================== KOTAK LIVE WEBSOCKET FEED
+# Kotak Neo "native_batch" market-data websocket (Kotak ki official developer guide ke hisaab se).
+# Bina naye package ke: chhota websocket client (ssl + socket). Index har tick, option LTP har tick.
+import socket as _socket
+import ssl as _ssl
+from urllib.parse import urlparse as _urlparse
+
+_EX_ENUM = {"nse_cm": 1, "nse_fo": 2, "cde_fo": 3, "nse_com": 4, "bse_cm": 5, "bse_fo": 6,
+            "bse_cd": 7, "bse_co": 8, "mcx_fo": 9, "ncd_co": 10}
+_IDX_NAMES = {"NIFTY 50": "NIFTY", "NIFTY BANK": "BANKNIFTY", "NIFTY FIN SERVICE": "FINNIFTY", "SENSEX": "SENSEX"}
+_IDX_TOKENS = {26000: "NIFTY", 26009: "BANKNIFTY", 26037: "FINNIFTY"}
+_IDX_SUBS = "nse_cm|Nifty 50,nse_cm|Nifty Bank,nse_cm|Nifty Fin Service,bse_cm|SENSEX"
+
+
+class _MiniWS:
+    def __init__(self, url, timeout=10):
+        u = _urlparse(url)
+        self.host = u.hostname
+        port = u.port or (443 if u.scheme == "wss" else 80)
+        path = (u.path or "/") + (("?" + u.query) if u.query else "")
+        raw = _socket.create_connection((self.host, port), timeout=timeout)
+        if u.scheme == "wss":
+            raw = _ssl.create_default_context().wrap_socket(raw, server_hostname=self.host)
+        self.sock = raw
+        key = base64.b64encode(os.urandom(16)).decode()
+        req = (f"GET {path} HTTP/1.1\r\nHost: {self.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+               f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n")
+        self.sock.sendall(req.encode())
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = self.sock.recv(4096)
+            if not chunk:
+                raise ConnectionError("Handshake band")
+            buf += chunk
+            if len(buf) > 65536:
+                raise ConnectionError("Handshake bahut bada")
+        head, self._rest = buf.split(b"\r\n\r\n", 1)
+        if b" 101 " not in head.split(b"\r\n", 1)[0]:
+            raise ConnectionError("Handshake fail: " + head.split(b"\r\n", 1)[0].decode(errors="ignore")[:60])
+        self._lock = threading.Lock()
+
+    def _recv_exact(self, n):
+        out = b""
+        if self._rest:
+            out, self._rest = self._rest[:n], self._rest[n:]
+        while len(out) < n:
+            chunk = self.sock.recv(n - len(out))
+            if not chunk:
+                raise ConnectionError("Socket band")
+            out += chunk
+        return out
+
+    def send(self, data, opcode=1):
+        if isinstance(data, str):
+            data = data.encode()
+        hdr = bytearray([0x80 | opcode])
+        n = len(data)
+        if n < 126:
+            hdr.append(0x80 | n)
+        elif n < 65536:
+            hdr.append(0x80 | 126); hdr += struct.pack(">H", n)
+        else:
+            hdr.append(0x80 | 127); hdr += struct.pack(">Q", n)
+        mask = os.urandom(4)
+        hdr += mask
+        body = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+        with self._lock:
+            self.sock.sendall(bytes(hdr) + body)
+
+    def recv(self):
+        """(opcode, payload). Ping ka pong apne aap; continuation frame jod deta hai."""
+        msg, first_op = b"", None
+        while True:
+            b1, b2 = self._recv_exact(2)
+            fin, op = b1 & 0x80, b1 & 0x0F
+            n = b2 & 0x7F
+            if n == 126:
+                n = struct.unpack(">H", self._recv_exact(2))[0]
+            elif n == 127:
+                n = struct.unpack(">Q", self._recv_exact(8))[0]
+            mask = self._recv_exact(4) if b2 & 0x80 else None
+            payload = self._recv_exact(n) if n else b""
+            if mask:
+                payload = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+            if op == 9:
+                self.send(payload, opcode=10)
+                continue
+            if op == 10:
+                continue
+            if op == 8:
+                raise ConnectionError("Server ne close kiya")
+            if op in (1, 2):
+                first_op, msg = op, payload
+            else:
+                msg += payload
+            if fin:
+                return first_op or 2, msg
+
+    def settimeout(self, t):
+        self.sock.settimeout(t)
+
+    def close(self):
+        try:
+            self.send(b"", opcode=8)
+        except Exception:
+            pass
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+
+
+class KotakFeed:
+    _lock = threading.Lock()
+    _want = set()          # "nse_fo|12345"
+    _sent = set()
+    _ltp = {}              # token(str) -> (ts, ltp)
+    _idx = {}              # "NIFTY" -> (ts, value, pct)
+    status = {"state": "OFF", "msg": "Shuru nahi hua", "ticks": 0, "last": 0.0, "since": 0.0}
+    _thread = None
+
+    @classmethod
+    def want(cls, seg, token):
+        if seg and token:
+            with cls._lock:
+                if len(cls._want) < 200:
+                    cls._want.add(f"{seg}|{token}")
+
+    @classmethod
+    def ltp(cls, token, max_age=3.0):
+        hit = cls._ltp.get(str(token))
+        if hit and time.time() - hit[0] < max_age:
+            return hit[1]
+        return None
+
+    @classmethod
+    def index(cls, max_age=5.0):
+        now = time.time()
+        return {k: v[1] for k, v in cls._idx.items() if now - v[0] < max_age}
+
+    @classmethod
+    def start(cls, get_broker, should_run):
+        if cls._thread and cls._thread.is_alive():
+            return
+        cls._thread = threading.Thread(target=cls._loop, args=(get_broker, should_run), daemon=True, name="vt-kotak-ws")
+        cls._thread.start()
+
+    @classmethod
+    def _loop(cls, get_broker, should_run):
+        fails = 0
+        while True:
+            try:
+                if not should_run():
+                    cls.status.update(state="SLEEP", msg="Market band — live feed ruka hai")
+                    time.sleep(30)
+                    continue
+                broker = get_broker()
+                if not broker:
+                    cls.status.update(state="OFF", msg="Kotak demat ON nahi")
+                    time.sleep(30)
+                    continue
+                login = UniversalBrokerEngine._login_for(broker)
+                if not login.get("ok") or not login.get("feed_url"):
+                    cls.status.update(state="ERROR", msg="Login/feedUrl nahi mila: " + str(login.get("msg", ""))[:60])
+                    time.sleep(60)
+                    continue
+                cls._session(login, should_run)
+                fails = 0
+            except Exception as e:
+                fails += 1
+                cls.status.update(state="ERROR", msg=f"{type(e).__name__}: {str(e)[:70]}")
+                if fails >= 3:  # baar-baar fail = session purana ho sakta hai
+                    try:
+                        b = get_broker()
+                        if b:
+                            UniversalBrokerEngine._kotak_login_cached(
+                                str(b.get("client_id", "")).strip(), str(b.get("api_key", "")).strip(),
+                                str(b.get("mpin", "")).strip(), str(b.get("totp_secret", "")).strip(), force=True)
+                    except Exception:
+                        pass
+                    fails = 0
+            time.sleep(min(60, 5 + fails * 10))
+
+    @classmethod
+    def _session(cls, login, should_run):
+        url = login["feed_url"].replace("https://", "wss://").replace("http://", "ws://")
+        cls.status.update(state="CONNECTING", msg="Kotak live feed se jud raha hai...")
+        ws = _MiniWS(url)
+        try:
+            ws.send(json.dumps({"user": login.get("ucc", ""), "auth": login["sid"], "format": "native_batch",
+                                "source": ORDER_SOURCE, "sdk_version": 1, "sdk_date": "2026-01-01"}))
+            dividers, authed = {}, False
+            ws.settimeout(1.0)
+            last_ping = time.time()
+            with cls._lock:
+                cls._sent = set()
+            while should_run():
+                if authed:
+                    with cls._lock:
+                        new = list(cls._want - cls._sent)
+                    if new:
+                        ws.send(json.dumps({"event": "subscribeScripsLite", "inputtoken": ",".join(new[:100])}))
+                        with cls._lock:
+                            cls._sent.update(new[:100])
+                if time.time() - last_ping > 25:
+                    ws.send(b"vt", opcode=9)
+                    last_ping = time.time()
+                try:
+                    op, data = ws.recv()
+                except _socket.timeout:
+                    if time.time() - (cls.status.get("last") or cls.status.get("since") or time.time()) > 120:
+                        raise ConnectionError("2 min se koi tick nahi")
+                    continue
+                if op == 1:
+                    try:
+                        m = json.loads(data.decode(errors="ignore"))
+                    except ValueError:
+                        continue
+                    code = m.get("message_code")
+                    if code == 1117 or (code == 1119 and m.get("exchanges")):
+                        if str(m.get("format", "native_batch")) != "native_batch":
+                            raise ConnectionError("Feed format native_batch nahi")
+                        for name, val in (m.get("exchanges") or {}).items():
+                            en = _EX_ENUM.get(str(name).lower())
+                            if en is not None:
+                                try:
+                                    dividers[en] = float((val or {}).get("divider") or 100)
+                                except (TypeError, ValueError, AttributeError):
+                                    dividers[en] = 100.0
+                        if code == 1117 and not authed:
+                            authed = True
+                            ws.send(json.dumps({"event": "subscribeIndices", "inputtoken": _IDX_SUBS}))
+                            cls.status.update(state="LIVE", msg="Kotak live tick feed chalu ✅", since=time.time())
+                    elif code == 1120:
+                        raise ConnectionError("Feed auth fail (1120)")
+                    continue
+                cls._parse(data, dividers)
+        finally:
+            ws.close()
+            cls.status.update(state="SLEEP" if not should_run() else "RECONNECT", msg="Feed band / dobara judega")
+
+    @classmethod
+    def _parse(cls, msg, dividers):
+        off, now = 0, time.time()
+        while off + 9 <= len(msg):
+            n = struct.unpack_from("<H", msg, off)[0]
+            if n < 9 or off + n > len(msg):
+                break
+            pkt = msg[off:off + n]
+            off += n
+            code = struct.unpack_from("<H", pkt, 2)[0]
+            ex = struct.unpack_from("<b", pkt, 4)[0]
+            level = pkt[5]
+            div = dividers.get(ex, 100.0) or 100.0
+            try:
+                if code == 7207 and len(pkt) >= 87:
+                    token = struct.unpack_from("<I", pkt, 9)[0]
+                    val = struct.unpack_from("<i", pkt, 29)[0] / div
+                    pct = struct.unpack_from("<i", pkt, 49)[0] / 100.0
+                    name = pkt[66:87].split(b"\x00", 1)[0].decode(errors="ignore").strip().upper()
+                    key = _IDX_NAMES.get(name) or _IDX_TOKENS.get(token) or ("SENSEX" if "SENSEX" in name else None)
+                    if key and val > 0:
+                        cls._idx[key] = (now, round(val, 2), round(pct, 2))
+                        cls.status["ticks"] += 1
+                        cls.status["last"] = now
+                elif code == 7208 and level == 1 and len(pkt) >= 25:
+                    token = struct.unpack_from("<I", pkt, 9)[0]
+                    ltp = struct.unpack_from("<I", pkt, 21)[0] / div
+                    if ltp > 0:
+                        cls._ltp[str(token)] = (now, round(ltp, 2))
+                        _ltp_cache[str(token)] = (now, round(ltp, 2))
+                        cls.status["ticks"] += 1
+                        cls.status["last"] = now
+            except struct.error:
+                continue
