@@ -33,7 +33,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.1.4"
+APP_VERSION = "v3.1.5"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -250,6 +250,9 @@ DEFAULT_SETTINGS = {
     "max_spread_pct": 3.0,
     "cool_losses": 2,
     "cool_minutes": 45,
+    "reentry_gap_min": 5,
+    "brokerage_mis": 0.0,
+    "brokerage_nrml": 20.0,
     "vix_spike_pct": 4.0,
     "straddle_decay_pct": 15.0,
     "expiry_cutoff": "14:00",
@@ -1370,12 +1373,34 @@ def dispatch_order(mode, brokers, symbol, side, qty, price, product="MIS"):
     return ", ".join(routed), all_ok
 
 
+def _apply_charges(p):
+    """Andaza kharcha (brokerage + STT + exchange + GST + stamp) — P&L asli jaisa dikhe. Ek hi baar ghatao."""
+    if p.get("charges") is not None:
+        return
+    try:
+        s = db_get("settings", DEFAULT_SETTINGS)
+        qty = int(p.get("qty", 0))
+        buy = float(p.get("entry", 0)) * qty
+        sell = float(p.get("ltp", 0)) * qty
+        # Brokerage product ke hisaab se: Intraday (MIS) aur Overnight (NRML) alag (Kotak: MIS 0, NRML ~20)
+        per = s.get("brokerage_mis", 0.0) if pos_product(p) == "MIS" else s.get("brokerage_nrml", 20.0)
+        brok = 2 * float(per)
+        exch = 0.0004 * (buy + sell)
+        c = brok + 0.0015 * sell + exch + 0.18 * (brok + exch) + 0.00003 * buy
+        p["gross_pnl"] = round(float(p.get("pnl", 0)), 2)
+        p["charges"] = round(c, 2)
+        p["pnl"] = round(p["gross_pnl"] - p["charges"], 2)
+    except Exception:
+        p["charges"] = 0.0
+
+
 def _close_position(p, mode, brokers, reason, closed):
     if mode == "LIVE" and p.get("contract"):
         info = live_contract(p["symbol"])
         if not info or info["ts"] != p["contract"]:
             p["exit_price"], p["exit_time"] = p["ltp"], now_ist().strftime("%H:%M:%S")
             p["exit_reason"] = "CONTRACT MISMATCH - BROKER APP SE EXIT KAREIN"
+            _apply_charges(p)
             runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
             closed.insert(0, p)
             add_log(f"⚠️ {p['symbol']} ({p['contract']}): contract match nahi hua, SELL nahi bheja. Broker app se exit karein!", "ERROR")
@@ -1393,6 +1418,7 @@ def _close_position(p, mode, brokers, reason, closed):
     p["exit_price"] = p["ltp"]
     p["exit_time"] = now_ist().strftime("%H:%M:%S")
     p["exit_reason"] = reason
+    _apply_charges(p)
     runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
     closed.insert(0, p)
     _cooling_update(p)
@@ -1403,6 +1429,7 @@ def _cooling_update(p):
     """Lagatar Stop-Loss (Auto trades) ke baad kuch der Auto rok — revenge/kharab bazaar se bachav."""
     if p.get("strategy") == "Manual Order":
         return
+    runtime["last_exit_ts"] = time.time()
     s = db_get("settings", DEFAULT_SETTINGS)
     if float(p.get("pnl", 0)) < 0:
         runtime["sl_streak"] = int(runtime.get("sl_streak", 0)) + 1
@@ -1697,6 +1724,12 @@ def step_engine_locked():
         if now_ts - runtime.get("cool_log", 0) > 600:
             runtime["cool_log"] = now_ts
             add_log(f"🧊 Cooling-off chalu — {int((runtime['cool_until'] - now_ts) // 60)} min baad Auto phir entry lega.", "INFO")
+        return
+    gap = float(s.get("reentry_gap_min", 5)) * 60
+    if gap > 0 and now_ts - runtime.get("last_exit_ts", 0.0) < gap:
+        if now_ts - runtime.get("gap_log", 0) > 120:
+            runtime["gap_log"] = now_ts
+            add_log(f"⏳ Pichhla trade abhi band hua — {int((gap - (now_ts - runtime['last_exit_ts'])) // 60) + 1} min baad agli entry (baar-baar trade se kharcha bachao).", "INFO")
         return
     vs = vix_spike(s)
     if vs:
@@ -2506,6 +2539,9 @@ _NUM_RULES = {
     "max_spread_pct": (0.5, 20),
     "cool_losses": (1, 10),
     "cool_minutes": (5, 240),
+    "reentry_gap_min": (0, 60),
+    "brokerage_mis": (0, 100),
+    "brokerage_nrml": (0, 100),
     "vix_spike_pct": (1, 50),
     "straddle_decay_pct": (3, 80),
 }
