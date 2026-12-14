@@ -297,6 +297,22 @@
       <div id="tvChart" style="height:260px; width:100%;"></div>
     </div>
     <div class="card">
+      <div class="card-title"><span>🎯 Aaj ka Screener</span><span id="scrBadge" class="badge badge-b">--</span></div>
+      <div id="scrBox" class="muted">Market tab khulte hi analyst data se banta hai...</div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span>⏰ Price Alerts</span><span id="alCount" class="badge badge-b">0</span></div>
+      <div class="grid2">
+        <div><label>Index</label><select id="alSym"><option>NIFTY</option><option>BANKNIFTY</option><option>FINNIFTY</option><option>SENSEX</option><option>GIFT</option></select></div>
+        <div><label>Jab bhav</label><select id="alCond"><option value="above">Upar jaye (≥)</option><option value="below">Neeche aaye (≤)</option></select></div>
+        <div><label>Bhav</label><input id="alPrice" type="number" step="0.05" class="inp" placeholder="e.g. 26000"></div>
+        <div><label>Note (optional)</label><input id="alNote" type="text" maxlength="60" class="inp" placeholder="e.g. resistance"></div>
+      </div>
+      <button class="btn btn-blue btn-sm" style="width:100%; margin-top:8px;" onclick="addAlert()">➕ Alert lagayein</button>
+      <div id="alList" class="muted" style="margin-top:8px;"></div>
+      <p class="muted" style="font-size:11px; margin-top:6px;">Server har 2 sec jaanchta hai — app band ho tab bhi Live Log me likha jayega. App khula ho to awaaz bhi.</p>
+    </div>
+    <div class="card">
       <div class="card-title"><span>⚡ Direct Manual Buy / Scalp</span><span id="manModeBadge" class="badge badge-a">PAPER</span></div>
       <label>Product</label>
       <div class="seg">
@@ -421,12 +437,57 @@
     </div>
   </div>
 
+  <div id="tab-watch" class="wrap hidden">
+    <div class="card">
+      <div class="card-title"><span>📊 Index</span><span id="wlAge" class="badge badge-b">--</span></div>
+      <div id="wlIdx" class="muted">Load ho raha hai...</div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span>⭐ Meri Watchlist (Options)</span><span id="wlCount" class="badge badge-b">0</span></div>
+      <div class="grid2">
+        <div><label>Index</label><select id="wlSym" onchange="wlFillStrike()"><option>NIFTY</option><option>BANKNIFTY</option><option>FINNIFTY</option><option>SENSEX</option></select></div>
+        <div><label>Strike</label><input id="wlStrike" type="number" class="inp" placeholder="ATM"></div>
+      </div>
+      <div class="grid2" style="margin-top:8px;">
+        <button class="btn btn-green btn-sm" onclick="wlAdd('CE')">➕ CALL (CE)</button>
+        <button class="btn btn-red btn-sm" onclick="wlAdd('PE')">➕ PUT (PE)</button>
+      </div>
+      <div id="wlList" class="muted" style="margin-top:10px;">Koi option nahi jodha.</div>
+      <p id="wlNote" class="muted" style="font-size:11px; margin-top:6px;">Bhav Kotak se (live tick feed chalu ho to har tick). "Jodne se" = jodte waqt ke bhav se kitna badla.</p>
+    </div>
+  </div>
+
   <div id="tab-tools" class="wrap hidden">
     <div class="card">
       <div class="card-title"><span>🧠 AI Tools</span></div>
       <div class="menu-row" onclick="goAnalyst()"><span>📊 Super Analyst & AI Market View<br><small class="muted">PCR, OI, Max Pain, Signal Scoreboard (Market tab me)</small></span><b>›</b></div>
       <div class="menu-row" onclick="goAnalyst(true)"><span>💡 Feature Advisor<br><small class="muted">AI se naye feature ke sujhav</small></span><b>›</b></div>
       <div class="menu-row" onclick="const el=$('commitFile'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });"><span>🚀 Code Update (Auto-Commit)<br><small class="muted">Neeche: 📁 file chunein → Commit → PIN</small></span><b>↓</b></div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span>🤖 Strategy Bot</span><span id="stratBadge" class="badge badge-b">--</span></div>
+      <label>Auto kis strategy se trade le</label>
+      <select id="stratSel" onchange="saveStrategy(this.value)">
+        <option value="ANALYST">Super Analyst (15 signal) — default</option>
+        <option value="ANALYST_EMA">Analyst + EMA trend sath (sakht, kam trade)</option>
+        <option value="ORB">Opening Range Breakout</option>
+        <option value="EMA_CROSS">EMA 9/21 cross (5 min)</option>
+        <option value="RSI_REV">RSI palat (30/70)</option>
+      </select>
+      <p id="stratMsg" class="muted" style="margin-top:4px;"></p>
+      <div class="grp-title">📈 Backtest (purane 60 din tak)</div>
+      <div class="grid2">
+        <div><label>Strategy</label><select id="btStrat"><option value="ORB">ORB</option><option value="EMA_CROSS">EMA 9/21 cross</option><option value="RSI_REV">RSI palat</option></select></div>
+        <div><label>Index</label><select id="btSym"><option>NIFTY</option><option>BANKNIFTY</option><option>FINNIFTY</option></select></div>
+        <div><label>Kitne din</label><input id="btDays" type="number" min="5" max="55" value="30" class="inp"></div>
+        <div><label>SL / Target (index %)</label><div style="display:flex; gap:6px;"><input id="btSl" type="number" step="0.05" value="0.25" class="inp"><input id="btTg" type="number" step="0.05" value="0.5" class="inp"></div></div>
+      </div>
+      <div class="grid2" style="margin-top:8px;">
+        <button class="btn btn-blue btn-sm" onclick="runBacktest()">▶ Backtest chalayein</button>
+        <button class="btn btn-dark btn-sm" onclick="compareBacktests()">⚖️ Teeno ki tulna</button>
+      </div>
+      <div id="btOut" class="muted" style="margin-top:8px;"></div>
+      <p class="muted" style="font-size:11px; margin-top:6px;">Super Analyst ka backtest nahi ho sakta (purana OI/PCR data free nahi). Uska asli hisaab Market tab ke Signal Scoreboard aur Reports me.</p>
     </div>
 
     <div class="card">
@@ -466,7 +527,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.2.0</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.3.1</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -490,7 +551,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v3.2.0</span>
+        <span id="verBadge" class="badge badge-g">v3.3.1</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -513,7 +574,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v3.2.0</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v3.3.1</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -669,6 +730,7 @@
 
   <div class="nav">
     <button id="nav-auto" class="active" onclick="switchTab('auto')"><span class="nav-ico">🏠</span>Home</button>
+    <button id="nav-watch" onclick="switchTab('watch')"><span class="nav-ico">⭐</span>Watchlist</button>
     <button id="nav-chart" onclick="switchTab('chart')"><span class="nav-ico">📊</span>Market</button>
     <button id="nav-tools" onclick="switchTab('tools')"><span class="nav-ico">🧠</span>AI Tools</button>
     <button id="nav-profile" onclick="switchTab('profile')"><span class="nav-ico">👤</span>Profile</button>
@@ -676,11 +738,11 @@
 </div>
 
 <script>
-const APP_VERSION = "v3.2.0";
+const APP_VERSION = "v3.3.1";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
-const TABS = ["auto", "chart", "tools", "profile", "risk", "demat"];
-const NAV_TABS = ["auto", "chart", "tools", "profile"];
+const TABS = ["auto", "watch", "chart", "tools", "profile", "risk", "demat"];
+const NAV_TABS = ["auto", "watch", "chart", "tools", "profile"];
 let IDLE_LOCK_MS = 15 * 60 * 1000;
 try { const m = Number(localStorage.getItem("vt_idle_min")); if ([5, 15, 30, 60].includes(m)) IDLE_LOCK_MS = m * 60 * 1000; } catch (e) {}
 let activeTab = "auto";
@@ -848,6 +910,148 @@ function goAnalyst(advisor) {
 }
 function inApk() { const ua = navigator.userAgent || ""; return !!window.Capacitor || /; wv\)/.test(ua); }
 // APK me bahar ki link phone ke Chrome/asli app me khulti hai (login wahan ek baar karein, yaad rehta hai)
+// ---------------- Screener / Alerts / Strategy Bot / Live feed ----------------
+function renderScreener(d) {
+  const items = Object.entries(d.idx || {}).filter(([, x]) => x && x.spot).map(([sym, x]) => {
+    const dec = x.decision || {};
+    const v = dec.votes || {};
+    const agree = Object.values(v).filter(n => n && (n > 0) === (num(dec.score) > 0)).length;
+    return { sym, x, dec, agree, score: Math.abs(num(dec.score)) };
+  }).sort((a, b) => (b.dec.dir !== "WAIT") - (a.dec.dir !== "WAIT") || b.score - a.score);
+  if (!items.length) { $("scrBox").textContent = "Analyst data abhi nahi mila."; setText("scrBadge", "--"); return; }
+  const best = items.find(i => i.dec.dir !== "WAIT");
+  const b = $("scrBadge");
+  b.textContent = best ? `Best: ${best.sym} ${best.dec.dir === "BULL" ? "CALL" : "PUT"}` : "Sab WAIT";
+  b.className = "badge " + (best ? (best.dec.dir === "BULL" ? "badge-g" : "badge-r") : "badge-a");
+  $("scrBox").innerHTML = items.map(i => {
+    const dir = i.dec.dir === "BULL" ? '<b class="pos-green">TEZI → CALL</b>' : (i.dec.dir === "BEAR" ? '<b class="pos-red">MANDI → PUT</b>' : '<b style="color:#fbbf24;">WAIT</b>');
+    const vix = latestStatusData && latestStatusData.market_intel ? latestStatusData.market_intel.india_vix : null;
+    return `<div class="led-row"><span><b>${esc(i.sym)}</b> ${dir} <span class="muted">${esc(i.dec.conf || 0)}% • ${i.agree} signal sath</span><br>
+      <small class="muted">S ${esc(i.x.support)} / R ${esc(i.x.resistance)} • Max Pain ${esc(i.x.max_pain)} • PCR ${esc(i.x.pcr)}${i.x.expiry_today ? " • ⚠️ Expiry aaj" : ""}</small><br>
+      <small class="muted">Kyon: ${esc(i.dec.why || "--")}</small></span></div>`;
+  }).join("") + `<p class="muted" style="font-size:11px; margin-top:6px;">Trade tabhi jab 3+ signal ek taraf aur score ≥ 0.3 ho. Ye salah nahi, analyst ka saar hai.</p>`;
+}
+async function loadAlerts() {
+  const r = await api("/api/alerts");
+  renderAlerts((r.ok && r.data.items) || []);
+}
+function renderAlerts(items) {
+  setText("alCount", items.filter(a => a.active).length);
+  $("alList").innerHTML = items.length ? items.map(a => `<div class="led-row"><span>${a.active ? "🟢" : "✅"} <b>${esc(a.sym)}</b> ${a.cond === "above" ? "≥" : "≤"} ${esc(a.price)}${a.note ? " • " + esc(a.note) : ""}<br><small class="muted">${a.active ? "Chalu • " + esc(a.made || "") : "Laga: " + esc(a.fired_at || "") + " @ " + esc(a.fired_px || "")}</small></span><span class="r"><button class="btn btn-dark btn-sm" onclick="delAlert('${esc(a.id)}')">🗑</button></span></div>`).join("") : "Koi alert nahi.";
+}
+async function addAlert() {
+  const price = Number($("alPrice").value);
+  if (!price) { alert("Bhav daalein."); return; }
+  const r = await api("/api/alerts", "POST", { sym: $("alSym").value, cond: $("alCond").value, price, note: $("alNote").value });
+  if (r.ok) { $("alPrice").value = ""; $("alNote").value = ""; renderAlerts(r.data.items || []); speakAlert("Alert set"); }
+  else alert((r.data && r.data.error) || "Alert nahi laga");
+}
+async function delAlert(id) { const r = await api("/api/alerts/delete", "POST", { id }); if (r.ok) renderAlerts(r.data.items || []); }
+let lastAlertSeq = null;
+function handleAlertEvents(d) {
+  const ev = d.alert_events || [];
+  const maxSeq = ev.reduce((m, e) => Math.max(m, e.seq), 0);
+  if (lastAlertSeq === null) { lastAlertSeq = maxSeq; return; }
+  ev.filter(e => e.seq > lastAlertSeq).forEach(e => { speakAlert("Price alert"); showToast(e.text); });
+  lastAlertSeq = Math.max(lastAlertSeq, maxSeq);
+  if (activeTab === "chart" && ev.length) loadAlerts();
+}
+function showToast(msg) {
+  let t = $("vtToast");
+  if (!t) { t = document.createElement("div"); t.id = "vtToast"; t.style.cssText = "position:fixed;left:12px;right:12px;top:100px;z-index:90;background:#1e3a8a;color:#fff;border:1px solid #3b82f6;border-radius:12px;padding:12px;font-weight:700;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.5)"; t.onclick = () => t.remove(); document.body.appendChild(t); }
+  t.textContent = msg + "  (tap = band)";
+  clearTimeout(t._h); t._h = setTimeout(() => t.remove(), 12000);
+}
+async function saveStrategy(v) {
+  const r = await api("/api/settings", "POST", { strategy_mode: v });
+  setText("stratMsg", r.ok ? "✅ Save ho gaya — agli Auto entry isi strategy se" : "❌ Save nahi hua");
+}
+function fillStrategy(d) {
+  const st = (d.settings && d.settings.strategy_mode) || "ANALYST";
+  if ($("stratSel") && document.activeElement !== $("stratSel")) $("stratSel").value = st;
+  setText("stratBadge", st);
+}
+function btSummary(r) {
+  if (!r.ok) return `<div class="warn-strip">${esc(r.error || "Backtest nahi chala")}</div>`;
+  if (!r.n) return `<p>${esc(r.note || "Koi trade nahi")}</p>`;
+  return `<div class="rep-sum"><div>Trades<b>${r.n}</b></div><div>Jeet %<b>${r.win_pct}%</b></div><div>Kul points<b class="${r.total_pts >= 0 ? "pos-green" : "pos-red"}">${r.total_pts}</b></div></div>
+    <div class="rep-sum"><div>Avg/trade<b>${r.avg_pts}</b></div><div>Max girawat<b class="pos-red">${r.max_dd_pts}</b></div><div>~₹ (1 lot)<b class="${r.approx_rs >= 0 ? "pos-green" : "pos-red"}">${r.approx_rs}</b></div></div>`;
+}
+async function runBacktest() {
+  $("btOut").textContent = "⏳ Purane candle se hisaab ho raha hai...";
+  const q = `sym=${encodeURIComponent($("btSym").value)}&strategy=${encodeURIComponent($("btStrat").value)}&days=${Number($("btDays").value) || 30}&sl=${Number($("btSl").value) || 0.25}&tgt=${Number($("btTg").value) || 0.5}`;
+  const r = await api("/api/backtest?" + q, "GET", null, 45000);
+  const d = r.data || {};
+  $("btOut").innerHTML = btSummary(d) + (d.trades && d.trades.length ? `<details><summary class="muted" style="cursor:pointer;">Trades dekhein (${d.trades.length})</summary>` +
+    d.trades.map(t => `<div class="led-row"><span>${esc(t.d)} ${esc(t.in)}→${esc(t.out)} ${esc(t.side)} <small class="muted">${esc(t.why)}</small></span><span class="r ${t.pts >= 0 ? "pos-green" : "pos-red"}">${t.pts}</span></div>`).join("") + "</details>" : "") +
+    `<p class="muted" style="font-size:11px;">${esc(d.note || "")} Purana nateeja aage ki guarantee nahi.</p>`;
+}
+async function compareBacktests() {
+  $("btOut").textContent = "⏳ Teeno strategy ka hisaab (thoda samay)...";
+  const rows = [];
+  for (const st of ["ORB", "EMA_CROSS", "RSI_REV"]) {
+    const q = `sym=${encodeURIComponent($("btSym").value)}&strategy=${st}&days=${Number($("btDays").value) || 30}&sl=${Number($("btSl").value) || 0.25}&tgt=${Number($("btTg").value) || 0.5}`;
+    const r = await api("/api/backtest?" + q, "GET", null, 45000);
+    rows.push([st, r.data || {}]);
+  }
+  rows.sort((a, b) => num(b[1].total_pts) - num(a[1].total_pts));
+  $("btOut").innerHTML = rows.map(([st, d], i) => `<div class="led-row"><span>${i === 0 ? "🏆 " : ""}<b>${esc(st)}</b><br><small class="muted">${d.ok ? `${d.n} trade • jeet ${d.win_pct ?? 0}% • max girawat ${d.max_dd_pts ?? 0}` : esc(d.error || "")}</small></span><span class="r ${num(d.total_pts) >= 0 ? "pos-green" : "pos-red"}">${d.total_pts ?? "--"} pts<br><small>~₹${d.approx_rs ?? "--"}</small></span></div>`).join("") +
+    `<p class="muted" style="font-size:11px;">${esc($("btSym").value)} • index points (kharcha shamil nahi). Purana nateeja aage ki guarantee nahi.</p>`;
+}
+function renderWsStatus(d) {
+  const w = d.ws;
+  if (!w) return;
+  const el = $("kotakFeedMeta");
+  if (!el) return;
+  const tag = w.state === "LIVE" && w.age !== null && w.age < 10 ? " • ⚡ Live tick" : (w.state === "LIVE" ? " • ⚡ Live (shant)" : (w.state === "SLEEP" ? "" : ` • Live tick: ${w.state}`));
+  if (tag && !el.textContent.includes("Live tick") && !el.textContent.includes("Live (")) el.textContent += tag;
+}
+
+// ---------------- Watchlist ----------------
+let wlInFlight = false;
+function wlFillStrike() {
+  const u = $("wlSym").value, d = latestStatusData || {};
+  const spot = num(Object.assign({}, d.ticks || {}, d.live_idx || {})[u]);
+  const step = (u === "BANKNIFTY" || u === "SENSEX") ? 100 : 50;
+  if (spot) $("wlStrike").value = Math.round(spot / step) * step;
+}
+async function loadWatch() {
+  if (wlInFlight || activeTab !== "watch") return;
+  wlInFlight = true;
+  try {
+    const r = await api("/api/watchlist");
+    if (!r.ok) return;
+    const d = r.data;
+    $("wlIdx").innerHTML = Object.entries(d.idx || {}).map(([k, v]) => {
+      const pc = v.pct === null || v.pct === undefined ? null : num(v.pct);
+      return `<div class="led-row" style="cursor:pointer;" onclick="wlOpenChart('${k}')"><span><b>${esc(k)}</b></span><span class="r"><b>${v.ltp ? money(v.ltp) : "--"}</b> <span class="${pc === null ? "muted" : (pc >= 0 ? "pos-green" : "pos-red")}">${pc === null ? "" : (pc >= 0 ? "+" : "") + pc.toFixed(2) + "%"}</span> ›</span></div>`;
+    }).join("");
+    const it = d.items || [];
+    setText("wlCount", it.length);
+    $("wlList").innerHTML = it.length ? it.map(w => {
+      const c = w.chg_since;
+      return `<div class="led-row"><span><b>${esc(w.sym)}</b> ${w.sym.endsWith("CE") ? '<span class="pos-green">CALL</span>' : '<span class="pos-red">PUT</span>'}<br><small class="muted">${w.expiry ? "Expiry " + esc(w.expiry) + " • " : ""}Joda ${esc(w.added_at || "")}${w.added_px ? " @ ₹" + money(w.added_px) : ""}</small></span>
+        <span class="r"><b>${w.ltp ? "₹" + money(w.ltp) : "--"}</b><br><small class="${c === null || c === undefined ? "muted" : (c >= 0 ? "pos-green" : "pos-red")}">${c === null || c === undefined ? "" : (c >= 0 ? "+" : "") + c + "% jodne se"}</small><br>
+        <button class="btn btn-dark btn-sm" style="margin-top:4px;" onclick="wlDel('${esc(w.sym)}')">🗑</button></span></div>`;
+    }).join("") : "Koi option nahi jodha. Upar se CALL/PUT jodein.";
+    if (d.note) setText("wlNote", d.note);
+    const ws = (latestStatusData || {}).ws;
+    setText("wlAge", ws && ws.state === "LIVE" ? "⚡ Live tick" : "Har 3 sec");
+  } finally { wlInFlight = false; }
+}
+setInterval(() => { if (appVisible && !document.hidden && activeTab === "watch") loadWatch(); }, 3000);
+async function wlAdd(t) {
+  const u = $("wlSym").value, k = Number($("wlStrike").value);
+  if (!k) { wlFillStrike(); alert("Strike daalein (ATM bhar diya hai)."); return; }
+  const r = await api("/api/watchlist", "POST", { sym: `${u} ${k} ${t}` });
+  if (r.ok) loadWatch(); else alert((r.data && r.data.error) || "Nahi juda");
+}
+async function wlDel(sym) { const r = await api("/api/watchlist/delete", "POST", { sym }); if (r.ok) loadWatch(); }
+function wlOpenChart(k) {
+  switchTab("chart");
+  setTimeout(() => { const sel = $("chartSym"); if (sel) { sel.value = k; onChartSelectChange(); } }, 150);
+}
+
 function openExt(url) {
   if (inApk()) { location.href = url; return; }
   try { const w = window.open(url, "_blank", "noopener"); if (!w) location.href = url; } catch (e) { location.href = url; }
@@ -1174,6 +1378,7 @@ async function refreshAnalyst() {
         <div class="muted" style="font-size:11px;">Kyon: ${esc(dec.why || "--")} • Expiry ${esc(x.expiry)} • ${esc(x.age)}s purana</div></div>`;
     }).join("");
     $("anRows").innerHTML = rows || "Data nahi mila.";
+    try { renderScreener(d); } catch (e) {}
     const f = d.fii || {};
     setText("anFii", (f.fii !== undefined ? `FII net: ₹${Math.round(f.fii)} cr • DII net: ₹${Math.round(f.dii || 0)} cr (${f.date || ""})` : "FII/DII: abhi nahi mila") + (d.asia ? `  •  🌏 ${d.asia}` : ""));
     const bad = d.msg && d.msg !== "OK";
@@ -1445,7 +1650,8 @@ function switchTab(t, dir=0) {
   }
   window.scrollTo({ top: 0, behavior: "auto" });
   if (t === "profile" && dir === 0 && typeof openProfSection === "function" && profSection) { profSection = null; $("profMain").classList.remove("hidden"); document.querySelectorAll(".psec").forEach(el => el.classList.add("hidden")); }
-  if (t === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); setTimeout(loadChart, 70); setTimeout(refreshAnalyst, 300); }
+  if (t === "watch") { setTimeout(() => { if (!$("wlStrike").value) wlFillStrike(); loadWatch(); }, 100); }
+  if (t === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); setTimeout(loadChart, 70); setTimeout(refreshAnalyst, 300); setTimeout(loadAlerts, 500); }
 }
 
 function setupSwipeNavigation() {
@@ -1573,6 +1779,7 @@ async function refreshStatus() {
     applyTickerChipChg("cFin", chgs.FINNIFTY);
     applyTickerChipChg("cSensex", chgs.SENSEX);
     if (activeTab === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); liveChartTick(d); }
+    try { handleAlertEvents(d); renderWsStatus(d); fillStrategy(d); } catch (e) {}
     updatePcrMeter(d);
 
     const warns = [];
