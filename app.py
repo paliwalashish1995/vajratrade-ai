@@ -1536,12 +1536,19 @@ def _spread_block(s, brokers, symbol):
     return None
 
 
+def _no_contract_msg(symbol):
+    """Asli wajah batao: scrip master load nahi hua, ya load hai par ye strike/contract list me nahi mila."""
+    if not SCRIP_STATUS.get("ok"):
+        return f"Kotak scrip master abhi taiyar nahi ({SCRIP_STATUS.get('msg', '--')}). 1-2 min ruken."
+    return f"{symbol} ka contract Kotak scrip list me nahi mila (scrip: {SCRIP_STATUS.get('msg', '--')}). Ye screenshot Claude ko bhejein."
+
+
 def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
     info = None
     if mode == "LIVE":
         info = live_contract(symbol)
         if not info:
-            return None, "LIVE order roka: Kotak scrip master abhi load nahi hua (Demat ON + Test Login karein, 1-2 min ruken)."
+            return None, "LIVE order roka: " + _no_contract_msg(symbol)
         if auto_lot:
             qty = info["lot"]
         elif qty % info["lot"] != 0:
@@ -1562,7 +1569,7 @@ def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
         # PAPER, par asli bazaar ka daam: Kotak scrip + Kotak LTP. Order nahi jata, paisa nahi lagta.
         info = live_contract(symbol)
         if not info:
-            return None, "PAPER (asli bhav): Kotak scrip master abhi load nahi — Demat me Kotak ON + VERIFIED rakhein. Nakli daam se trade nahi lenge."
+            return None, "PAPER (asli bhav): " + _no_contract_msg(symbol) + " Nakli daam se trade nahi lenge."
         if auto_lot:
             qty = info["lot"]
         elif qty % info["lot"] != 0:
