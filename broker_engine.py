@@ -191,7 +191,10 @@ class UniversalBrokerEngine:
                     try:
                         raw_strike = row.get("dStrikePrice;") or row.get("dStrikePrice") or 0
                         strike = int(round(float(raw_strike) / 100.0))
-                        exp = datetime.fromtimestamp(int(float(row.get("pExpiryDate") or 0)), IST).date()
+                        exp_raw = int(float(row.get("pExpiryDate") or 0))
+                        exp = datetime.fromtimestamp(exp_raw, IST).date()
+                        if exp.year < 2020:  # NSE files me samay 1-Jan-1980 se ginte hain (1970 se nahi) — 10 saal jodo
+                            exp = datetime.fromtimestamp(exp_raw + 315532800, IST).date()
                         lot = int(float(row.get("lLotSize") or 0))
                     except (ValueError, OverflowError, OSError):
                         continue
