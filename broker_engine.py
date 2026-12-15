@@ -16,7 +16,9 @@ _SYMBOL_RE = re.compile(r"^[A-Za-z0-9_\-& ]{3,45}$")
 MAX_ORDER_QTY = int(os.environ.get("MAX_ORDER_QTY", "2000"))
 _login_cache = {}
 _cache_lock = threading.Lock()
-_CACHE_TTL = 15 * 60
+_CACHE_TTL = 3 * 3600  # Kotak session din bhar chalta hai; order par session kharab mile to apne aap naya login
+_login_fail = {}   # ck -> (kab tak ruko, sandesh)
+_login_single = threading.Lock()
 
 IST = timezone(timedelta(hours=5, minutes=30))
 INDEX_SEGMENT = {"NIFTY": "nse_fo", "BANKNIFTY": "nse_fo", "FINNIFTY": "nse_fo", "SENSEX": "bse_fo"}
@@ -116,18 +118,35 @@ class UniversalBrokerEngine:
 
     @staticmethod
     def _kotak_login_cached(cid, consumer_key, mpin, totp_secret, force=False) -> dict:
+        """Ek samay me sirf EK login (baaki threads intezaar karke wahi session lete hain).
+        Fail hone par kuch der dobara login nahi — Kotak '429 too many request' se bachav."""
         ck = hashlib.sha256(f"{cid}|{consumer_key}".encode()).hexdigest()
         with _cache_lock:
             hit = _login_cache.get(ck)
             if hit and not force and time.time() - hit[0] < _CACHE_TTL:
                 return hit[1]
-        res = UniversalBrokerEngine._kotak_live_login(cid, consumer_key, mpin, totp_secret)
-        with _cache_lock:
-            if res.get("ok"):
-                _login_cache[ck] = (time.time(), res)
-            else:
-                _login_cache.pop(ck, None)
-        return res
+            fail = _login_fail.get(ck)
+            if fail and time.time() < fail[0]:
+                wait = int(fail[0] - time.time())
+                return {"ok": False, "msg": f"{fail[1]} — {wait}s baad dobara try hoga (Kotak limit se bachav)."}
+        with _login_single:
+            with _cache_lock:  # doosre thread ne abhi-abhi login kar liya ho to wahi lo
+                hit = _login_cache.get(ck)
+                if hit and time.time() - hit[0] < (_CACHE_TTL if not force else 20):
+                    return hit[1]
+                fail = _login_fail.get(ck)
+                if fail and time.time() < fail[0]:
+                    return {"ok": False, "msg": f"{fail[1]} — {int(fail[0] - time.time())}s baad dobara try hoga (Kotak limit se bachav)."}
+            res = UniversalBrokerEngine._kotak_live_login(cid, consumer_key, mpin, totp_secret)
+            with _cache_lock:
+                if res.get("ok"):
+                    _login_cache[ck] = (time.time(), res)
+                    _login_fail.pop(ck, None)
+                else:
+                    msg = str(res.get("msg", "Login fail"))
+                    many = "429" in msg or "too many" in msg.lower()
+                    _login_fail[ck] = (time.time() + (300 if many else 90), msg[:120])
+            return res
 
     @staticmethod
     def _login_for(broker: dict) -> dict:
@@ -759,17 +778,11 @@ class KotakFeed:
             except Exception as e:
                 fails += 1
                 cls.status.update(state="ERROR", msg=f"{type(e).__name__}: {str(e)[:70]}")
-                if fails >= 3:  # baar-baar fail = session purana ho sakta hai
-                    try:
-                        b = get_broker()
-                        if b:
-                            UniversalBrokerEngine._kotak_login_cached(
-                                str(b.get("client_id", "")).strip(), str(b.get("api_key", "")).strip(),
-                                str(b.get("mpin", "")).strip(), str(b.get("totp_secret", "")).strip(), force=True)
-                    except Exception:
-                        pass
+                if fails >= 5:  # baar-baar fail = session purana ho sakta hai — ek hi baar naya login (limit ke andar)
+                    with _cache_lock:
+                        _login_cache.clear()
                     fails = 0
-            time.sleep(min(60, 5 + fails * 10))
+            time.sleep(min(120, 10 + fails * 20))
 
     @classmethod
     def _session(cls, login, should_run):
