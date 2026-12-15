@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.3.1"
+APP_VERSION = "v3.3.2"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -261,6 +261,7 @@ DEFAULT_SETTINGS = {
     "vix_spike_pct": 4.0,
     "straddle_decay_pct": 15.0,
     "expiry_cutoff": "14:00",
+    "last_entry": "14:45",
     "strategies": {
         "vwap_supertrend": {"name": "VWAP + Supertrend Momentum", "inst": "NIFTY", "lot": 65, "enabled": True},
         "oi_breakout": {"name": "Option Chain OI Breakout", "inst": "BANKNIFTY", "lot": 30, "enabled": True},
@@ -1182,8 +1183,9 @@ def fetch_option_chain_nse(sym):
         "expiry": expiry, "spot": round(spot, 2),
         "pcr": round(tot_pe / tot_ce, 2) if tot_ce else None,
         "max_pain": int(best_k) if best_k else None,
-        "resistance": int(max(near or strikes, key=lambda x: x[1])[0]),
-        "support": int(max(near or strikes, key=lambda x: x[2])[0]),
+        # Resistance = bhav ke UPAR sabse bada CALL OI; Support = bhav ke NEECHE sabse bada PUT OI
+        "resistance": int(max([x for x in (near or strikes) if x[0] >= spot] or near or strikes, key=lambda x: x[1])[0]),
+        "support": int(max([x for x in (near or strikes) if x[0] <= spot] or near or strikes, key=lambda x: x[2])[0]),
         "ce_oi_chg": int(sum(x[3] for x in near)), "pe_oi_chg": int(sum(x[4] for x in near)),
         "atm_iv": round(((atm[5] or 0) + (atm[6] or 0)) / (2 if atm[5] and atm[6] else 1), 1),
         "ts": str(((data or {}).get("records") or {}).get("timestamp") or "")[:20],
@@ -1978,6 +1980,12 @@ def step_engine_locked():
         if now_ts - runtime.get("cool_log", 0) > 600:
             runtime["cool_log"] = now_ts
             add_log(f"🧊 Cooling-off chalu — {int((runtime['cool_until'] - now_ts) // 60)} min baad Auto phir entry lega.", "INFO")
+        return
+    last_entry = str(s.get("last_entry", "14:45"))
+    if now_ist().strftime("%H:%M") >= last_entry and not s.get("allow_24x7"):
+        if now_ts - runtime.get("late_log", 0) > 900:
+            runtime["late_log"] = now_ts
+            add_log(f"🕒 {last_entry} ke baad nayi Auto entry nahi (Intraday 15:15 par band — itna kam samay = nuksaan ka khatra).", "INFO")
         return
     gap = float(s.get("reentry_gap_min", 5)) * 60
     if gap > 0 and now_ts - runtime.get("last_exit_ts", 0.0) < gap:
@@ -3011,7 +3019,7 @@ def api_settings():
             s["strategy_mode"] = str(d["strategy_mode"])
         else:
             errors.append("strategy_mode")
-    for k in ("market_open", "market_close", "expiry_cutoff"):
+    for k in ("market_open", "market_close", "expiry_cutoff", "last_entry"):
         if k in d:
             if _HM.match(str(d[k])):
                 s[k] = str(d[k])
