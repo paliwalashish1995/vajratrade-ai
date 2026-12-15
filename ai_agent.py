@@ -190,7 +190,7 @@ class VajraMultiRoleAgent:
         return {"ok": True, "provider": "Local Agent", "report": head + body}
 
     @staticmethod
-    def _gemini(prompt: str, structured: bool = False, schema: dict = None):
+    def _gemini(prompt: str, structured: bool = False, schema: dict = None, max_tokens: int = None):
         key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not key:
             return None, "GEMINI_API_KEY set nahi"
@@ -209,7 +209,7 @@ class VajraMultiRoleAgent:
                                       2 if "flash" in n else 3))
             last = "Gemini se jawab nahi mila"
             for name in names[:3]:
-                gen = {"maxOutputTokens": 4096 if (structured or schema) else 8192, "temperature": 0.4, "topP": 0.9}
+                gen = {"maxOutputTokens": max_tokens or (4096 if (structured or schema) else 8192), "temperature": 0.4, "topP": 0.9}
                 if structured or schema:
                     # JSON form me jawab: model "WAIT... look..." jaisi soch output me nahi likh pata
                     gen.update(responseMimeType="application/json", responseSchema=schema or _BUG_SCHEMA)
@@ -415,8 +415,38 @@ class VajraMultiRoleAgent:
         for i, it in enumerate(data["ideas"][:6], 1):
             out.append(f"\n{i}. {it.get('title', '')}  [{it.get('effort', '?')}]\n   Kyon: {it.get('why', '')}"
                        + (f"\n   Data: {it.get('data_source')}" if it.get("data_source") else ""))
-        out.append("\n\nJo pasand aaye wo mujhe (Claude) batayein — main code bana dunga.")
-        return {"ok": True, "report": "\n".join(out)}
+        out.append("\n\nJo pasand aaye: AI Tools → 🛠️ Code Builder me us sujhav ka naam likhein → poori file ban jayegi (PIN se commit).")
+        return {"ok": True, "report": "\n".join(out), "ideas": [{"title": it.get("title", ""), "why": it.get("why", "")} for it in data["ideas"][:6]]}
+
+    # ------------------------------------------------------------ CODE BUILDER (sujhav -> badlav)
+    @staticmethod
+    def build_patch(task: str, file_path: str, code: str) -> dict:
+        """AI se poori file nahi likhwate (lambi file me AI galti/katna karta hai). AI sirf chhote
+        'dhoondo -> badlo' tukde deta hai; server unhe asli file par lagakar POORI file banata aur jaanchta hai."""
+        prompt = (
+            "You are a careful senior engineer editing ONE file of a Flask auto-trading app (Indian index options, Kotak Neo, PAPER/LIVE). "
+            f"File: {file_path}. Task (Hinglish, from the owner): {task}\n\n"
+            "Return minimal edits as JSON. Each edit: 'find' = an EXACT substring copied from the file (5-25 lines, must occur exactly once), "
+            "'replace' = the new text for that part (keep indentation/style). Keep all existing features and safety guards working. "
+            "Never add API keys/secrets, never weaken PIN/LIVE checks, never auto-enable LIVE. Prefer small, safe changes. "
+            "Also give: summary (Hinglish, 1-2 lines), benefits (Hinglish bullets), risks (Hinglish), test_steps (Hinglish, how to check in PAPER). "
+            "If the task is unsafe or not possible in this file, return no edits and explain in summary. Do not think aloud.\n\n"
+            "----- FILE START -----\n" + code + "\n----- FILE END -----"
+        )
+        schema = {"type": "OBJECT", "properties": {
+            "summary": {"type": "STRING"},
+            "benefits": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "risks": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "test_steps": {"type": "ARRAY", "items": {"type": "STRING"}},
+            "edits": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {
+                "find": {"type": "STRING"}, "replace": {"type": "STRING"}}, "required": ["find", "replace"]}}},
+            "required": ["summary", "edits"]}
+        label, txt = VajraMultiRoleAgent._gemini(prompt, schema=schema, max_tokens=16384)
+        data = VajraMultiRoleAgent._parse_json(txt) if label else None
+        if not data:
+            return {"ok": False, "msg": "AI se sahi jawab nahi mila: " + str(txt)[:120]}
+        data["ok"], data["label"] = True, label
+        return data
 
     # ------------------------------------------------------------ GUARDED AUTO-COMMIT
     @staticmethod
