@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.4.0"
+APP_VERSION = "v3.7.0"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -256,6 +256,7 @@ DEFAULT_SETTINGS = {
     "cool_minutes": 45,
     "reentry_gap_min": 5,
     "strategy_mode": "ANALYST",
+    "bt_agent_on": True,
     "brokerage_mis": 0.0,
     "brokerage_nrml": 20.0,
     "vix_spike_pct": 4.0,
@@ -874,6 +875,133 @@ def alert_loop():
             print(f"Alert loop error: {e}")
 
 
+# ================================================================ MASTER AGENT (sab agent ka saar + sudhar ke sujhav)
+def master_review():
+    """Saare hisse ek saath padh kar (asli trades, kharcha, SL, samay, strategy, signal scoreboard, backtest study,
+    health checks) kamiyan dhoondhna + 1-tap sudhar. Niyam saaf hain — andaza ya vaada nahi."""
+    s = db_get("settings", DEFAULT_SETTINGS)
+    led = db_get("trade_ledger", None) or []
+    days = sorted({r.get("d") for r in led if r.get("d")})[-5:]
+    rows = [r for r in led if r.get("d") in days]
+    today = now_ist().strftime("%Y-%m-%d")
+    F = []
+
+    def add(lvl, title, detail, apply=None, label=""):
+        F.append({"lvl": lvl, "title": title, "detail": detail, "apply": apply, "label": label})
+
+    n = len(rows)
+    summ = {"days": len(days), "n": n}
+    if n:
+        net = sum(float(r.get("n", 0)) for r in rows)
+        gross = sum(float(r.get("g", 0)) for r in rows)
+        chg = sum(float(r.get("c", 0)) for r in rows)
+        wins = [float(r["n"]) for r in rows if float(r.get("n", 0)) > 0]
+        loss = [float(r["n"]) for r in rows if float(r.get("n", 0)) <= 0]
+        aw = sum(wins) / len(wins) if wins else 0.0
+        al = abs(sum(loss) / len(loss)) if loss else 0.0
+        wr = round(len(wins) * 100 / n)
+        sl_hits = len([r for r in rows if "STOP-LOSS" in str(r.get("why", "")).upper()])
+        per_day = n / max(1, len(days))
+        summ.update(net=round(net, 2), gross=round(gross, 2), charges=round(chg, 2), win_pct=wr,
+                    avg_win=round(aw, 2), avg_loss=round(al, 2), per_day=round(per_day, 1))
+        # 1. Jeet-haar ka anupaat
+        need = al / (aw + al) * 100 if (aw + al) else 50
+        if wins and loss and wr < need:
+            add("high", f"Jeet {wr}% hai, par fayde ke liye kam se kam {round(need)}% chahiye",
+                f"Ausat munafa ₹{round(aw)} vs ausat nuksaan ₹{round(al)}. Ya to jeet badhe ya nuksaan chhota ho.")
+        # 2. SL bahut tight
+        slp = float(s.get("stop_loss_pct", 6))
+        if n >= 4 and sl_hits / n >= 0.6 and slp < 10:
+            add("high", f"{sl_hits}/{n} trade Stop-Loss par kate — SL {slp}% bahut tight lagta hai",
+                "Option ka bhav aam taur par 5-8% upar-neeche hota hai; itna tight SL shor (noise) me hi kat jata hai.",
+                {"stop_loss_pct": min(12.0, round(slp + 3, 1)), "target_pct": max(float(s.get("target_pct", 18)), round((slp + 3) * 2, 1))},
+                f"SL {min(12.0, round(slp + 3, 1))}% + Target {max(float(s.get('target_pct', 18)), round((slp + 3) * 2, 1))}%")
+        # 3. Kharcha kha raha hai
+        if gross > 0 and chg / gross > 0.3:
+            add("med", f"Kharcha munafe ka {round(chg / gross * 100)}% kha raha hai",
+                f"{n} trade me ₹{round(chg)} kharcha. Kam par achhe trade behtar.",
+                {"reentry_gap_min": max(10, int(s.get("reentry_gap_min", 5)) + 5)}, "Trade ke beech gap +5 min")
+        # 4. Bahut zyada trade
+        if per_day > 8:
+            add("med", f"Din me ausat {round(per_day, 1)} trade — zyada trading",
+                "Zyada trade = zyada kharcha + galti ka mauka.",
+                {"reentry_gap_min": max(10, int(s.get("reentry_gap_min", 5)) + 5)}, "Trade ke beech gap +5 min")
+        # 5. Samay ke hisaab se nuksaan
+        late = [r for r in rows if str(r.get("t", "")) >= "14:00"]
+        if len(late) >= 3 and sum(float(r.get("n", 0)) for r in late) < 0 and str(s.get("last_entry", "14:45")) > "14:00":
+            add("med", f"2 baje ke baad ke {len(late)} trade kul nuksaan me",
+                "Din ke aakhir me option ka samay-ghatav (theta) tez hota hai.", {"last_entry": "14:00"}, "Aakhri entry 14:00")
+        early = [r for r in rows if str(r.get("t", "")) < "09:45"]
+        if len(early) >= 3 and sum(float(r.get("n", 0)) for r in early) < 0:
+            add("low", f"9:45 se pehle ke {len(early)} trade nuksaan me",
+                "Shuru ke 15-30 min bahut uthal-puthal hoti hai. ORB/Smart AUTO 9:30 ke baad hi trade lete hain.",
+                {"strategy_mode": "AUTO"}, "Smart AUTO chalu")
+        # 6. Strategy / index ke hisaab se
+        by_st, by_sym = {}, {}
+        for r in rows:
+            by_st.setdefault(r.get("st") or "?", []).append(float(r.get("n", 0)))
+            by_sym.setdefault(str(r.get("sym", "?")).split()[0], []).append(float(r.get("n", 0)))
+        summ["by_strategy"] = {k: {"n": len(v), "net": round(sum(v), 2)} for k, v in by_st.items()}
+        summ["by_index"] = {k: {"n": len(v), "net": round(sum(v), 2)} for k, v in by_sym.items()}
+        for k, v in by_sym.items():
+            if len(v) >= 4 and sum(v) < 0 and len([x for x in v if x > 0]) / len(v) < 0.4:
+                add("med", f"{k} par {len(v)} trade, kul ₹{round(sum(v))} — is index par system kamzor",
+                    "Backtest Agent ki study me is index ki strategies dekhein; Smart AUTO + Agent ON rakhne se kamzor jodi apne aap rukti hai.",
+                    {"strategy_mode": "AUTO", "bt_agent_on": True}, "Smart AUTO + Agent ON")
+    else:
+        add("low", "Abhi asli (PAPER/LIVE) trade ka data nahi", "Kuch din Auto chalne dein — tab Master Agent asli kamiyan bata payega.")
+    # 7. Settings ki jaanch
+    if str(s.get("strategy_mode")) != "AUTO":
+        add("low", "Strategy manual chuni hui hai", "Smart AUTO bazaar ki halat dekh kar (TREND/RANGE/MIXED) khud chunta hai.",
+            {"strategy_mode": "AUTO"}, "Smart AUTO chalu")
+    if not s.get("bt_agent_on", True):
+        add("low", "Backtest Agent ka AUTO apply band hai", "Nuksaan wali strategy apne aap nahi rukegi.", {"bt_agent_on": True}, "Agent ON")
+    cap, ml = float(s.get("daily_capital", 0)), float(s.get("daily_max_loss", 0))
+    if cap and ml > cap * 0.2:
+        add("high", f"Din ka Max Loss ₹{round(ml)} capital ₹{round(cap)} ka {round(ml / cap * 100)}% hai",
+            "Ek din me 10% se zyada capital khona bachaav ke liye theek nahi.", {"daily_max_loss": round(cap * 0.1)}, f"Max Loss ₹{round(cap * 0.1)}")
+    if s.get("mode") == "LIVE":
+        pd = [r for r in led if r.get("mode") == "PAPER"]
+        if len({r.get("d") for r in pd}) < 5 or sum(float(r.get("n", 0)) for r in pd) <= 0:
+            add("high", "LIVE chalu hai par PAPER ka 5 din ka fayde wala record nahi",
+                "Pehle PAPER me saabit karein, phir chhote paise se LIVE.", {"mode": "PAPER"}, "PAPER par wapas")
+    # 8. Signal scoreboard
+    try:
+        sb = analyst_snapshot().get("scoreboard") or []
+        weak = [x for x in sb if x["n"] >= 20 and x["w"] * 100 / x["n"] < 50]
+        strong = [x for x in sb if x["n"] >= 20 and x["w"] * 100 / x["n"] >= 60]
+        if weak:
+            add("low", "Kamzor signal (50% se kam sahi): " + ", ".join(f"{x['name']} {round(x['w'] * 100 / x['n'])}%" for x in weak[:5]),
+                "Inka wazan Scoreboard apne aap 0 kar deta hai — sirf jaankari.")
+        if strong:
+            summ["strong_signals"] = [f"{x['name']} {round(x['w'] * 100 / x['n'])}%" for x in strong[:5]]
+    except Exception:
+        pass
+    # 9. Backtest Agent
+    st = bt_study_get()
+    if st.get("res"):
+        summ["bt_ok"] = [f"{sy}:{k}" for sy, v in st["res"].items() for k, r in v.items() if r.get("ok") and not bt_today_off(sy, k)]
+    off = TODAY_LIVE.get("off") if TODAY_LIVE.get("day") == today else {}
+    if off:
+        add("low", "Aaj band ki gayi strategy: " + ", ".join(off), "Backtest Agent ne aaj ke taaze nateeje dekh kar roka.")
+    # 10. Health
+    try:
+        for h in run_health_checks():
+            if str(h.get("status", "")).upper() in ("FAIL", "ERROR"):
+                add("high", f"Health: {h.get('name') or h.get('id')}", str(h.get("msg") or h.get("detail") or "")[:160])
+    except Exception:
+        pass
+    order = {"high": 0, "med": 1, "low": 2}
+    F.sort(key=lambda x: order.get(x["lvl"], 3))
+    rep = {"at": now_ist().strftime("%d-%b %H:%M"), "summary": summ, "findings": F[:12]}
+    db_set("master_review", rep)
+    return rep
+
+
+_MASTER_APPLY_OK = {"stop_loss_pct", "target_pct", "reentry_gap_min", "last_entry", "strategy_mode", "bt_agent_on",
+                    "daily_max_loss", "mode"}
+
+
 # ================================================================ DAY RANGE EXHAUSTION GUARD
 _DAYRANGE = {}
 
@@ -911,6 +1039,7 @@ def day_range_used(sym):
 # Auto ki strategy chunein. ANALYST = 15 signal (default). Baaki teeno sirf index candles par —
 # inka purane 60 din par backtest ho sakta hai (Analyst ka nahi, kyonki purana OI data free nahi milta).
 STRATEGIES = {
+    "AUTO": "🧠 Smart AUTO — bazaar ki halat dekh kar khud chune",
     "ANALYST": "Super Analyst (15 signal) — default",
     "ANALYST_EMA": "Super Analyst + EMA trend sath ho tabhi (zyada sakht, kam trade)",
     "ORB": "Opening Range Breakout (9:15-9:30 ka High/Low toote)",
@@ -989,9 +1118,10 @@ def strat_signal(strategy, day_candles, i, state):
     return 0
 
 
-def run_backtest(sym, strategy, days=30, sl_pct=0.25, tgt_pct=0.5, max_bars=12):
-    """Index points par: entry signal candle ke close par, SL/Target index % me, max 1 ghanta, 15:15 se pehle band."""
-    candles = _candles_5m(sym, "60d")
+def run_backtest(sym, strategy, days=30, sl_pct=0.25, tgt_pct=0.5, max_bars=12, fresh=False):
+    """Index points par: entry signal candle ke close par, SL/Target index % me, max 1 ghanta, 15:15 se pehle band.
+    fresh=True: taaza 5-din data (1 min purana) — aaj ke din ka live hisaab."""
+    candles = _candles_5m(sym, "5d" if fresh else "60d")
     if not candles:
         return {"ok": False, "error": "Yahoo se purane candle nahi mile. Thodi der baad try karein."}
     by_day = {}
@@ -999,7 +1129,8 @@ def run_backtest(sym, strategy, days=30, sl_pct=0.25, tgt_pct=0.5, max_bars=12):
         if "09:15" <= x["hm"] < "15:30":
             by_day.setdefault(x["d"], []).append(x)
     day_keys = sorted(by_day)[-int(days):]
-    trades, prev_closes = [], []
+    trades = []
+    prev_closes = [x["c"] for d0 in sorted(by_day) if day_keys and d0 < day_keys[0] for x in by_day[d0]][-120:]
     for d in day_keys:
         dc = by_day[d]
         state = {"hist": prev_closes[-60:]}
@@ -1047,6 +1178,167 @@ def run_backtest(sym, strategy, days=30, sl_pct=0.25, tgt_pct=0.5, max_bars=12):
             "total_pts": round(tot, 2), "avg_pts": round(tot / len(trades), 2), "max_dd_pts": round(dd, 2),
             "approx_rs": round(tot * 0.5 * lot), "lot": lot, "trades": trades[-60:][::-1],
             "note": f"Index points par andaza (SL {sl_pct}%, Target {tgt_pct}%, max {max_bars * 5} min). ₹ = points × 0.5 delta × lot ({lot}) — kharcha shamil nahi."}
+
+
+# ================================================================ BACKTEST AGENT (khud study, khud apply)
+BT_STRATS = ("ORB", "RSI_REV", "EMA_CROSS")
+_BT_LOCK = threading.Lock()
+
+
+def bt_study_run():
+    """Har index x har strategy: PURANA (55 din) + TAAZA (10 din) backtest. Dono fayde me + jeet >=45% = ✅ (apply layak)."""
+    with _BT_LOCK:
+        res = {}
+        for sym in ANALYST_IDX:
+            res[sym] = {}
+            for st in BT_STRATS:
+                row = {}
+                for key, days in (("long", 55), ("recent", 10), ("d3", 3)):
+                    try:
+                        r = run_backtest(sym, st, days)
+                        row[key] = {"pts": r.get("total_pts", 0) or 0, "win": r.get("win_pct", 0) or 0,
+                                    "dd": r.get("max_dd_pts", 0) or 0, "n": r.get("n", 0) or 0}
+                    except Exception:
+                        row[key] = {"pts": 0, "win": 0, "dd": 0, "n": 0}
+                lg, rc, d3 = row["long"], row["recent"], row["d3"]
+                # Naye data ko zyada wazan: 55 din fayde me + (10 din aur 3 din ka mila-jula) bhi fayde me
+                row["ok"] = bool(lg["n"] >= 8 and lg["pts"] > 0 and lg["win"] >= 45 and (0.5 * rc["pts"] + 0.5 * d3["pts"]) >= 0)
+                row["score"] = round(lg["pts"] / max(1.0, abs(lg["dd"])), 2)
+                res[sym][st] = row
+        study = {"day": now_ist().strftime("%Y-%m-%d"), "at": now_ist().strftime("%d-%b %H:%M"), "res": res}
+        db_set("bt_study", study)
+        good = [f"{sy}:{st}" for sy, v in res.items() for st, r in v.items() if r["ok"]]
+        with state_lock:
+            add_log("🔬 Backtest Agent: aaj ki study poori — apply layak: " + (", ".join(good) if good else "koi nahi (sirf Super Analyst chalega)"), "INFO")
+        return study
+
+
+TODAY_LIVE = {"at": 0.0, "res": {}, "off": {}}   # aaj ka live hisaab + aaj band strategies
+
+
+def today_live_run():
+    """Har 15 min: AAJ ke candles par har strategy kaisi chal rahi hai + app ke apne aaj ke asli trade.
+    Aaj 2+ trade me nuksaan wali strategy baaki din ke liye band (sirf aaj)."""
+    today = now_ist().strftime("%Y-%m-%d")
+    res, off = {}, {}
+    for sym in ANALYST_IDX:
+        res[sym] = {}
+        for st in BT_STRATS:
+            try:
+                r = run_backtest(sym, st, 1, fresh=True)
+                tr = [t for t in (r.get("trades") or []) if t.get("d") == today]
+                pts = round(sum(t["pts"] for t in tr), 2)
+                losses = len([t for t in tr if t["pts"] < 0])
+            except Exception:
+                tr, pts, losses = [], 0.0, 0
+            res[sym][st] = {"n": len(tr), "pts": pts, "loss": losses}
+            if len(tr) >= 2 and losses >= 2 and pts < 0:
+                off[f"{sym}:{st}"] = f"aaj {losses} nuksaan ({pts} pts)"
+    # App ke apne aaj ke band trade (asli bhav) — strategy ke naam se
+    try:
+        mine = [r for r in (db_get("trade_ledger", None) or []) if r.get("d") == today]
+        for st in BT_STRATS + ("ANALYST_EMA",):
+            name = STRATEGIES.get(st, st)[:30]
+            rows = [r for r in mine if r.get("st") == name]
+            lost = [r for r in rows if float(r.get("n", 0)) < 0]
+            if len(lost) >= 2 and sum(float(r.get("n", 0)) for r in rows) < 0:
+                for sym in ANALYST_IDX:
+                    off[f"{sym}:{st}"] = f"app ke aaj {len(lost)} asli trade nuksaan me"
+    except Exception:
+        pass
+    new_off = set(off) - set(TODAY_LIVE.get("off", {}))
+    TODAY_LIVE.update(at=time.time(), res=res, off=off, day=today)
+    if new_off:
+        with state_lock:
+            add_log("🔬 Agent (aaj ka live hisaab): band kiya — " + ", ".join(f"{k} ({off[k]})" for k in sorted(new_off)), "WARN")
+
+
+def bt_today_off(sym, st):
+    return TODAY_LIVE.get("day") == now_ist().strftime("%Y-%m-%d") and f"{sym}:{st}" in (TODAY_LIVE.get("off") or {})
+
+
+def bt_study_get():
+    return db_get("bt_study", {}) or {}
+
+
+def bt_ok(sym, st):
+    if bt_today_off(sym, st):
+        return False  # aaj ke taaze data me fail — aaj band
+    r = ((bt_study_get().get("res") or {}).get(sym) or {}).get(st)
+    return bool(r and r.get("ok"))
+
+
+SMART = {"strategy": "ANALYST", "regime": "--", "why": "Abhi tay nahi hua", "at": 0.0, "bt": {}, "bt_day": ""}
+
+
+def smart_decide():
+    """Bazaar ki halat (TREND / RANGE / MIXED) + pichhle 20 din ka backtest dekh kar strategy chunna.
+    Niyam saaf hain (andaza nahi): trend me trend-wali strategy, range me palat-wali (sirf agar uska backtest fayde me ho),
+    gadbad din me Super Analyst. Kuch saaf na ho to WAIT."""
+    today = now_ist().strftime("%Y-%m-%d")
+    study = bt_study_get()
+    if study.get("day") != today:
+        study = bt_study_run()
+    bt = {st: (study.get("res", {}).get("NIFTY", {}).get(st) or {}).get("long", {}) for st in BT_STRATS}
+    SMART.update(bt={k: {"pts": v.get("pts", 0), "win": v.get("win", 0)} for k, v in bt.items()}, bt_day=today)
+    agent_on = bool(db_get("settings", DEFAULT_SETTINGS).get("bt_agent_on", True))
+    good = lambda st: (not agent_on) or bt_ok("NIFTY", st)
+    candles = _candles_5m("NIFTY", "5d")
+    dc = [x for x in candles if x["d"] == today and "09:15" <= x["hm"] < "15:30"]
+    hm = now_ist().strftime("%H:%M")
+    if len(dc) < 4:
+        return "ANALYST", "SHURUAAT", "Din abhi shuru — Super Analyst"
+    first = [x for x in dc if x["hm"] < "09:30"]
+    orh, orl = max(x["h"] for x in first), min(x["l"] for x in first)
+    last = dc[-1]["c"]
+    hist = [x["c"] for x in candles if x["d"] < today][-60:] + [x["c"] for x in dc]
+    e9, e21 = _ema(hist[-60:], 9), _ema(hist[-60:], 21)
+    gap_pct = abs(e9 - e21) / last * 100 if last else 0
+    broke_up, broke_dn = last > orh, last < orl
+    ema_up = e9 > e21
+    sideways = False
+    dd = ANALYST["idx"].get("NIFTY") or {}
+    if (dd.get("straddle_decay") or 0) >= 10 and abs(float(runtime["tick_changes"].get("NIFTY") or 0)) < 0.3:
+        sideways = True
+    # TREND: ORB toota + EMA usi taraf + EMA me saaf faasla
+    if ((broke_up and ema_up) or (broke_dn and not ema_up)) and gap_pct >= 0.04 and not sideways:
+        d = "upar" if broke_up else "neeche"
+        if hm < "11:30" and good("ORB"):
+            return "ORB", "TREND", f"ORB {d} toota, EMA sath — ORB (20 din: {bt['ORB']['pts']} pts)"
+        return "ANALYST_EMA", "TREND", f"Trend {d} (EMA faasla {gap_pct:.2f}%) — Analyst + EMA sath"
+    # RANGE: bhav ORB ke andar, EMA chipke hue, ya straddle pighal raha
+    if (orl <= last <= orh and hm >= "10:30") or sideways or gap_pct < 0.015:
+        if good("RSI_REV"):
+            return "RSI_REV", "RANGE", f"Sideways bazaar — RSI palat (20 din: {bt['RSI_REV']['pts']} pts, jeet {bt['RSI_REV']['win']}%)"
+        return "WAIT", "RANGE", "Sideways bazaar aur palat-strategy ka haal ka nateeja kharab — trade nahi"
+    return "ANALYST", "MIXED", "Mila-jula bazaar — Super Analyst (15 signal)"
+
+
+def smart_loop():
+    while True:
+        try:
+            s = db_get("settings", DEFAULT_SETTINGS)
+            if is_market_session(s)[0] and s.get("bt_agent_on", True) and bt_study_get().get("day") != now_ist().strftime("%Y-%m-%d"):
+                bt_study_run()
+            if is_market_session(s)[0] and s.get("bt_agent_on", True) and now_ist().strftime("%H:%M") >= "09:45" \
+                    and time.time() - TODAY_LIVE["at"] > 900:
+                today_live_run()
+            hm_now = now_ist().strftime("%H:%M")
+            if "15:35" <= hm_now < "16:30" and (db_get("master_review", {}) or {}).get("day") != now_ist().strftime("%Y-%m-%d"):
+                rep = master_review()
+                rep["day"] = now_ist().strftime("%Y-%m-%d")
+                db_set("master_review", rep)
+                with state_lock:
+                    add_log(f"🧠 Master Agent: aaj ki review taiyar — {len(rep['findings'])} sujhav (AI Tools tab me dekhein).", "INFO")
+            if str(s.get("strategy_mode")) == "AUTO" and is_market_session(s)[0]:
+                st, rg, why = smart_decide()
+                if st != SMART["strategy"] or rg != SMART["regime"]:
+                    with state_lock:
+                        add_log(f"🧠 Smart AUTO: bazaar {rg} → {STRATEGIES.get(st, 'WAIT — trade nahi').split(' (')[0].split(' —')[0]} ({why})", "INFO")
+                SMART.update(strategy=st, regime=rg, why=why, at=time.time())
+        except Exception as e:
+            SMART.update(why=f"Smart error: {type(e).__name__}")
+        time.sleep(120)
 
 
 def strategy_direction(sym, strategy):
@@ -1542,6 +1834,13 @@ def pick_analyst_trade(s):
     best = None
     cutoff = s.get("expiry_cutoff", "14:00")
     strategy = str(s.get("strategy_mode", "ANALYST"))
+    if strategy == "AUTO":
+        if time.time() - SMART["at"] > 600:
+            strategy = "ANALYST"  # Smart faisla purana/nahi — surakshit default
+        else:
+            strategy = SMART["strategy"]
+        if strategy == "WAIT":
+            return None
     lim = float(s.get("range_exhaust_pct", 85) or 0)
     for sym in ANALYST_IDX:
         if expiry_today(sym) and now_ist().strftime("%H:%M") >= cutoff:
@@ -1557,6 +1856,8 @@ def pick_analyst_trade(s):
         if (dd.get("straddle_decay") or 0) >= float(s.get("straddle_decay_pct", 15)) and abs(float(runtime["tick_changes"].get(sym) or 0)) < 0.3:
             continue  # Premium pighal raha + index nahi hil raha = sideways din, option kharidna ghate ka
         if strategy in ("ORB", "EMA_CROSS", "RSI_REV"):
+            if s.get("bt_agent_on", True) and bt_study_get().get("res") and not bt_ok(sym, strategy):
+                continue  # Backtest Agent: is index par ye strategy haal me fayde me nahi
             sd = strategy_direction(sym, strategy)
             if not sd:
                 continue
@@ -1564,6 +1865,8 @@ def pick_analyst_trade(s):
         else:
             dec = analyst_decision(sym)
             if dec["dir"] == "WAIT":
+                continue
+            if strategy == "ANALYST_EMA" and s.get("bt_agent_on", True) and bt_today_off(sym, "ANALYST_EMA"):
                 continue
             if strategy == "ANALYST_EMA":
                 t = (ANALYST["idx"].get(sym) or {}).get("tech") or {}
@@ -2244,7 +2547,7 @@ def ensure_background_threads():
         FEED_DIAG.update(stage="start", beat=time.time(), yahoo="--", nse="--")
         for name, fn, args in (("scrip", scrip_master_loop, ()), ("feed", real_market_data_loop, (FEED_GEN["n"],)),
                                ("watchdog", feed_watchdog_loop, ()), ("engine", cloud_trading_loop, ()),
-                               ("analyst", analyst_loop, ()), ("liveidx", live_index_loop, ()), ("alerts", alert_loop, ())):
+                               ("analyst", analyst_loop, ()), ("liveidx", live_index_loop, ()), ("alerts", alert_loop, ()), ("smart", smart_loop, ())):
             t = threading.Thread(target=fn, args=args, daemon=True, name=f"vt-{name}")
             t.start()
             _BG["threads"][name] = t
@@ -2623,6 +2926,8 @@ def api_status():
             "ws": ({"state": KotakFeed.status.get("state"), "msg": KotakFeed.status.get("msg"), "ticks": KotakFeed.status.get("ticks", 0),
                     "age": int(time.time() - KotakFeed.status["last"]) if KotakFeed.status.get("last") else None} if KotakFeed is not None else None),
             "alert_events": ALERT_EVENTS[-5:],
+            "smart": {"strategy": SMART["strategy"], "regime": SMART["regime"], "why": SMART["why"],
+                      "age": int(time.time() - SMART["at"]) if SMART["at"] else None, "bt": SMART["bt"]},
             "live_idx_msg": LIVE_IDX["msg"],
         })
 
@@ -2963,6 +3268,59 @@ def api_watchlist_delete():
     return jsonify({"ok": True})
 
 
+@app.route("/api/master-review", methods=["GET", "POST"])
+@auth_required
+def api_master_review():
+    if request.method == "GET":
+        return jsonify({"ok": True, "report": db_get("master_review", {}) or {}})
+    if rate_limited("master", 6, 300):
+        return jsonify({"ok": False, "error": "5 minute me max 6 review."}), 429
+    try:
+        return jsonify({"ok": True, "report": master_review()})
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Review error: {type(e).__name__}"}), 500
+
+
+@app.route("/api/master-review/apply", methods=["POST"])
+@auth_required
+def api_master_apply():
+    """Sirf Master Agent ke sujhaye surakshit settings (LIVE chalu karna kabhi nahi)."""
+    d = (request.json or {}).get("apply") or {}
+    if not isinstance(d, dict) or not d or any(k not in _MASTER_APPLY_OK for k in d) or d.get("mode", "PAPER") != "PAPER":
+        return jsonify({"ok": False, "error": "Ye badlav Master Agent se allowed nahi."}), 400
+    with state_lock:
+        s = db_get("settings", DEFAULT_SETTINGS)
+        s.update(d)
+        db_set("settings", s)
+        add_log("🧠 Master Agent ka sujhav lagu: " + ", ".join(f"{k}={v}" for k, v in d.items()), "SUCCESS")
+    return jsonify({"ok": True})
+
+
+@app.route("/api/bt-study", methods=["GET"])
+@auth_required
+def api_bt_study():
+    tl = TODAY_LIVE if TODAY_LIVE.get("day") == now_ist().strftime("%Y-%m-%d") else {"res": {}, "off": {}}
+    return jsonify({"ok": True, "study": bt_study_get(), "on": bool(db_get("settings", DEFAULT_SETTINGS).get("bt_agent_on", True)),
+                    "today": {"res": tl.get("res", {}), "off": tl.get("off", {}),
+                              "age": int(time.time() - TODAY_LIVE["at"]) if TODAY_LIVE.get("at") else None}})
+
+
+@app.route("/api/bt-study/run", methods=["POST"])
+@auth_required
+def api_bt_study_run():
+    if rate_limited("btstudy", 3, 600):
+        return jsonify({"ok": False, "error": "10 minute me max 3 baar study."}), 429
+    if _BT_LOCK.locked():
+        return jsonify({"ok": False, "error": "Study pehle se chal rahi hai — 1 min ruken."}), 409
+    try:
+        st = bt_study_run()
+        if is_market_session(db_get("settings", DEFAULT_SETTINGS))[0]:
+            today_live_run()
+        return jsonify({"ok": True, "study": st})
+    except Exception as e:
+        return jsonify({"ok": False, "error": f"Study error: {type(e).__name__}"}), 500
+
+
 @app.route("/api/backtest", methods=["GET"])
 @auth_required
 def api_backtest():
@@ -3078,7 +3436,7 @@ _NUM_RULES = {
     "vix_spike_pct": (1, 50),
     "straddle_decay_pct": (3, 80),
 }
-_BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode")
+_BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode", "bt_agent_on")
 
 
 @app.route("/api/settings", methods=["POST"])
