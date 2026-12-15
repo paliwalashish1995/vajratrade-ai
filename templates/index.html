@@ -461,6 +461,12 @@
   </div>
 
   <div id="tab-tools" class="wrap hidden">
+    <div class="card" style="border-color:#3b82f6;">
+      <div class="card-title"><span>🧠 Master Agent (Super Review)</span><span id="mrBadge" class="badge badge-b">--</span></div>
+      <p class="muted" style="font-size:12px;">Sab hisse ek saath padhta hai — aapke asli trades, jeet/haar, SL, kharcha, samay, strategy, index, signal scoreboard, backtest study, health — aur kamiyan + 1-tap sudhar batata hai. Roz 3:35 baje khud chalta hai.</p>
+      <button class="btn btn-blue btn-sm" style="width:100%;" onclick="runMasterReview()">🧠 Abhi poori review karo</button>
+      <div id="mrOut" class="muted" style="margin-top:8px;"></div>
+    </div>
     <div class="card">
       <div class="card-title"><span>🧠 AI Tools</span></div>
       <div class="menu-row" onclick="goAnalyst()"><span>📊 Super Analyst & AI Market View<br><small class="muted">PCR, OI, Max Pain, Signal Scoreboard (Market tab me)</small></span><b>›</b></div>
@@ -468,15 +474,24 @@
       <div class="menu-row" onclick="const el=$('commitFile'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });"><span>🚀 Code Update (Auto-Commit)<br><small class="muted">Neeche: 📁 file chunein → Commit → PIN</small></span><b>↓</b></div>
     </div>
     <div class="card">
+      <div class="card-title"><span>🔬 Backtest Agent</span><span id="btaBadge" class="badge badge-b">--</span></div>
+      <label class="chk-row"><input id="btaOn" type="checkbox" checked onchange="saveBtAgent(this.checked)"><b>AUTO apply</b> — roz subah khud study kare aur sirf fayde wali strategy ko Auto trade me chalne de</label>
+      <p class="muted" style="font-size:12px;">Har index par 3 strategy: <b>55 din</b> + <b>10 din</b> + <b>3 din</b> ka backtest (naye ko zyada wazan), aur market me <b>har 15 min aaj ka live hisaab</b> + app ke apne aaj ke trade. Aaj 2 nuksaan = us din band. OFF karein to study sirf dikhegi, Auto trade par lagu nahi (manual).</p>
+      <button class="btn btn-blue btn-sm" style="width:100%; margin-top:6px;" onclick="runBtStudy()">🔬 Abhi study karo</button>
+      <div id="btaOut" class="muted" style="margin-top:8px;">Load ho raha hai...</div>
+    </div>
+    <div class="card">
       <div class="card-title"><span>🤖 Strategy Bot</span><span id="stratBadge" class="badge badge-b">--</span></div>
       <label>Auto kis strategy se trade le</label>
       <select id="stratSel" onchange="saveStrategy(this.value)">
+        <option value="AUTO">🧠 Smart AUTO — bazaar dekh kar khud chune</option>
         <option value="ANALYST">Super Analyst (15 signal) — default</option>
         <option value="ANALYST_EMA">Analyst + EMA trend sath (sakht, kam trade)</option>
         <option value="ORB">Opening Range Breakout</option>
         <option value="EMA_CROSS">EMA 9/21 cross (5 min)</option>
         <option value="RSI_REV">RSI palat (30/70)</option>
       </select>
+      <div id="smartBox" class="sub-panel hidden" style="margin-top:8px;"></div>
       <p id="stratMsg" class="muted" style="margin-top:4px;"></p>
       <div class="grp-title">📈 Backtest (purane 60 din tak)</div>
       <div class="grid2">
@@ -530,7 +545,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.4.0</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.7.0</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -554,7 +569,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v3.4.0</span>
+        <span id="verBadge" class="badge badge-g">v3.7.0</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -577,7 +592,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v3.4.0</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v3.7.0</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -741,7 +756,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v3.4.0";
+const APP_VERSION = "v3.7.0";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "tools", "profile", "risk", "demat"];
@@ -969,10 +984,27 @@ async function saveStrategy(v) {
   const r = await api("/api/settings", "POST", { strategy_mode: v });
   setText("stratMsg", r.ok ? "✅ Save ho gaya — agli Auto entry isi strategy se" : "❌ Save nahi hua");
 }
+const SMART_NAMES = { ANALYST: "Super Analyst", ANALYST_EMA: "Analyst + EMA", ORB: "ORB", EMA_CROSS: "EMA cross", RSI_REV: "RSI palat", WAIT: "WAIT (trade nahi)" };
 function fillStrategy(d) {
   const st = (d.settings && d.settings.strategy_mode) || "ANALYST";
   if ($("stratSel") && document.activeElement !== $("stratSel")) $("stratSel").value = st;
-  setText("stratBadge", st);
+  const sm = d.smart || {};
+  const box = $("smartBox");
+  if (st === "AUTO") {
+    const fresh = sm.age !== null && sm.age !== undefined && sm.age < 600;
+    setText("stratBadge", fresh ? `AUTO → ${SMART_NAMES[sm.strategy] || sm.strategy}` : "AUTO");
+    if (box) {
+      box.classList.remove("hidden");
+      const bt = sm.bt || {};
+      const btTxt = Object.keys(bt).length ? Object.entries(bt).map(([k, v]) => `${k}: ${v.pts} pts, jeet ${v.win}%`).join(" • ") : "aaj ka 20-din backtest market khulne par banega";
+      box.innerHTML = fresh
+        ? `<b>Bazaar: ${esc(sm.regime)}</b> → abhi <b>${esc(SMART_NAMES[sm.strategy] || sm.strategy)}</b><br><small class="muted">${esc(sm.why)}</small><br><small class="muted">20 din: ${esc(btTxt)}</small>`
+        : `<small class="muted">Smart faisla market khulne par (har 2 min) banega. Tab tak Super Analyst chalega.</small>`;
+    }
+  } else {
+    setText("stratBadge", st);
+    if (box) box.classList.add("hidden");
+  }
 }
 function btSummary(r) {
   if (!r.ok) return `<div class="warn-strip">${esc(r.error || "Backtest nahi chala")}</div>`;
@@ -1053,6 +1085,76 @@ async function wlDel(sym) { const r = await api("/api/watchlist/delete", "POST",
 function wlOpenChart(k) {
   switchTab("chart");
   setTimeout(() => { const sel = $("chartSym"); if (sel) { sel.value = k; onChartSelectChange(); } }, 150);
+}
+
+// ---------------- Master Agent ----------------
+let mrLast = null;
+function renderMaster(rep) {
+  mrLast = rep || {};
+  const F = mrLast.findings || [], S = mrLast.summary || {};
+  if (!mrLast.at) { $("mrOut").textContent = "Abhi review nahi hui — upar button dabayein."; setText("mrBadge", "--"); return; }
+  const hi = F.filter(f => f.lvl === "high").length;
+  const b = $("mrBadge"); b.textContent = hi ? `${hi} zaroori` : `${F.length} sujhav`; b.className = "badge " + (hi ? "badge-r" : "badge-g");
+  let h = `<div class="muted" style="font-size:11px;">Review: ${esc(mrLast.at)} • pichhle ${S.days || 0} din • ${S.n || 0} trade</div>`;
+  if (S.n) h += `<div class="rep-sum"><div>Net<b class="${S.net >= 0 ? "pos-green" : "pos-red"}">₹${money(S.net)}</b></div><div>Jeet<b>${S.win_pct}%</b></div><div>Kharcha<b>₹${money(S.charges)}</b></div></div>
+    <div class="rep-sum"><div>Ausat jeet<b>₹${money(S.avg_win)}</b></div><div>Ausat haar<b>₹${money(S.avg_loss)}</b></div><div>Trade/din<b>${S.per_day}</b></div></div>`;
+  if (S.bt_ok) h += `<div class="muted" style="font-size:12px;">🔬 Aaj chalne layak: ${S.bt_ok.length ? esc(S.bt_ok.join(", ")) : "sirf Super Analyst"}</div>`;
+  if (S.strong_signals) h += `<div class="muted" style="font-size:12px;">💪 Mazboot signal: ${esc(S.strong_signals.join(", "))}</div>`;
+  h += F.map((f, i) => `<div class="led-row"><span>${f.lvl === "high" ? "🔴" : f.lvl === "med" ? "🟡" : "🔵"} <b>${esc(f.title)}</b><br><small class="muted">${esc(f.detail)}</small>
+    ${f.apply ? `<br><button class="btn btn-green btn-sm" style="margin-top:6px;" onclick="applyMaster(${i})">✅ Lagu karo: ${esc(f.label)}</button>` : ""}</span></div>`).join("");
+  if (!F.length) h += `<p>✅ Koi badi kami nahi mili.</p>`;
+  h += `<p class="muted" style="font-size:11px; margin-top:6px;">Sujhav niyam aur aapke asli data par hain. Lagu karne se pehle padhein — LIVE kabhi apne aap chalu nahi hota.</p>`;
+  $("mrOut").innerHTML = h;
+}
+async function loadMaster() { const r = await api("/api/master-review"); if (r.ok) renderMaster(r.data.report); }
+async function runMasterReview() {
+  $("mrOut").textContent = "⏳ Saare agent ka data padh raha hai...";
+  const r = await api("/api/master-review", "POST", {}, 60000);
+  if (r.ok && r.data.ok) renderMaster(r.data.report); else $("mrOut").textContent = (r.data && r.data.error) || "Review nahi hui";
+}
+async function applyMaster(i) {
+  const f = (mrLast && mrLast.findings || [])[i];
+  if (!f || !f.apply) return;
+  if (!confirm(`Ye badlav lagu karein?\n${f.label}`)) return;
+  const r = await api("/api/master-review/apply", "POST", { apply: f.apply });
+  if (r.ok && r.data.ok) { alert("✅ Lagu ho gaya"); runMasterReview(); } else alert((r.data && r.data.error) || "Lagu nahi hua");
+}
+
+// ---------------- Backtest Agent ----------------
+function renderBtStudy(d) {
+  const st = (d && d.study) || {};
+  if ($("btaOn") && d && typeof d.on === "boolean") $("btaOn").checked = d.on;
+  const res = st.res || {};
+  if (!Object.keys(res).length) { $("btaOut").textContent = "Abhi study nahi hui. Market khulne par khud hogi, ya upar button dabayein."; setText("btaBadge", "--"); return; }
+  const good = [];
+  const tAge = (d.today || {}).age;
+  let html = `<div class="muted" style="font-size:11px; margin-bottom:4px;">Study: ${esc(st.at || "")} • Aaj ka live hisaab: ${tAge === null || tAge === undefined ? "9:45 ke baad har 15 min" : Math.round(tAge / 60) + " min pehle"} • points = index points</div>`;
+  Object.entries(res).forEach(([sym, v]) => {
+    html += `<div class="grp-title">${esc(sym)}</div>`;
+    Object.entries(v).sort((a, b) => b[1].score - a[1].score).forEach(([k, r]) => {
+      if (r.ok) good.push(`${sym} ${k}`);
+      const td = (((d.today || {}).res || {})[sym] || {})[k];
+      const offWhy = ((d.today || {}).off || {})[`${sym}:${k}`];
+      const ok = r.ok && !offWhy;
+      if (!ok && r.ok) good.splice(good.indexOf(`${sym} ${k}`), 1);
+      html += `<div class="led-row"><span>${ok ? "✅" : "❌"} <b>${esc(k)}</b><br><small class="muted">55 din: ${r.long.pts} pts • jeet ${r.long.win}% • girawat ${r.long.dd}<br>10 din: ${r.recent.pts} • 3 din: ${r.d3 ? r.d3.pts : "--"}${td ? ` • <b>Aaj: ${td.n} trade, ${td.pts} pts</b>` : ""}</small>${offWhy ? `<br><small class="pos-red">⛔ Aaj band: ${esc(offWhy)}</small>` : ""}</span><span class="r ${r.long.pts >= 0 ? "pos-green" : "pos-red"}">${r.long.pts}</span></div>`;
+    });
+  });
+  html += `<p class="muted" style="font-size:11px; margin-top:6px;">✅ wali hi Auto me chalengi (AUTO apply ON ho to). Super Analyst hamesha chal sakta hai. Purana nateeja aage ki guarantee nahi.</p>`;
+  $("btaOut").innerHTML = html;
+  setText("btaBadge", good.length ? `${good.length} ✅` : "Sirf Analyst");
+}
+async function loadBtStudy() { const r = await api("/api/bt-study"); if (r.ok) renderBtStudy(r.data); }
+async function runBtStudy() {
+  $("btaOut").textContent = "⏳ 3 index × 3 strategy × 2 samay — 20-40 second...";
+  const r = await api("/api/bt-study/run", "POST", {}, 90000);
+  if (r.ok && r.data.ok) loadBtStudy();
+  else $("btaOut").textContent = (r.data && r.data.error) || "Study nahi hui";
+}
+async function saveBtAgent(on) {
+  const r = await api("/api/settings", "POST", { bt_agent_on: on });
+  setText("stratMsg", r.ok ? (on ? "✅ Backtest Agent AUTO apply ON" : "✅ Backtest Agent sirf jaankari (manual)") : "❌ Save nahi hua");
+  if (!r.ok) $("btaOn").checked = !on;
 }
 
 function openExt(url) {
@@ -1653,6 +1755,7 @@ function switchTab(t, dir=0) {
   }
   window.scrollTo({ top: 0, behavior: "auto" });
   if (t === "profile" && dir === 0 && typeof openProfSection === "function" && profSection) { profSection = null; $("profMain").classList.remove("hidden"); document.querySelectorAll(".psec").forEach(el => el.classList.add("hidden")); }
+  if (t === "tools") { setTimeout(loadBtStudy, 200); setTimeout(loadMaster, 300); }
   if (t === "watch") { setTimeout(() => { if (!$("wlStrike").value) wlFillStrike(); loadWatch(); }, 100); }
   if (t === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); setTimeout(loadChart, 70); setTimeout(refreshAnalyst, 300); setTimeout(loadAlerts, 500); }
 }
