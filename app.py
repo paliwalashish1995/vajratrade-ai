@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.3.2"
+APP_VERSION = "v3.4.0"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -262,6 +262,8 @@ DEFAULT_SETTINGS = {
     "straddle_decay_pct": 15.0,
     "expiry_cutoff": "14:00",
     "last_entry": "14:45",
+    "range_exhaust_pct": 85,
+    "max_slip_pct": 3.0,
     "strategies": {
         "vwap_supertrend": {"name": "VWAP + Supertrend Momentum", "inst": "NIFTY", "lot": 65, "enabled": True},
         "oi_breakout": {"name": "Option Chain OI Breakout", "inst": "BANKNIFTY", "lot": 30, "enabled": True},
@@ -870,6 +872,39 @@ def alert_loop():
                 db_set("alerts", alerts)
         except Exception as e:
             print(f"Alert loop error: {e}")
+
+
+# ================================================================ DAY RANGE EXHAUSTION GUARD
+_DAYRANGE = {}
+
+
+def day_range_used(sym):
+    """(aaj ki High-Low / pichhle 5 din ki ausat High-Low * 100, ausat). Data na mile to (None, None)."""
+    hit = _DAYRANGE.get(sym)
+    if hit and time.time() - hit[0] < 120:
+        return hit[1], hit[2]
+    try:
+        enc = requests.utils.quote(INDEX_YAHOO[sym], safe="")
+        r = _http.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{enc}?interval=1d&range=15d", timeout=(3, 6))
+        res = r.json()["chart"]["result"][0]
+        q = res["indicators"]["quote"][0]
+        today = now_ist().strftime("%Y-%m-%d")
+        days = []
+        for i, t in enumerate(res.get("timestamp") or []):
+            h, l = q["high"][i], q["low"][i]
+            if h is None or l is None:
+                continue
+            days.append((datetime.fromtimestamp(t, IST).strftime("%Y-%m-%d"), float(h), float(l)))
+        past = [d for d in days if d[0] < today][-5:]
+        cur = [d for d in days if d[0] == today]
+        if len(past) < 3 or not cur:
+            return None, None
+        adr = sum(h - l for _, h, l in past) / len(past)
+        used = round((cur[-1][1] - cur[-1][2]) / adr * 100, 1) if adr > 0 else None
+        _DAYRANGE[sym] = (time.time(), used, round(adr, 1))
+        return used, round(adr, 1)
+    except Exception:
+        return None, None
 
 
 # ================================================================ STRATEGY BOT + BACKTEST
@@ -1507,9 +1542,17 @@ def pick_analyst_trade(s):
     best = None
     cutoff = s.get("expiry_cutoff", "14:00")
     strategy = str(s.get("strategy_mode", "ANALYST"))
+    lim = float(s.get("range_exhaust_pct", 85) or 0)
     for sym in ANALYST_IDX:
         if expiry_today(sym) and now_ist().strftime("%H:%M") >= cutoff:
             continue  # Expiry ke din cutoff ke baad theta/IV crush — nayi entry nahi
+        if lim > 0:
+            used, adr = day_range_used(sym)
+            if used is not None and used >= lim:
+                if time.time() - runtime.get("range_log_" + sym, 0) > 900:
+                    runtime["range_log_" + sym] = time.time()
+                    add_log(f"📏 {sym} aaj apni ausat chaal ka {used}% chal chuka (ausat {adr} points) — der se entry = trap ka khatra, {sym} chhoda.", "INFO")
+                continue
         dd = ANALYST["idx"].get(sym) or {}
         if (dd.get("straddle_decay") or 0) >= float(s.get("straddle_decay_pct", 15)) and abs(float(runtime["tick_changes"].get(sym) or 0)) < 0.3:
             continue  # Premium pighal raha + index nahi hil raha = sideways din, option kharidna ghate ka
@@ -1581,6 +1624,45 @@ def pos_product(p):
     return p.get("product") or "NRML"
 
 
+def _check_slippage(broker, order_id, symbol, expected):
+    """LIVE BUY ke 4 sec baad asli bharav bhav dekho. Din me 2 baar bada slippage = Auto entry ruk jaye."""
+    fn = getattr(UniversalBrokerEngine, "get_order_fill", None)
+    if not callable(fn) or expected <= 0:
+        return
+    fill = None
+    for _ in range(3):
+        time.sleep(4)
+        try:
+            fill = fn(broker, order_id)
+        except Exception:
+            fill = None
+        if fill:
+            break
+    if not fill:
+        with state_lock:
+            add_log(f"Slippage jaanch: {symbol} ka asli bharav bhav Kotak se nahi mila (order {order_id}). Kotak app me dekhein.", "WARN")
+        return
+    slip = round((fill - expected) / expected * 100, 2)
+    s = db_get("settings", DEFAULT_SETTINGS)
+    lim = float(s.get("max_slip_pct", 3.0))
+    with state_lock:
+        for p in runtime["open_positions"]:
+            if p.get("order_id") == order_id or (p.get("symbol") == symbol and p.get("mode") == "LIVE" and not p.get("fill_checked")):
+                p["entry_expected"], p["entry"], p["fill_checked"] = p.get("entry"), round(fill, 2), True
+                break
+        today = now_ist().strftime("%Y-%m-%d")
+        if runtime.get("slip_day") != today:
+            runtime["slip_day"], runtime["slip_bad"], runtime["slip_pause"] = today, 0, False
+        if slip > lim:
+            runtime["slip_bad"] = runtime.get("slip_bad", 0) + 1
+            add_log(f"⚠️ Slippage {slip}%: {symbol} socha ₹{expected} par bhara ₹{fill} (seema {lim}%).", "WARN")
+            if runtime["slip_bad"] >= 2:
+                runtime["slip_pause"] = True
+                add_log("⛔ Aaj 2 baar bada slippage — Auto ki nayi entry aaj band. (Kal apne aap chalu)", "ERROR")
+        else:
+            add_log(f"✅ Bharav theek: {symbol} ₹{fill} (socha ₹{expected}, farq {slip}%).", "INFO")
+
+
 def dispatch_order(mode, brokers, symbol, side, qty, price, product="MIS"):
     permitted = [b for b in brokers if b.get("trade_permission")]
     if mode == "PAPER":
@@ -1597,6 +1679,8 @@ def dispatch_order(mode, brokers, symbol, side, qty, price, product="MIS"):
         except Exception as e:
             res = {"ok": False, "status": "ERROR", "msg": str(e)[:80]}
         ok = _order_ok(res)
+        if ok and side == "BUY" and res.get("order_id"):
+            threading.Thread(target=_check_slippage, args=(decrypt_broker(b), res["order_id"], symbol, float(price or 0)), daemon=True).start()
         all_ok = all_ok and ok
         routed.append(f"{name}:{'OK' if ok else res.get('status', 'FAIL')}")
         if not ok:
@@ -1980,6 +2064,11 @@ def step_engine_locked():
         if now_ts - runtime.get("cool_log", 0) > 600:
             runtime["cool_log"] = now_ts
             add_log(f"🧊 Cooling-off chalu — {int((runtime['cool_until'] - now_ts) // 60)} min baad Auto phir entry lega.", "INFO")
+        return
+    if runtime.get("slip_pause") and runtime.get("slip_day") == now_ist().strftime("%Y-%m-%d") and s.get("mode") == "LIVE":
+        if now_ts - runtime.get("slip_log", 0) > 900:
+            runtime["slip_log"] = now_ts
+            add_log("⛔ Slippage guard: aaj LIVE auto entry band (2 baar bada slippage).", "WARN")
         return
     last_entry = str(s.get("last_entry", "14:45"))
     if now_ist().strftime("%H:%M") >= last_entry and not s.get("allow_24x7"):
@@ -2697,6 +2786,7 @@ APP_FEATURES = (
     "Expiry-day cutoff guard, Bid-Ask spread guard, Kotak fund pre-check (LIVE)",
     "Cooling-off (lagatar nuksaan par Auto rok), VIX spike guard, ATM straddle decay (sideways din) guard",
     "Stale feed watchdog: ruka bhav 5 min = entry band, feed 90s purana = rok, LIVE me LTP na mile to chetavni",
+    "Day Range Exhaustion guard (ausat chaal ka 85% = entry nahi), LIVE Slippage guard (2 baar >3% = auto band), Aakhri entry 14:45;",
     "Kotak live tick feed (websocket): index + option LTP har tick; Price Alerts; Strategy Bot (ANALYST/ANALYST_EMA/ORB/EMA_CROSS/RSI_REV) + 60-din backtest; Screener card",
     "Option chain me OI ±10 strikes (multi-strike OI change) pehle se",
     "MANA — dobara mat sujhao: VWAP/VWAP bands (NSE index ka volume hota hi nahi)",
@@ -2981,6 +3071,8 @@ _NUM_RULES = {
     "cool_losses": (1, 10),
     "cool_minutes": (5, 240),
     "reentry_gap_min": (0, 60),
+    "range_exhaust_pct": (0, 200),
+    "max_slip_pct": (0.5, 20),
     "brokerage_mis": (0, 100),
     "brokerage_nrml": (0, 100),
     "vix_spike_pct": (1, 50),
