@@ -555,7 +555,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.8.1</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.8.2</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -579,7 +579,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v3.8.1</span>
+        <span id="verBadge" class="badge badge-g">v3.8.2</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -602,7 +602,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v3.8.1</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v3.8.2</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -766,7 +766,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v3.8.1";
+const APP_VERSION = "v3.8.2";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "tools", "profile", "risk", "demat"];
@@ -857,11 +857,13 @@ function askPin(title, msg) {
   const inp = $("pinModalInput");
   inp.value = "";
   $("pinModal").classList.remove("hidden");
+  ovOpen("pin");
   setTimeout(() => inp.focus(), 50);
   return new Promise(res => { pinResolver = res; });
 }
 function closePinModal(val) {
   $("pinModal").classList.add("hidden");
+  ovClosedByUi("pin");
   $("pinModalInput").value = "";
   if (pinResolver) { const r = pinResolver; pinResolver = null; r(val ? String(val).trim() : null); }
 }
@@ -921,6 +923,7 @@ function openProfSection(name) {
   if (Date.now() < suppressClickUntil) return;
   if (activeTab !== "profile") switchTab("profile", 1);
   profSection = name || null;
+  setTimeout(navPush, 0);
   $("profMain").classList.toggle("hidden", !!profSection);
   document.querySelectorAll(".psec").forEach(el => el.classList.toggle("hidden", el.id !== "ps-" + profSection));
   window.scrollTo({ top: 0, behavior: "auto" });
@@ -1449,8 +1452,9 @@ function openTradeDetail(tradeId, isClosed) {
   pnlEl.className = pnl >= 0 ? "pos-green" : "pos-red";
   setText("tmLevels", isClosed ? `Entry: ${t.entry_time || "--"} | Exit: ${t.exit_time || "--"} | Reason: ${t.exit_reason || "CLOSED"}` : `SL: ${formatMoney(t.sl_price)} | Target: ${formatMoney(t.target_price)} | High: ${formatMoney(t.high_ltp || activePrice)}`);
   $("tradeModal").classList.remove("hidden");
+  ovOpen("trade");
 }
-function closeTradeModal() { $("tradeModal").classList.add("hidden"); }
+function closeTradeModal() { $("tradeModal").classList.add("hidden"); ovClosedByUi("trade"); }
 
 function speakAlert(msg) {
   try {
@@ -1813,8 +1817,50 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+// ---- Phone ka Back button: ek-ek kadam peeche (tab / Profile ke page) ----
+let navFromPop = false;
+function navPush() {
+  if (navFromPop) return;
+  const st = { tab: activeTab, sec: activeTab === "profile" ? (profSection || null) : null };
+  const cur = history.state || {};
+  if (cur.tab === st.tab && cur.sec === st.sec && !cur.ov) return;
+  try { history.pushState(st, ""); } catch (e) {}
+}
+// Popup / Option Chain bhi Back se band ho
+let ignorePop = false;
+function ovOpen(name) {
+  const cur = history.state || {};
+  if (cur.ov === name) return;
+  try { history.pushState(Object.assign({}, cur, { ov: name }), ""); } catch (e) {}
+}
+function ovClosedByUi(name) {
+  if (navFromPop) return;
+  if (history.state && history.state.ov === name) { ignorePop = true; history.back(); }
+}
+function closeTopOverlay() {
+  if (!$("pinModal").classList.contains("hidden")) { closePinModal(null); return true; }
+  if (!$("tradeModal").classList.contains("hidden")) { closeTradeModal(); return true; }
+  if (!$("chainBox").classList.contains("hidden")) { toggleChain(); return true; }
+  return false;
+}
+window.addEventListener("popstate", (e) => {
+  if (ignorePop) { ignorePop = false; return; }
+  navFromPop = true;
+  try { if (closeTopOverlay()) return; } finally { navFromPop = false; }
+  const st = e.state;
+  if (!st || !st.tab) return;
+  navFromPop = true;
+  try {
+    if (st.tab === "profile" && st.sec) { suppressClickUntil = 0; openProfSection(st.sec); }
+    else if (st.tab === "profile") { suppressClickUntil = 0; openProfSection(null); }
+    else switchTab(st.tab, -1);
+  } finally { navFromPop = false; }
+});
+try { history.replaceState({ tab: "auto", sec: null }, ""); } catch (e) {}
+
 function switchTab(t, dir=0) {
   if (!TABS.includes(t)) return;
+  setTimeout(navPush, 0);
   const el = $("tab-" + t);
   activeTab = t;
   TABS.forEach(x => {
@@ -2171,6 +2217,7 @@ function toggleChain() {
   const box = $("chainBox");
   const open = box.classList.contains("hidden");
   box.classList.toggle("hidden", !open);
+  if (open) ovOpen("chain"); else ovClosedByUi("chain");
   if (chainTimer) { clearInterval(chainTimer); chainTimer = null; }
   if (open) {
     loadChain(true);
