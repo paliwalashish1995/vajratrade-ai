@@ -468,6 +468,16 @@
       <div id="mrOut" class="muted" style="margin-top:8px;"></div>
     </div>
     <div class="card">
+      <div class="card-title"><span>🛠️ Code Builder (sujhav → poori file)</span><span id="cbBadge" class="badge badge-b">AI</span></div>
+      <p class="muted" style="font-size:12px;">Sujhav likhein (ya Master Agent / Feature Advisor se "🛠️ Code banao" dabayein). AI chhote badlav banata hai, server unhe <b>chalu file me jod kar poori nayi file</b> banata aur syntax jaanchta hai. Fayde, khatre, test ke tareeke ke saath. Commit sirf aapke PIN se.</p>
+      <label>Kaunsi file</label>
+      <select id="cbFile"><option value="auto">Auto (AI tay kare)</option><option value="app.py">app.py (engine/logic)</option><option value="templates/index.html">index.html (screen)</option><option value="broker_engine.py">broker_engine.py (Kotak)</option><option value="ai_agent.py">ai_agent.py (AI)</option></select>
+      <label style="margin-top:6px;">Kya badalna/jodna hai</label>
+      <textarea id="cbTask" class="inp" rows="3" maxlength="1500" placeholder="Jaise: Expiry wale din target 10% kar do"></textarea>
+      <button class="btn btn-blue btn-sm" style="width:100%; margin-top:8px;" onclick="runCodeBuild()">🛠️ Code banao</button>
+      <div id="cbOut" class="muted" style="margin-top:8px;"></div>
+    </div>
+    <div class="card">
       <div class="card-title"><span>🧠 AI Tools</span></div>
       <div class="menu-row" onclick="goAnalyst()"><span>📊 Super Analyst & AI Market View<br><small class="muted">PCR, OI, Max Pain, Signal Scoreboard (Market tab me)</small></span><b>›</b></div>
       <div class="menu-row" onclick="goAnalyst(true)"><span>💡 Feature Advisor<br><small class="muted">AI se naye feature ke sujhav</small></span><b>›</b></div>
@@ -545,7 +555,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.7.0</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.8.1</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -569,7 +579,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v3.7.0</span>
+        <span id="verBadge" class="badge badge-g">v3.8.1</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -592,7 +602,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v3.7.0</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v3.8.1</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -756,7 +766,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v3.7.0";
+const APP_VERSION = "v3.8.1";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "tools", "profile", "risk", "demat"];
@@ -1087,6 +1097,61 @@ function wlOpenChart(k) {
   setTimeout(() => { const sel = $("chartSym"); if (sel) { sel.value = k; onChartSelectChange(); } }, 150);
 }
 
+// ---------------- Code Builder ----------------
+let cbDraft = null;
+function codeFromIdea(txt) { $("cbTask").value = String(txt || "").slice(0, 1500); switchTab("tools"); setTimeout(() => $("cbTask").scrollIntoView({ behavior: "smooth", block: "center" }), 250); }
+async function runCodeBuild() {
+  const task = ($("cbTask").value || "").trim();
+  if (task.length < 8) { alert("Sujhav thoda saaf likhein."); return; }
+  $("cbOut").textContent = "⏳ AI chalu file padh kar badlav bana raha hai (30-90 second)...";
+  const r = await api("/api/agent/build", "POST", { task, file: $("cbFile").value }, 150000);
+  const d = r.data || {};
+  const list = (t, a) => a && a.length ? `<div class="grp-title">${t}</div>` + a.map(x => `<div style="font-size:12px;">• ${esc(x)}</div>`).join("") : "";
+  let h = `<div><b>${esc(d.file || "")}</b> ${d.label ? `<span class="muted">(${esc(d.label)})</span>` : ""}</div><p>${esc(d.summary || "")}</p>`;
+  h += list("✅ Fayde", d.benefits) + list("⚠️ Khatre", d.risks) + list("🧪 PAPER me kaise jaanchein", d.test_steps);
+  if (d.problems && d.problems.length) h += `<div class="muted" style="font-size:11px;">Chhode gaye badlav: ${esc(d.problems.join("; "))}</div>`;
+  if (r.ok && d.ok) {
+    cbDraft = d.draft_id;
+    h += `<div class="grp-title">📝 Badlav (${d.applied} jagah, ${d.diff_lines} line diff)</div><pre style="max-height:260px; overflow:auto; font-size:11px; background:#0b1120; padding:8px; border-radius:8px; white-space:pre-wrap;">${esc(d.diff || "")}</pre>
+      <button class="btn btn-blue btn-sm" style="width:100%; margin-top:8px;" onclick="cbDownload()">⬇️ Poori file download (.txt — Claude ko bhejne ke liye)</button>
+      <div id="cbDl" class="sub-panel hidden" style="margin-top:6px;"></div>
+      <div class="grid2" style="margin-top:8px;"><button class="btn btn-dark btn-sm" onclick="cbCopy()">📋 Poori file copy</button><button class="btn btn-green btn-sm" onclick="cbCommit()">🚀 PIN se Commit</button></div>
+      <p class="muted" style="font-size:11px;">${esc(d.note || "")}</p>`;
+    setText("cbBadge", "Draft taiyar");
+  } else {
+    h += `<div class="warn-strip">${esc(d.msg || "Code nahi bana")}</div>`;
+    setText("cbBadge", "AI");
+  }
+  $("cbOut").innerHTML = h;
+}
+async function cbCopy() {
+  if (!cbDraft) return;
+  const r = await api("/api/agent/build-file/" + cbDraft);
+  if (r.ok && r.data.ok) copyText(r.data.code, "Poori file copy ho gayi"); else alert((r.data && r.data.msg) || "Draft nahi mila");
+}
+async function cbDownload() {
+  if (!cbDraft) return;
+  const r = await api("/api/agent/build-link/" + cbDraft, "POST", {});
+  if (!(r.ok && r.data.ok)) { alert((r.data && r.data.msg) || "Link nahi bana"); return; }
+  const url = r.data.url;
+  if (!inApk()) {
+    const a = document.createElement("a"); a.href = url; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
+  }
+  const box = $("cbDl");
+  box.classList.remove("hidden");
+  box.innerHTML = `<b>⬇️ Download link (30 min chalega)</b><br><small class="muted">App ke andar file save nahi hoti — link copy karke <b>Chrome</b> me paste karein. File <b>Downloads</b> folder me aa jayegi, wahi Claude ko bhejein (poori, bina kate).</small>
+    <div style="word-break:break-all; font-size:11px; margin:6px 0;">${esc(url)}</div>
+    <button class="btn btn-green btn-sm" style="width:100%;" onclick="copyText('${esc(url)}', 'Link copy ho gaya — Chrome me paste karein')">📋 Link copy karein</button>`;
+}
+async function cbCommit() {
+  if (!cbDraft) return;
+  const pin = prompt("Commit ke liye App PIN daalein (server restart hoga):");
+  if (!pin) return;
+  const r = await api("/api/agent/build-commit", "POST", { draft_id: cbDraft, pin });
+  alert((r.data && (r.data.msg || (r.data.ok ? "✅ Commit ho gaya — 3 min baad Clear cache" : ""))) || "Commit nahi hua");
+  if (r.ok && r.data.ok) { cbDraft = null; setText("cbBadge", "Commit ✅"); }
+}
+
 // ---------------- Master Agent ----------------
 let mrLast = null;
 function renderMaster(rep) {
@@ -1101,7 +1166,8 @@ function renderMaster(rep) {
   if (S.bt_ok) h += `<div class="muted" style="font-size:12px;">🔬 Aaj chalne layak: ${S.bt_ok.length ? esc(S.bt_ok.join(", ")) : "sirf Super Analyst"}</div>`;
   if (S.strong_signals) h += `<div class="muted" style="font-size:12px;">💪 Mazboot signal: ${esc(S.strong_signals.join(", "))}</div>`;
   h += F.map((f, i) => `<div class="led-row"><span>${f.lvl === "high" ? "🔴" : f.lvl === "med" ? "🟡" : "🔵"} <b>${esc(f.title)}</b><br><small class="muted">${esc(f.detail)}</small>
-    ${f.apply ? `<br><button class="btn btn-green btn-sm" style="margin-top:6px;" onclick="applyMaster(${i})">✅ Lagu karo: ${esc(f.label)}</button>` : ""}</span></div>`).join("");
+    ${f.apply ? `<br><button class="btn btn-green btn-sm" style="margin-top:6px;" onclick="applyMaster(${i})">✅ Lagu karo: ${esc(f.label)}</button>` : ""}
+    <button class="btn btn-dark btn-sm" style="margin-top:6px;" onclick="codeFromIdea(${JSON.stringify("Kami sudharo: " + f.title + ". " + f.detail).replace(/"/g, "&quot;")})">🛠️ Code banao</button></span></div>`).join("");
   if (!F.length) h += `<p>✅ Koi badi kami nahi mili.</p>`;
   h += `<p class="muted" style="font-size:11px; margin-top:6px;">Sujhav niyam aur aapke asli data par hain. Lagu karne se pehle padhein — LIVE kabhi apne aap chalu nahi hota.</p>`;
   $("mrOut").innerHTML = h;
@@ -1505,6 +1571,19 @@ async function runFeatureAdvisor() {
   const box = $("anAi"); box.classList.remove("hidden"); box.textContent = "💡 Feature Advisor naye fetcher dhoondh raha hai (10-40 sec)...";
   const r = await api("/api/agent/feature-advisor", "POST", {}, 90000);
   box.textContent = (r.data && (r.data.report || r.data.error)) || "Sujhav nahi mile.";
+  const ideas = (r.data && r.data.ideas) || [];
+  if (ideas.length) {
+    const wrap = document.createElement("div");
+    wrap.style.marginTop = "8px";
+    ideas.forEach((it, i) => {
+      const b = document.createElement("button");
+      b.className = "btn btn-dark btn-sm"; b.style.margin = "4px 4px 0 0";
+      b.textContent = `🛠️ ${i + 1} ka Code banao`;
+      b.onclick = () => codeFromIdea(`Naya feature jodo: ${it.title}. Kyon: ${it.why}`);
+      wrap.appendChild(b);
+    });
+    box.appendChild(wrap);
+  }
 }
 
 // ---------- AI AGENT: HEALTH + FIX-CODE ----------
