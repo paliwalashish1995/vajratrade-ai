@@ -548,6 +548,45 @@ class UniversalBrokerEngine:
             break
         return {"status": "FAILED", "msg": last_msg}
 
+    @staticmethod
+    def get_order_fill(broker: dict, order_id: str):
+        """LIVE order ka asli bharav bhav (avgPrc) Kotak Order Book se. Na mile to None (kuch nahi rukta)."""
+        if not order_id or order_id == "KOTAK_OK":
+            return None
+        login = UniversalBrokerEngine._login_for(broker)
+        if not login.get("ok"):
+            return None
+        hdr = {"Authorization": str(broker.get("api_key", "")).strip(), "Auth": login["session_token"],
+               "Sid": login["sid"], "neo-fin-key": "neotradeapi"}
+        try:
+            r = _HTTP.get(f"{login['base_url'].rstrip('/')}/quick/user/orders", headers=hdr, timeout=6)
+            body = r.json() if r.status_code == 200 and r.text else {}
+        except Exception:
+            return None
+
+        def walk(o, d=0):
+            if d > 6:
+                return None
+            if isinstance(o, dict):
+                if str(o.get("nOrdNo") or o.get("nordNo") or "") == str(order_id):
+                    st = str(o.get("ordSt") or o.get("stat") or "").lower()
+                    try:
+                        px = float(o.get("avgPrc") or 0)
+                    except (TypeError, ValueError):
+                        px = 0.0
+                    return px if px > 0 and ("complete" in st or "fill" in st or "traded" in st or not st) else None
+                for v in o.values():
+                    hit = walk(v, d + 1)
+                    if hit:
+                        return hit
+            elif isinstance(o, list):
+                for v in o:
+                    hit = walk(v, d + 1)
+                    if hit:
+                        return hit
+            return None
+        return walk(body)
+
 
 # ======================================================================== KOTAK LIVE WEBSOCKET FEED
 # Kotak Neo "native_batch" market-data websocket (Kotak ki official developer guide ke hisaab se).
