@@ -1,6 +1,6 @@
-flask>=3.0.0
-gunicorn>=21.2.0
-requests>=2.31.0
-pyotp>=2.9.0
-firebase-admin>=6.5.0
-cryptography>=42.0.0
+flask>=3.0.0,<4
+gunicorn>=21.2.0,<24
+requests>=2.31.0,<3
+pyotp>=2.9.0,<3
+firebase-admin>=6.5.0,<8
+cryptography>=42.0.0,<50
