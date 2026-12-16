@@ -310,6 +310,8 @@ saved_engine = db_get("engine_state", {})
 
 state_lock = threading.Lock()
 runtime = {
+    "profit_lock": None,   # 🚀 Profit Run: target ke baad bacha hua pakka munafa (None = run chalu nahi)
+    "profit_peak": 0.0,
     "auto_armed": bool(saved_engine.get("auto_armed", False)),
     "running": False,
     "status_text": saved_engine.get("status_text", "STOPPED"),
@@ -905,6 +907,7 @@ def risk_agent_run(s, regime):
     sl, tgt, tsl, gap, cn, cm, rx, mo, last_e, spread, strad = base
     exp_cut, slip, vsp = "14:00", 3.0, 4.0
     ml_f = {"TREND": 1.0, "RANGE": 0.6, "MIXED": 0.8}.get(regime, 0.8)  # Max Loss: aapki seema ka kitna hissa
+    pt_f = {"TREND": 1.0, "RANGE": 0.6, "MIXED": 0.8}.get(regime, 0.8)  # Profit Target: sideways me jaldi munafa bacha lo
     cap_pct = {"TREND": 50, "RANGE": 30, "MIXED": 40}.get(regime, 30)  # LIVE: Kotak fund ka kitna % kaam me
     why = [f"bazaar {regime}"]
     intel = runtime["market_intel"]
@@ -963,14 +966,18 @@ def risk_agent_run(s, regime):
     user_ml = abs(float(s.get("daily_max_loss", 500) or 500))
     ml_f = _clamp(ml_f, 0.5, 1.0)  # kabhi aapki seema se zyada nahi, kabhi aadhe se kam nahi
     vals["daily_max_loss"] = round(user_ml * ml_f)
+    user_pt = abs(float(s.get("daily_profit_target", 1500) or 1500))
+    if hm >= "14:00":
+        pt_f *= 0.8  # din ke aakhri ghante me jo mila use bachana
+    vals["daily_profit_target"] = round(user_pt * _clamp(pt_f, 0.5, 1.0))
     if float(runtime.get("realized_pnl") or 0) <= -0.5 * user_ml:
         cap_pct *= 0.7
     vals["live_cap_pct"] = int(_clamp(cap_pct, 20, 50))
-    sig = f"{regime}|" + "|".join(str(vals[k]) for k in RISK_AGENT_KEYS) + f"|{vals['daily_max_loss']}|{vals['live_cap_pct']}"
+    sig = f"{regime}|" + "|".join(str(vals[k]) for k in RISK_AGENT_KEYS) + f"|{vals['daily_max_loss']}|{vals['daily_profit_target']}|{vals['live_cap_pct']}"
     if sig != RISK_AGENT["sig"]:
         with state_lock:
             add_log(f"🛡️ Risk Agent: SL {vals['stop_loss_pct']}% | Target {vals['target_pct']}% | Trail {vals['trailing_sl_pct']}% | "
-                    f"gap {vals['reentry_gap_min']} min | max {vals['max_open_positions']} trade | Max Loss Rs.{vals['daily_max_loss']} | LIVE fund {vals['live_cap_pct']}% (kyon: {'; '.join(why)})", "INFO")
+                    f"gap {vals['reentry_gap_min']} min | max {vals['max_open_positions']} trade | Max Loss Rs.{vals['daily_max_loss']} | Profit Target Rs.{vals['daily_profit_target']} | LIVE fund {vals['live_cap_pct']}% (kyon: {'; '.join(why)})", "INFO")
     RISK_AGENT.update(at=time.time(), regime=regime, vals=vals, why="; ".join(why), sig=sig)
     return vals
 
@@ -984,6 +991,8 @@ def eff_settings(s):
     # Max Loss: Agent sirf aapki likhi seema ke andar ghata sakta hai, badha kabhi nahi
     user_ml = abs(float(s.get("daily_max_loss", 500) or 500))
     m["daily_max_loss"] = min(user_ml, float(RISK_AGENT["vals"].get("daily_max_loss", user_ml)))
+    user_pt = abs(float(s.get("daily_profit_target", 1500) or 1500))
+    m["daily_profit_target"] = min(user_pt, float(RISK_AGENT["vals"].get("daily_profit_target", user_pt)))
     m["_risk_agent"] = True
     return m
 
@@ -2309,24 +2318,48 @@ def monitor_positions_locked(s, brokers, mode):
             continue
 
         profit_pct = ((p["ltp"] - entry) / entry) * 100.0
-        if s.get("breakeven_lock", True):
-            if profit_pct >= 5.0 and float(p["sl_price"]) < entry:
-                p["sl_price"] = round(entry * 1.005, 2)
-                add_log(f"BREAKEVEN LOCK (+0.5%): {p['symbol']} SL -> Rs.{p['sl_price']}", "SUCCESS")
-            if profit_pct >= 10.0 and float(p["sl_price"]) < round(entry * 1.06, 2):
-                p["sl_price"] = round(entry * 1.06, 2)
-                add_log(f"PROFIT LOCK (+6%): {p['symbol']} SL -> Rs.{p['sl_price']}", "SUCCESS")
+        peak_pct = ((float(p["high_ltp"]) - entry) / entry) * 100.0  # trade me ab tak ka sabse ooncha munafa %
+        trend_now = SMART["regime"] == "TREND" and now - SMART["at"] <= 900
 
-        trail_pct = 2.5 if profit_pct >= 15.0 else eff_tsl
-        tsl = round(float(p["high_ltp"]) * (1.0 - trail_pct / 100.0), 2)
-        if tsl > float(p["sl_price"]):
-            p["sl_price"] = tsl
+        def _lock(px, tier, msg):
+            px = round(px, 2)
+            if px > float(p["sl_price"]):
+                p["sl_price"] = px
+                if p.get("lock_tier") != tier:
+                    p["lock_tier"] = tier
+                    add_log(f"{msg}: {p['symbol']} SL -> Rs.{px} (ab tak sabse upar +{round(peak_pct, 1)}%)", "SUCCESS")
+
+        if s.get("breakeven_lock", True):
+            # 1) +5% aate hi SL entry ke upar — ab ye trade nuksaan me band nahi hoga (LIVE me gap/slippage chhod kar)
+            if peak_pct >= 5.0:
+                _lock(entry * 1.005, "BE", "🔒 NO-LOSS LOCK")
+            # 2) Munafa badha to uska hissa pakka: 8%+ par 50%, 15%+ par 60%, target ke paas 70%
+            if peak_pct >= 8.0:
+                keep = 0.5 if peak_pct < 15 else (0.6 if peak_pct < max(15.0, (float(p["target_price"]) / entry - 1) * 100 * 0.9) else 0.7)
+                if not trend_now:
+                    keep = max(keep, 0.75)  # bazaar TREND me nahi — munafa palatne ka khatra, zyada bachao
+                _lock(entry * (1 + peak_pct * keep / 100.0), f"K{int(keep * 100)}",
+                      f"💰 PROFIT LOCK {int(keep * 100)}% munafa pakka")
+
+        # 3) Trailing SL sirf munafe me chalu (pehle entry se hi lagta tha — SL aadha ho jata tha)
+        if peak_pct >= max(5.0, eff_tsl):
+            trail_pct = 2.5 if peak_pct >= 15.0 else eff_tsl
+            tsl = round(float(p["high_ltp"]) * (1.0 - trail_pct / 100.0), 2)
+            if tsl > float(p["sl_price"]):
+                p["sl_price"] = tsl
 
         reason = None
         if p["ltp"] <= float(p["sl_price"]):
             reason = "PROFIT LOCK SL HIT" if float(p["sl_price"]) >= entry else "STOP-LOSS HIT"
-        elif p["ltp"] >= float(p["target_price"]):
-            reason = "MAX TARGET ACHIEVED"
+        elif p["ltp"] >= float(p["target_price"]) and not p.get("run"):
+            if s.get("_risk_agent") and trend_now:
+                # 🚀 Trade Profit Run: target par band nahi — 70% munafa lock karke aage chalne do
+                p["run"] = True
+                _lock(entry + (p["ltp"] - entry) * 0.7, "RUN", "🚀 TRADE PROFIT RUN (TREND) — target ke baad bhi, 70% lock")
+            else:
+                reason = "MAX TARGET ACHIEVED"
+        elif p.get("run") and not trend_now:
+            reason = "PROFIT RUN BOOKED (TREND khatam)"
 
         if reason and now - p.get("exit_failed_ts", 0) < 10:
             reason = None
@@ -2500,6 +2533,7 @@ def rollover_day_locked():
     if runtime["trade_date"] != today:
         runtime["trade_date"] = today
         runtime["realized_pnl"] = 0.0
+        runtime["profit_lock"], runtime["profit_peak"] = None, 0.0
         if runtime["status_text"] in ("TARGET_HIT", "KILL_SWITCH", "MARKET_CLOSED"):
             runtime["status_text"] = "STOPPED"
         add_log(f"Naya trading din ({today}): Realized P&L reset.", "INFO")
@@ -2555,12 +2589,36 @@ def step_engine_locked():
         add_log(f"AUTO-ENGINE STARTED ({mode} MODE).", "SUCCESS")
 
     total_pnl = round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2)
-    if total_pnl >= float(s.get("daily_profit_target", 1500.0)):
-        close_all_locked(mode, brokers, "DAILY TARGET HIT", keep_overnight=True)
-        runtime["running"], runtime["auto_armed"], runtime["status_text"] = False, False, "TARGET_HIT"
-        add_log(f"DAILY TARGET ACHIEVED (Rs.{total_pnl})! Engine stopped.", "SUCCESS")
-        persist_engine_state_locked()
-        return
+    day_tgt = float(s.get("daily_profit_target", 1500.0))
+    # 🚀 Profit Run (sirf Risk Agent AUTO + saaf TREND): target ke baad bhi chalo, par munafa lock karke
+    trend_now = SMART["regime"] == "TREND" and time.time() - SMART["at"] <= 900
+    if runtime.get("profit_lock") is not None:
+        runtime["profit_peak"] = max(float(runtime.get("profit_peak") or 0), total_pnl)
+        runtime["profit_lock"] = max(float(runtime["profit_lock"]), round(runtime["profit_peak"] * 0.7, 2))
+        stop_why = None
+        if total_pnl <= runtime["profit_lock"]:
+            stop_why = f"munafa lock par aaya (Rs.{runtime['profit_lock']}, sabse upar Rs.{runtime['profit_peak']})"
+        elif not trend_now or not s.get("_risk_agent"):
+            stop_why = "TREND khatam / Risk Agent MANUAL"
+        if stop_why:
+            close_all_locked(mode, brokers, "PROFIT RUN BOOKED", keep_overnight=True)
+            runtime["running"], runtime["auto_armed"], runtime["status_text"] = False, False, "TARGET_HIT"
+            add_log(f"🚀 Profit Run band — {stop_why}. Aaj ka munafa Rs.{total_pnl} bacha liya. Engine stopped.", "SUCCESS")
+            runtime["profit_lock"] = None
+            persist_engine_state_locked()
+            return
+    elif total_pnl >= day_tgt:
+        if s.get("_risk_agent") and trend_now:
+            runtime["profit_peak"] = total_pnl
+            runtime["profit_lock"] = round(max(day_tgt * 0.8, total_pnl * 0.7), 2)
+            add_log(f"🚀 Target Rs.{round(day_tgt)} poora! Bazaar TREND hai — Profit Run chalu: Rs.{runtime['profit_lock']} pakka lock, "
+                    f"aage jitna mile (munafa upar jaane par lock bhi upar khiskega, sabse upar ka 70%).", "SUCCESS")
+        else:
+            close_all_locked(mode, brokers, "DAILY TARGET HIT", keep_overnight=True)
+            runtime["running"], runtime["auto_armed"], runtime["status_text"] = False, False, "TARGET_HIT"
+            add_log(f"DAILY TARGET ACHIEVED (Rs.{total_pnl})! Engine stopped.", "SUCCESS")
+            persist_engine_state_locked()
+            return
     if total_pnl <= -abs(float(s.get("daily_max_loss", 500.0))):
         close_all_locked(mode, brokers, "MAX LOSS KILL-SWITCH")
         runtime["running"], runtime["auto_armed"], runtime["status_text"] = False, False, "KILL_SWITCH"
@@ -3142,7 +3200,10 @@ def api_status():
             "feed_age_sec": feed_age,
             "market_intel": runtime["market_intel"],
             "effective_risk": {"sl": eff_sl, "tgt": eff_tgt, "tsl": eff_tsl, "agent": bool(es.get("_risk_agent")),
-                               "max_loss": float(es.get("daily_max_loss", 500)), "max_loss_user": float(s.get("daily_max_loss", 500))},
+                               "max_loss": float(es.get("daily_max_loss", 500)), "max_loss_user": float(s.get("daily_max_loss", 500)),
+                               "profit_tgt": float(es.get("daily_profit_target", 1500)),
+                               "profit_tgt_user": float(s.get("daily_profit_target", 1500)),
+                               "profit_lock": runtime.get("profit_lock"), "profit_peak": runtime.get("profit_peak")},
             "risk_agent": {"on": bool(s.get("risk_agent_on", True)), "active": bool(es.get("_risk_agent")), "regime": RISK_AGENT["regime"],
                            "why": RISK_AGENT["why"], "vals": RISK_AGENT["vals"],
                            "age": int(time.time() - RISK_AGENT["at"]) if RISK_AGENT["at"] else None},
@@ -3656,6 +3717,7 @@ def api_reset():
             runtime["status_text"] = "STOPPED"
         db_set("closed_trades", [])
         persist_engine_state_locked()
+        runtime["profit_lock"], runtime["profit_peak"] = None, 0.0
         add_log("Day reset: P&L, open & closed trade list cleared.", "INFO")
         return jsonify({"status": "OK"})
 
