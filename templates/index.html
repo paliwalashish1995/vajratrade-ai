@@ -41,8 +41,8 @@
   .pos-red { color:var(--red); }
   .muted { color:var(--muted); font-size:12px; }
   .log-box { background:#060a12; border:1px solid var(--border); border-radius:10px; padding:10px; max-height:190px; overflow-y:auto; font-family:monospace; font-size:11px; line-height:1.5; }
-  .nav { position:fixed; bottom:0; left:0; right:0; background:#0b1120; border-top:1px solid var(--border); display:grid; grid-template-columns:repeat(5,1fr); padding:6px 4px 10px; z-index:50; }
-  .nav button { background:none; border:none; color:var(--muted); font-size:11px; font-weight:600; display:flex; flex-direction:column; align-items:center; gap:3px; cursor:pointer; padding:4px 0; }
+  .nav { position:fixed; bottom:0; left:0; right:0; background:#0b1120; border-top:1px solid var(--border); display:grid; grid-template-columns:repeat(6,1fr); padding:6px 2px 10px; z-index:50; }
+  .nav button { background:none; border:none; color:var(--muted); font-size:10px; white-space:nowrap; font-weight:600; display:flex; flex-direction:column; align-items:center; gap:3px; cursor:pointer; padding:4px 0; }
   .nav button.active { color:var(--blue); }
   .nav-ico { font-size:18px; }
   .auth-wrap { position:fixed; inset:0; overflow-y:auto; display:flex; align-items:center; justify-content:center; padding:18px; background:var(--bg); z-index:70; }
@@ -591,7 +591,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.9.6</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.9.8</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -610,12 +610,81 @@
     </div>
   </div>
 
+  <div id="tab-lab" class="wrap hidden">
+    <div class="card" style="border:1px solid #7c3aed;">
+      <div class="card-title"><span>🌙 GIFT NIFTY 24×7 Paper Lab</span><span id="labOnBadge" class="badge badge-r">BAND</span></div>
+      <p class="muted" style="font-size:11px; margin:0 0 8px;">Puri tarah <b>alag</b>: apna GIFT bhav, apne trade, apna P&amp;L. Asli PAPER/LIVE, Home ke trade, Reports, Ledger, Risk Agent aur Market ka GIFT chart — kisi par koi asar nahi. Koi order Kotak ko nahi jata. Option bhav nakli hai: shuru ka bhav + 0.5 × GIFT ka badlav − samay ka ghisav (~1%/ghanta).</p>
+      <div class="grid2">
+        <button id="labOnBtn" class="btn btn-green" onclick="labToggleOn()">▶ Lab chalu karo</button>
+        <button class="btn btn-dark" onclick="labReset()">🧹 Lab reset</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>📡 GIFT NIFTY (asli chaal)</span><span id="labGiftBadge" class="badge badge-a">--</span></div>
+      <div style="display:flex; justify-content:space-between; align-items:baseline;"><b id="labGift" style="font-size:22px;">--</b><span id="labSig" class="badge badge-b">--</span></div>
+      <div id="labSigTxt" class="muted" style="font-size:11px; margin:4px 0 8px;">--</div>
+      <div id="labChart" style="height:220px; border-radius:10px; overflow:hidden; background:#090d16;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>🤖 Lab ke Auto System</span></div>
+      <div class="ag-row"><div class="ag-t"><b>🤖 Trade lena</b><small>AUTO = Lab Agent GIFT ka signal dekh kar khud CALL/PUT le · MANUAL = sirf aap neeche button se lein. Manual button dono me khule</small></div><label class="sw"><input id="labAutoEntry" type="checkbox" onchange="labSaveSw(this,'auto_entry')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🛡️ Risk (SL, Target, gap…)</b><small>AUTO = GIFT ki chaal (TREND/MIXED/RANGE) se khud · MANUAL = neeche aapki value. Max Loss aapki seema — Agent sirf kam kare</small></div><label class="sw"><input id="labRiskAuto" type="checkbox" onchange="labSaveSw(this,'risk_auto')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>📈 Pyramid</b><small>+10% munafa, TREND, signal saath aur pakka munafa naye lot ke SL se zyada → 1 lot aur</small></div><label class="sw"><input id="labPyr" type="checkbox" onchange="labSaveSw(this,'pyramid_on')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🧠 Smart exit</b><small>Signal ulta: munafe me 80% pakka, nuksaan me SL paas · 20 min nuksaan + TREND nahi = SL paas</small></div><label class="sw"><input id="labSmart" type="checkbox" onchange="labSaveSw(this,'smart_exit_on')"><span></span></label></div>
+      <div id="labRiskNow" class="muted" style="font-size:11px; margin-top:6px;">--</div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>✍️ Lab Risk (MANUAL value)</span><span id="labRiskSrc" class="badge badge-g">AUTO</span></div>
+      <div class="grid2">
+        <div><label class="muted" style="font-size:11px;">SL %</label><input id="labSl" type="number" step="0.5" class="lab-r"></div>
+        <div><label class="muted" style="font-size:11px;">Target %</label><input id="labTgt" type="number" step="0.5" class="lab-r"></div>
+        <div><label class="muted" style="font-size:11px;">Ek saath trade</label><input id="labMax" type="number" step="1" class="lab-r"></div>
+        <div><label class="muted" style="font-size:11px;">Gap (min)</label><input id="labCool" type="number" step="1" class="lab-r"></div>
+        <div><label class="muted" style="font-size:11px;">Signal kam se kam %</label><input id="labConf" type="number" step="5" class="lab-r"></div>
+        <div><label class="muted" style="font-size:11px;">Lot</label><input id="labLots" type="number" step="1"></div>
+        <div><label class="muted" style="font-size:11px;">Max Loss ₹ (din)</label><input id="labMaxLoss" type="number" step="500"></div>
+        <div style="display:flex; align-items:flex-end;"><button class="btn btn-blue" style="width:100%;" onclick="labSaveRisk()">💾 Save</button></div>
+      </div>
+      <div id="labRiskMsg" class="muted" style="font-size:11px; margin-top:6px;"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>👆 Lab me khud trade</span><span id="labCool2" class="badge badge-b">--</span></div>
+      <div class="grid2">
+        <button class="btn btn-green" onclick="labTrade('CALL')">🟢 CALL lo</button>
+        <button class="btn btn-red" onclick="labTrade('PUT')">🔴 PUT lo</button>
+      </div>
+      <button class="btn btn-dark" style="width:100%; margin-top:8px;" onclick="labExit('ALL')">⏹ Lab ke sab trade band</button>
+    </div>
+
+    <div class="grid2">
+      <div class="card"><div class="muted" style="font-size:12px;">Lab — aaj</div><b id="labPnlDay" style="font-size:20px;">--</b><div id="labPnlOpen" class="muted" style="font-size:11px;">--</div></div>
+      <div class="card"><div class="muted" style="font-size:12px;">Lab — kul</div><b id="labPnlTot" style="font-size:20px;">--</b><div id="labWin" class="muted" style="font-size:11px;">--</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>📈 Lab ke khule trade</span><span id="labOpenN" class="badge badge-b">0</span></div>
+      <div id="labOpen" class="muted">Koi trade khula nahi.</div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span>✅ Lab ke kate trade</span><span id="labClosedN" class="badge badge-b">0</span></div>
+      <div id="labClosed" class="muted">Abhi koi nahi.</div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span>📜 Lab log</span></div>
+      <div id="labLog" class="log-box">--</div>
+    </div>
+  </div>
+
   <div id="tab-profile" class="wrap hidden">
   <div id="profMain">
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v3.9.6</span>
+        <span id="verBadge" class="badge badge-g">v3.9.8</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -638,7 +707,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v3.9.6</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v3.9.8</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -788,17 +857,18 @@
     <button id="nav-auto" class="active" onclick="switchTab('auto')"><span class="nav-ico">🏠</span>Home</button>
     <button id="nav-watch" onclick="switchTab('watch')"><span class="nav-ico">⭐</span>Watchlist</button>
     <button id="nav-chart" onclick="switchTab('chart')"><span class="nav-ico">📊</span>Market</button>
+    <button id="nav-lab" onclick="switchTab('lab')"><span class="nav-ico">🌙</span>GIFT 24×7</button>
     <button id="nav-tools" onclick="switchTab('tools')"><span class="nav-ico">🧠</span>AI Tools</button>
     <button id="nav-profile" onclick="switchTab('profile')"><span class="nav-ico">👤</span>Profile</button>
   </div>
 </div>
 
 <script>
-const APP_VERSION = "v3.9.6";
+const APP_VERSION = "v3.9.8";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
-const TABS = ["auto", "watch", "chart", "tools", "profile", "risk", "demat"];
-const NAV_TABS = ["auto", "watch", "chart", "tools", "profile"];
+const TABS = ["auto", "watch", "chart", "lab", "tools", "profile", "risk", "demat"];
+const NAV_TABS = ["auto", "watch", "chart", "lab", "tools", "profile"];
 let IDLE_LOCK_MS = 15 * 60 * 1000;
 try { const m = Number(localStorage.getItem("vt_idle_min")); if ([5, 15, 30, 60].includes(m)) IDLE_LOCK_MS = m * 60 * 1000; } catch (e) {}
 let activeTab = "auto";
@@ -1923,6 +1993,7 @@ function switchTab(t, dir=0) {
   window.scrollTo({ top: 0, behavior: "auto" });
   if (t === "profile" && dir === 0 && typeof openProfSection === "function" && profSection) { profSection = null; $("profMain").classList.remove("hidden"); document.querySelectorAll(".psec").forEach(el => el.classList.add("hidden")); }
   if (t === "tools") { setTimeout(loadBtStudy, 200); setTimeout(loadMaster, 300); }
+  if (t === "lab") { setTimeout(loadLab, 50); }
   if (t === "watch") { setTimeout(() => { if (!$("wlStrike").value) wlFillStrike(); loadWatch(); }, 100); }
   if (t === "chart") { renderIndexFetcherCard($("chartSym").value || "NIFTY"); setTimeout(loadChart, 70); setTimeout(refreshAnalyst, 300); setTimeout(loadAlerts, 500); }
 }
@@ -2572,6 +2643,97 @@ document.addEventListener("click", async e => {
 addCopyButtons();
 setupSwipeNavigation();
 initAuth();
+
+// ================= 🌙 GIFT 24×7 Paper Lab (apna alag API /api/lab — Home/PAPER/LIVE se koi lena-dena nahi)
+let labChartObj = null, labSeries = null, labData = null, labCandleAt = 0, labBusy = false;
+const LAB_TIER = { BE: "🔒 No-Loss", K50: "💰 50% pakka", K60: "💰 60% pakka", K70: "💰 70% pakka", K75: "💰 75% pakka", SX: "🧠 Smart 80%", SXL: "🧠 Jaldi exit", STALE: "🧠 Ruka trade", RUN: "🚀 Profit Run" };
+async function loadLab() {
+  if (labBusy) return; labBusy = true;
+  try {
+    const wantC = !labChartObj || Date.now() - labCandleAt > 30000;
+    const r = await api("/api/lab" + (wantC ? "?c=1" : ""));
+    if (!r.ok) return;
+    labData = r.data; renderLab(r.data);
+    if (wantC && r.data.candles) { labCandleAt = Date.now(); drawLabChart(r.data); }
+  } finally { labBusy = false; }
+}
+function drawLabChart(d) {
+  const el = $("labChart");
+  if (!el || typeof LightweightCharts === "undefined") { if (el) el.innerHTML = '<div class="muted" style="padding:20px;">Chart library load nahi hui</div>'; return; }
+  if (!labChartObj) {
+    labChartObj = LightweightCharts.createChart(el, { autoSize: true, layout: { background: { color: "#090d16" }, textColor: "#9ca3af" },
+      grid: { vertLines: { color: "#1f2937" }, horzLines: { color: "#1f2937" } }, timeScale: { timeVisible: true, secondsVisible: false } });
+    labSeries = labChartObj.addCandlestickSeries({ upColor: "#10b981", downColor: "#ef4444", borderVisible: false, wickUpColor: "#10b981", wickDownColor: "#ef4444" });
+  }
+  const IST = 19800;
+  const c = (d.candles || []).map(x => ({ ...x, time: x.time + IST }));
+  if (!c.length) { el.title = "GIFT ka data jama ho raha hai"; return; }
+  labSeries.setData(c);
+  const t0 = c[0].time, mk = [];
+  (d.pos || []).forEach(p => { const t = Math.floor(p.open_ts / 60) * 60 + IST; if (t >= t0) mk.push({ time: t, position: p.side === "CALL" ? "belowBar" : "aboveBar", color: p.side === "CALL" ? "#10b981" : "#ef4444", shape: p.side === "CALL" ? "arrowUp" : "arrowDown", text: p.parent ? "+1" : p.side }); });
+  (d.closed || []).forEach(p => { const t = Math.floor(p.exit_ts / 60) * 60 + IST; if (t >= t0) mk.push({ time: t, position: "inBar", color: p.pnl >= 0 ? "#22c55e" : "#f97316", shape: "circle", text: (p.pnl >= 0 ? "+" : "") + Math.round(p.pnl) }); });
+  mk.sort((a, b) => a.time - b.time);
+  try { labSeries.setMarkers(mk); } catch (e) {}
+}
+function renderLab(d) {
+  const s = d.set || {}, g = d.gift || {}, sg = d.sig || {}, rk = d.risk || {}, pn = d.pnl || {};
+  $("labOnBadge").textContent = s.on ? "CHALU" : "BAND"; $("labOnBadge").className = "badge " + (s.on ? "badge-g" : "badge-r");
+  $("labOnBtn").textContent = s.on ? "⏸ Lab band karo" : "▶ Lab chalu karo"; $("labOnBtn").className = "btn " + (s.on ? "btn-red" : "btn-green");
+  $("labGift").textContent = g.ltp ? Number(g.ltp).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "--";
+  const fresh = g.ltp && g.age !== null && g.age < 90;
+  $("labGiftBadge").textContent = !fresh ? "Bhav nahi (" + (g.msg || "--") + ")" : (g.moving ? "LIVE • " + g.age + "s" : "Ruka (session band?)");
+  $("labGiftBadge").className = "badge " + (!fresh ? "badge-r" : (g.moving ? "badge-g" : "badge-a"));
+  $("labSig").textContent = sg.dir === "BULL" ? "🟢 BULL " + sg.conf + "%" : sg.dir === "BEAR" ? "🔴 BEAR " + sg.conf + "%" : "⏸ WAIT";
+  $("labSig").className = "badge " + (sg.dir === "BULL" ? "badge-g" : sg.dir === "BEAR" ? "badge-r" : "badge-a");
+  $("labSigTxt").textContent = sg.note || `5 min: ${sg.m5 >= 0 ? "+" : ""}${sg.m5}% • 15 min: ${sg.m15 >= 0 ? "+" : ""}${sg.m15}% • 30 min daayra: ${sg.rng30}% • ${sg.regime}${sg.trend ? " (TREND)" : ""}`;
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#tab-lab .grid2 input")) {} else {
+    $("labAutoEntry").checked = !!s.auto_entry; $("labRiskAuto").checked = !!s.risk_auto; $("labPyr").checked = !!s.pyramid_on; $("labSmart").checked = !!s.smart_exit_on;
+    $("labSl").value = s.sl_pct; $("labTgt").value = s.target_pct; $("labMax").value = s.max_open; $("labCool").value = s.cool_min;
+    $("labConf").value = s.min_conf; $("labLots").value = s.lots; $("labMaxLoss").value = s.max_loss;
+  }
+  document.querySelectorAll("#tab-lab .lab-r").forEach(i => { i.disabled = !!s.risk_auto; i.style.opacity = s.risk_auto ? 0.5 : 1; });
+  $("labRiskSrc").textContent = s.risk_auto ? "AUTO (box band)" : "MANUAL"; $("labRiskSrc").className = "badge " + (s.risk_auto ? "badge-g" : "badge-a");
+  $("labRiskNow").innerHTML = `<b>Abhi chal raha (${rk.src}${rk.regime ? " • " + rk.regime : ""}):</b> SL ${rk.sl_pct}% • Target ${rk.target_pct}% • Ek saath ${rk.max_open} • Gap ${rk.cool_min} min • Signal ≥${rk.min_conf}% • Max Loss ₹${rk.max_loss}` +
+    (d.halt ? ' <span class="pos-red">• 🛑 Aaj Max Loss poori — AUTO band</span>' : "") + (!s.on ? ' <span class="pos-red">• Lab BAND — AUTO trade nahi lega</span>' : "");
+  $("labCool2").textContent = d.cool_left > 0 ? "Gap: " + Math.ceil(d.cool_left / 60) + " min" : "Taiyar";
+  const col = v => (v >= 0 ? "pos-green" : "pos-red");
+  $("labPnlDay").textContent = inr(pn.day); $("labPnlDay").className = col(pn.day);
+  $("labPnlOpen").textContent = "Khule trade: " + inr(pn.open);
+  $("labPnlTot").textContent = inr(pn.total); $("labPnlTot").className = col(pn.total);
+  $("labWin").textContent = `Jeet ${pn.wins} • Haar ${pn.losses}${pn.rate !== null ? " • " + pn.rate + "%" : ""}`;
+  const pos = d.pos || [];
+  $("labOpenN").textContent = pos.length;
+  setHtmlIfChanged("labOpen", pos.length ? pos.map(p => `<div class="row-item" style="cursor:default;"><div style="font-size:12px;">
+      <b>${esc(p.sym)}</b> x${p.qty} <span class="badge ${p.side === "CALL" ? "badge-g" : "badge-r"}">${p.side}</span> <span class="badge badge-b">${p.src === "AUTO" ? "🤖 AUTO" : "👆 MANUAL"}</span>${p.parent ? ' <span class="badge badge-a">📈 +1 lot</span>' : ""}${p.tier && LAB_TIER[p.tier] ? ` <span class="badge badge-a">${LAB_TIER[p.tier]}</span>` : ""}<br>
+      Entry ₹${money(p.entry)} | LTP ₹${money(p.ltp)} | ${p.open_time}<br>SL ₹${money(p.sl)} | Tgt ₹${money(p.target)}<br><span class="muted">${esc(p.why)}</span></div>
+      <div style="text-align:right;"><b class="${col(p.pnl)}">${inr(p.pnl)}</b><br><span class="${col(p.pnl_pct)}" style="font-size:11px;">${p.pnl_pct >= 0 ? "+" : ""}${p.pnl_pct}%</span><br>
+      <button class="btn btn-red btn-sm" style="margin-top:4px;" onclick="labExit('${esc(p.id)}')">Exit</button></div></div>`).join("") : "Koi trade khula nahi.");
+  const cl = d.closed || [];
+  $("labClosedN").textContent = cl.length;
+  setHtmlIfChanged("labClosed", cl.length ? cl.map(p => `<div class="row-item" style="cursor:default;"><div style="font-size:12px;"><b>${esc(p.sym)}</b> x${p.qty} <span class="badge ${p.side === "CALL" ? "badge-g" : "badge-r"}">${p.side}</span> ${p.src === "AUTO" ? "🤖" : "👆"}${p.pyr ? " 📈" : ""}<br>
+      ₹${money(p.entry)} → ₹${money(p.exit)} • ${p.open_time}–${p.exit_time}<br><span class="muted">${esc(p.reason)} • kharcha ₹${money(p.charges)}</span></div>
+      <b class="${col(p.pnl)}">${inr(p.pnl)}</b></div>`).join("") : "Abhi koi nahi.");
+  setHtmlIfChanged("labLog", (d.logs || []).map(l => `<div class="${l.l === "SUCCESS" ? "pos-green" : (l.l === "ERROR" || l.l === "WARN") ? "pos-red" : ""}">[${l.t}] ${esc(l.m)}</div>`).join("") || "--");
+}
+async function labPost(url, body) {
+  const r = await api(url, "POST", body || {});
+  if (!r.ok) showToast("❌ " + ((r.data && r.data.error) || "Nahi hua"));
+  await loadLab();
+  return r.ok;
+}
+function labToggleOn() { if (labData) labPost("/api/lab/settings", { on: !labData.set.on }).then(ok => ok && showToast(labData.set.on ? "🌙 Lab chalu" : "Lab band")); }
+async function labSaveSw(el, key) { const ok = await labPost("/api/lab/settings", { [key]: el.checked }); if (!ok) el.checked = !el.checked; else showToast("✅ Save: " + (el.checked ? "AUTO" : "MANUAL")); }
+async function labSaveRisk() {
+  const b = { lots: $("labLots").value, max_loss: $("labMaxLoss").value };
+  if (labData && !labData.set.risk_auto) Object.assign(b, { sl_pct: $("labSl").value, target_pct: $("labTgt").value, max_open: $("labMax").value, cool_min: $("labCool").value, min_conf: $("labConf").value });
+  const ok = await labPost("/api/lab/settings", b);
+  setText("labRiskMsg", ok ? "✅ Save ho gaya" : "❌ Save nahi hua");
+}
+function labTrade(side) { labPost("/api/lab/trade", { side }).then(ok => ok && showToast("🌙 Lab " + side + " liya")); }
+function labExit(id) { if (id === "ALL" && !confirmLab()) return; labPost("/api/lab/exit", { id }); }
+function confirmLab() { return (labData && (labData.pos || []).length) ? true : (showToast("Lab me koi trade khula nahi"), false); }
+function labReset() { if (window.confirm("Lab ke sab trade aur P&L saaf karein? (Setting waisi rahegi. Asli app par koi asar nahi)")) labPost("/api/lab/reset"); }
+setInterval(() => { if (appVisible && !document.hidden && activeTab === "lab") loadLab(); }, 5000);
 </script>
 </body>
 </html>
