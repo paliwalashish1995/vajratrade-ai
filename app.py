@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.8.2"
+APP_VERSION = "v3.9.0"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -244,6 +244,8 @@ DEFAULT_SETTINGS = {
     "market_open": "09:15",
     "market_close": "15:15",
     "daily_capital": 5000.0,
+    "live_cap_limit": 0.0,
+    "live_cap_auto": True,
     "daily_profit_target": 1500.0,
     "daily_max_loss": 500.0,
     "stop_loss_pct": 6.0,
@@ -257,6 +259,10 @@ DEFAULT_SETTINGS = {
     "reentry_gap_min": 5,
     "strategy_mode": "ANALYST",
     "bt_agent_on": True,
+    "risk_agent_on": True,
+    "budget_strike": True,
+    "master_auto_on": True,
+    "master_auto_apply": False,
     "brokerage_mis": 0.0,
     "brokerage_nrml": 20.0,
     "vix_spike_pct": 4.0,
@@ -740,6 +746,8 @@ def get_effective_risk(s):
     sl = float(s.get("stop_loss_pct", 6.0))
     tgt = float(s.get("target_pct", 18.0))
     tsl = float(s.get("trailing_sl_pct", 3.0))
+    if s.get("_risk_agent"):
+        return sl, tgt, tsl  # Risk Agent ne bazaar dekh kar pehle hi tay kiya (VIX bhi shamil)
     if not s.get("ai_dynamic_risk", True):
         return sl, tgt, tsl
     vix = runtime["market_intel"].get("india_vix") or 14.0
@@ -873,6 +881,138 @@ def alert_loop():
                 db_set("alerts", alerts)
         except Exception as e:
             print(f"Alert loop error: {e}")
+
+
+# ================================================================ RISK AGENT (bazaar ke hisaab se risk settings AUTO)
+RISK_AGENT = {"at": 0.0, "regime": "--", "vals": {}, "why": "Abhi tay nahi hua (market khulne par har 2 min)", "sig": ""}
+RISK_AGENT_KEYS = ("stop_loss_pct", "target_pct", "trailing_sl_pct", "reentry_gap_min", "cool_losses", "cool_minutes",
+                   "range_exhaust_pct", "max_open_positions", "last_entry", "expiry_cutoff", "max_spread_pct",
+                   "max_slip_pct", "vix_spike_pct", "straddle_decay_pct")
+
+
+def _clamp(v, lo, hi):
+    return max(lo, min(hi, v))
+
+
+def risk_agent_run(s, regime):
+    """Smart AUTO ki bazaar-halat + VIX + samay + aapke apne trade dekh kar saari trading settings tay karna.
+    Paise wali seema (Capital, Max Loss, Profit Target), PAPER/LIVE, brokerage aur market ka samay kabhi nahi chhuta.
+    PAPER aur LIVE dono me ek jaisa chalta hai."""
+    #          sl  tgt tsl gap cn  cm  rx  mo aakhri   spread straddle
+    base = {"TREND": (8, 20, 4, 5, 2, 30, 90, 2, "14:45", 3.0, 18),
+            "RANGE": (6, 12, 3, 10, 2, 45, 80, 1, "14:15", 2.5, 12),
+            "MIXED": (7, 15, 3, 8, 2, 45, 85, 2, "14:30", 3.0, 15)}.get(regime, (8, 16, 3, 5, 2, 45, 85, 2, "14:30", 3.0, 15))
+    sl, tgt, tsl, gap, cn, cm, rx, mo, last_e, spread, strad = base
+    exp_cut, slip, vsp = "14:00", 3.0, 4.0
+    ml_f = {"TREND": 1.0, "RANGE": 0.6, "MIXED": 0.8}.get(regime, 0.8)  # Max Loss: aapki seema ka kitna hissa
+    cap_pct = {"TREND": 50, "RANGE": 30, "MIXED": 40}.get(regime, 30)  # LIVE: Kotak fund ka kitna % kaam me
+    why = [f"bazaar {regime}"]
+    intel = runtime["market_intel"]
+    vix = float(intel.get("india_vix") or 0) or None
+    if (vix and vix >= 18) or intel.get("sentiment") == "HIGH_RISK":
+        sl, tgt, gap, cn, mo = sl + 2, tgt + 4, gap + 5, 1, 1
+        last_e, exp_cut, spread, slip, vsp = min(last_e, "14:00"), "13:30", 4.0, 4.0, 6.0
+        ml_f *= 0.7
+        cap_pct *= 0.7
+        why.append(f"VIX uncha ({vix}) — SL dheela, 1 trade, 1 nuksaan par rok, 2 baje tak entry")
+    elif vix and vix <= 12:
+        tgt, vsp = tgt - 2, 3.0
+        why.append(f"VIX kam ({vix}) — chhota target")
+    hm = now_ist().strftime("%H:%M")
+    late_cap = False
+    if hm >= "14:00":
+        late_cap = True
+        why.append("2 baje ke baad — chhota target (theta)")
+    elif hm >= "12:00" and any(expiry_today(x) for x in ANALYST_IDX):
+        late_cap = True
+        why.append("expiry din — chhota target")
+    led = db_get("trade_ledger", None) or []
+    days = sorted({r.get("d") for r in led if r.get("d")})[-5:]
+    rows = [r for r in led if r.get("d") in days]
+    if len(rows) >= 4:
+        hits = len([r for r in rows if "STOP-LOSS" in str(r.get("why", "")).upper()])
+        if hits / len(rows) >= 0.6:
+            sl += 2
+            why.append(f"pichhle {len(rows)} me {hits} trade SL par kate — SL thoda dheela")
+    ml = abs(float(s.get("daily_max_loss", 500) or 500))
+    if float(runtime.get("realized_pnl") or 0) <= -0.5 * ml:
+        mo, gap = 1, gap + 10
+        why.append("aaj ka nuksaan Max Loss ka aadha — dheere (1 trade, lamba gap)")
+    sl = round(_clamp(sl, 5, 12), 1)
+    tgt = max(_clamp(tgt, 10, 30), sl * 1.5)  # munafa hamesha nuksaan ka kam se kam 1.5 guna
+    if late_cap:
+        # Sabse aakhir me: dopahar/expiry me target max 12%, aur 1.5 guna bana rahe isliye SL max 8%
+        sl = min(sl, 8.0)
+        tgt = 12.0
+    vals = {
+        "stop_loss_pct": sl,
+        "target_pct": round(tgt, 1),
+        "trailing_sl_pct": round(_clamp(tsl, 2, 6), 1),
+        "reentry_gap_min": int(_clamp(gap, 3, 30)),
+        "cool_losses": int(_clamp(cn, 1, 3)),
+        "cool_minutes": int(_clamp(cm, 15, 90)),
+        "range_exhaust_pct": int(rx),
+        "max_open_positions": int(_clamp(mo, 1, 2)),
+        "last_entry": last_e,
+        "expiry_cutoff": exp_cut,
+        "max_spread_pct": spread,
+        "max_slip_pct": slip,
+        "vix_spike_pct": vsp,
+        "straddle_decay_pct": strad,
+    }
+    user_ml = abs(float(s.get("daily_max_loss", 500) or 500))
+    ml_f = _clamp(ml_f, 0.5, 1.0)  # kabhi aapki seema se zyada nahi, kabhi aadhe se kam nahi
+    vals["daily_max_loss"] = round(user_ml * ml_f)
+    if float(runtime.get("realized_pnl") or 0) <= -0.5 * user_ml:
+        cap_pct *= 0.7
+    vals["live_cap_pct"] = int(_clamp(cap_pct, 20, 50))
+    sig = f"{regime}|" + "|".join(str(vals[k]) for k in RISK_AGENT_KEYS) + f"|{vals['daily_max_loss']}|{vals['live_cap_pct']}"
+    if sig != RISK_AGENT["sig"]:
+        with state_lock:
+            add_log(f"🛡️ Risk Agent: SL {vals['stop_loss_pct']}% | Target {vals['target_pct']}% | Trail {vals['trailing_sl_pct']}% | "
+                    f"gap {vals['reentry_gap_min']} min | max {vals['max_open_positions']} trade | Max Loss Rs.{vals['daily_max_loss']} | LIVE fund {vals['live_cap_pct']}% (kyon: {'; '.join(why)})", "INFO")
+    RISK_AGENT.update(at=time.time(), regime=regime, vals=vals, why="; ".join(why), sig=sig)
+    return vals
+
+
+def eff_settings(s):
+    """Risk Agent ON + taaza faisla (10 min ke andar) = uski values; warna aapki manual values."""
+    if not s.get("risk_agent_on", True) or not RISK_AGENT["vals"] or time.time() - RISK_AGENT["at"] > 600:
+        return s
+    m = dict(s)
+    m.update(RISK_AGENT["vals"])
+    # Max Loss: Agent sirf aapki likhi seema ke andar ghata sakta hai, badha kabhi nahi
+    user_ml = abs(float(s.get("daily_max_loss", 500) or 500))
+    m["daily_max_loss"] = min(user_ml, float(RISK_AGENT["vals"].get("daily_max_loss", user_ml)))
+    m["_risk_agent"] = True
+    return m
+
+
+def master_auto_apply(rep):
+    """Master Agent ke high/med sujhav khud lagana — sirf surakshit keys; LIVE/PAPER kabhi nahi badalta, Max Loss sirf ghata sakta."""
+    done, skipped = [], []
+    with state_lock:
+        cur = db_get("settings", DEFAULT_SETTINGS)
+        for f in rep.get("findings", []):
+            d = dict(f.get("apply") or {})
+            if cur.get("risk_agent_on", True):
+                agent_keys = [k for k in d if k in RISK_AGENT_KEYS]
+                if agent_keys:
+                    skipped.append(f.get("label") or ",".join(agent_keys))
+                    for k in agent_keys:
+                        d.pop(k)
+            if not d or f.get("lvl") not in ("high", "med") or "mode" in d or any(k not in _MASTER_APPLY_OK for k in d):
+                continue
+            if "daily_max_loss" in d and float(d["daily_max_loss"]) > float(cur.get("daily_max_loss", 500)):
+                continue
+            cur.update(d)
+            done.append(f.get("label") or ", ".join(f"{k}={v}" for k, v in d.items()))
+        if done:
+            db_set("settings", cur)
+            add_log("🧠 Master Agent (AUTO apply): " + " | ".join(done) + " — Risk tab me kabhi bhi badal sakte hain.", "SUCCESS")
+        if skipped:
+            add_log("🧠 Master Agent: " + " | ".join(skipped) + " — nahi lagaya, kyunki ye Risk Agent (AUTO) chala raha hai.", "INFO")
+    return done
 
 
 # ================================================================ MASTER AGENT (sab agent ka saar + sudhar ke sujhav)
@@ -1324,18 +1464,27 @@ def smart_loop():
                     and time.time() - TODAY_LIVE["at"] > 900:
                 today_live_run()
             hm_now = now_ist().strftime("%H:%M")
-            if "15:35" <= hm_now < "16:30" and (db_get("master_review", {}) or {}).get("day") != now_ist().strftime("%Y-%m-%d"):
+            if s.get("master_auto_on", True) and "15:35" <= hm_now < "16:30" \
+                    and (db_get("master_review", {}) or {}).get("day") != now_ist().strftime("%Y-%m-%d"):
                 rep = master_review()
                 rep["day"] = now_ist().strftime("%Y-%m-%d")
                 db_set("master_review", rep)
                 with state_lock:
                     add_log(f"🧠 Master Agent: aaj ki review taiyar — {len(rep['findings'])} sujhav (AI Tools tab me dekhein).", "INFO")
-            if str(s.get("strategy_mode")) == "AUTO" and is_market_session(s)[0]:
+                if s.get("master_auto_apply", False):
+                    master_auto_apply(rep)
+            smart_on = str(s.get("strategy_mode")) == "AUTO"
+            if (smart_on or s.get("risk_agent_on", True)) and is_market_session(s)[0]:
                 st, rg, why = smart_decide()
-                if st != SMART["strategy"] or rg != SMART["regime"]:
+                if smart_on and (st != SMART["strategy"] or rg != SMART["regime"]):
                     with state_lock:
                         add_log(f"🧠 Smart AUTO: bazaar {rg} → {STRATEGIES.get(st, 'WAIT — trade nahi').split(' (')[0].split(' —')[0]} ({why})", "INFO")
                 SMART.update(strategy=st, regime=rg, why=why, at=time.time())
+                if s.get("risk_agent_on", True):
+                    try:
+                        risk_agent_run(s, rg)
+                    except Exception as e:
+                        RISK_AGENT.update(why=f"Risk Agent error: {type(e).__name__} — aapki manual values lag rahi hain")
         except Exception as e:
             SMART.update(why=f"Smart error: {type(e).__name__}")
         time.sleep(120)
@@ -1787,6 +1936,8 @@ def analyst_loop():
                     try:
                         fr = fn(decrypt_broker(kb[0]))
                         FUNDS.update(net=fr.get("net"), msg=fr.get("msg", "--"))
+                        if fr.get("net") is not None:
+                            FUNDS["ok_at"] = now
                     except Exception as e:
                         FUNDS["msg"] = f"Fund check error: {type(e).__name__}"
             if is_open and now - last_snap > 900:
@@ -2073,7 +2224,7 @@ def _cooling_update(p):
     if p.get("strategy") == "Manual Order":
         return
     runtime["last_exit_ts"] = time.time()
-    s = db_get("settings", DEFAULT_SETTINGS)
+    s = eff_settings(db_get("settings", DEFAULT_SETTINGS))
     if float(p.get("pnl", 0)) < 0:
         runtime["sl_streak"] = int(runtime.get("sl_streak", 0)) + 1
         if runtime["sl_streak"] >= int(s.get("cool_losses", 2)):
@@ -2213,7 +2364,66 @@ def _no_contract_msg(symbol):
     return f"{symbol} ka contract Kotak scrip list me nahi mila (scrip: {SCRIP_STATUS.get('msg', '--')}). Ye screenshot Claude ko bhejein."
 
 
+def _otm_symbol(symbol, k):
+    """'NIFTY 25800 PE' -> k strike OTM (CE upar, PE neeche)."""
+    try:
+        sym, strike, side = symbol.split()
+        st = STEP_MAP.get(sym, 50)
+        return f"{sym} {int(strike) + (st * k if side == 'CE' else -st * k)} {side}"
+    except Exception:
+        return None
+
+
+BUDGET_MIN_PREMIUM = 20.0  # isse sasta option = lottery, nahi lenge
+
+
+def trade_capital(s, mode):
+    """PAPER: Risk tab ka Capital. LIVE: Kotak ka asli fund (aapki 'LIVE max' seema ke andar, 0 = poora fund).
+    LIVE me fund pata na ho to None (order nahi)."""
+    if mode != "LIVE":
+        return max(1000.0, float(s.get("daily_capital", 5000.0))), None
+    net = FUNDS.get("net")
+    if net is None or time.time() - float(FUNDS.get("ok_at", 0)) > 900:
+        return None, "LIVE order roka: Kotak ka fund abhi pata nahi (har 5 min jaanch hoti hai). Demat ON + Test Login dekhein."
+    cap = float(net)
+    if s.get("live_cap_auto", True):
+        # AUTO: Risk Agent bazaar dekh kar fund ka 20-50% tay karta hai; uska taaza faisla na ho to 30%
+        fresh = RISK_AGENT["vals"] and time.time() - RISK_AGENT["at"] <= 600
+        pct = float(RISK_AGENT["vals"].get("live_cap_pct", 30)) if fresh else 30.0
+        return cap * pct / 100.0, None
+    lim = float(s.get("live_cap_limit", 0) or 0)
+    if lim > 0:
+        cap = min(cap, lim)
+    return cap, None
+
+
 def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
+    plan, err = _build_entry_one(s, brokers, mode, symbol, qty, auto_lot)
+    if err and auto_lot and s.get("budget_strike", True) and "capital Rs." in err:
+        sym0 = symbol.split()[0]
+        steps = (1,) if expiry_today(sym0) else (1, 2)  # expiry din: door ka OTM bahut tez pighalta — sirf 1 strike
+        for k in steps:
+            alt = _otm_symbol(symbol, k)
+            if not alt:
+                break
+            p2, e2 = _build_entry_one(s, brokers, mode, alt, qty, auto_lot)
+            if p2 and p2["entry"] >= BUDGET_MIN_PREMIUM:
+                p2["symbol"], p2["note"] = alt, f"capital ke hisaab se {k} strike OTM ({symbol.split()[1]} ki jagah)"
+                return p2, None
+            if p2 or (e2 and "capital Rs." not in e2):
+                break  # sasta par lottery jaisa, ya koi aur rukawat — aage nahi
+        try:
+            need = re.search(r"= ?Rs\.(\d+)|Rs\.(\d+) capital", err)
+            need = (need.group(1) or need.group(2)) if need else "?"
+        except Exception:
+            need = "?"
+        cap = round(trade_capital(s, mode)[0] or 0)
+        err = (f"💰 {symbol}: ATM ka 1 lot ~Rs.{need}, capital Rs.{cap}. "
+               f"{len(steps)} strike OTM tak bhi fit/surakshit (Rs.{int(BUDGET_MIN_PREMIUM)}+ bhav) nahi mila — trade chhoda.")
+    return plan, err
+
+
+def _build_entry_one(s, brokers, mode, symbol, qty, auto_lot=False):
     info = None
     if mode == "LIVE":
         info = live_contract(symbol)
@@ -2227,9 +2437,11 @@ def build_entry(s, brokers, mode, symbol, qty, auto_lot=False):
         if not ltp:
             return None, "LIVE order roka: broker se asli option price nahi mila (broker_engine me get_ltp chahiye)."
         entry = ltp
-        cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
+        cap, cerr = trade_capital(s, "LIVE")
+        if cerr:
+            return None, cerr
         if entry * qty > cap:
-            return None, f"LIVE order roka: Rs.{round(entry * qty)} capital Rs.{round(cap)} se zyada hai."
+            return None, f"LIVE order roka: Rs.{round(entry * qty)} capital Rs.{round(cap)} se zyada hai (Kotak fund / LIVE seema)."
         err = _spread_block(s, brokers, symbol)
         if err:
             return None, "LIVE order roka: " + err
@@ -2284,7 +2496,7 @@ def rollover_day_locked():
 def step_engine_locked():
     runtime["last_tick_ts"] = time.time()
     rollover_day_locked()
-    s = db_get("settings", DEFAULT_SETTINGS)
+    s = eff_settings(db_get("settings", DEFAULT_SETTINGS))
     brokers = db_get("brokers", DEFAULT_BROKERS)
     mode = s.get("mode", "PAPER")
 
@@ -2357,7 +2569,8 @@ def step_engine_locked():
     runtime["tick_counter"] += 1
     now_ts = time.time()
     max_open = int(s.get("max_open_positions", 2))
-    if (now_ts - runtime.get("last_entry_ts", 0.0)) < 25.0 or len(runtime["open_positions"]) >= max_open:
+    auto_open = [p for p in runtime["open_positions"] if p.get("strategy") != "Manual Order"]  # aapke manual trade alag gine
+    if (now_ts - runtime.get("last_entry_ts", 0.0)) < 25.0 or len(auto_open) >= max_open:
         return
     if time.time() - runtime.get("last_market_fetch_ts", 0.0) > 90:
         if runtime["tick_counter"] % 30 == 0:
@@ -2407,7 +2620,12 @@ def step_engine_locked():
         if not pick:
             if now_ts - runtime.get("analyst_wait_log", 0) > 300:
                 runtime["analyst_wait_log"] = now_ts
-                add_log("Super Analyst: abhi koi saaf signal nahi (sab WAIT) — trade nahi liya.", "INFO")
+                sm = SMART["strategy"] if str(s.get("strategy_mode")) == "AUTO" and time.time() - SMART["at"] <= 600 else ""
+                if sm and not sm.startswith("ANALYST"):
+                    nm = STRATEGIES.get(sm, "WAIT — trade nahi").split(" (")[0].split(" —")[0] if sm != "WAIT" else "WAIT"
+                    add_log(f"Smart AUTO ({nm}): abhi is strategy ka signal nahi — trade nahi liya.", "INFO")
+                else:
+                    add_log("Super Analyst: abhi koi saaf signal nahi (sab WAIT) — trade nahi liya.", "INFO")
             runtime["last_entry_ts"] = now_ts
             return
         symbol, lot, strat_name, opt_side, why = pick
@@ -2426,6 +2644,9 @@ def step_engine_locked():
         add_log(err, "WARN")
         return
     lot = plan["qty"]
+    if plan.get("symbol"):
+        symbol = plan["symbol"]
+        why = f"{why} | 💰 {plan.get('note', '')}"
     acc_tag, ok = dispatch_order(mode, brokers, symbol, "BUY", lot, plan["entry"], product="MIS")
     runtime["last_entry_ts"] = now_ts
     if not ok:
@@ -2873,7 +3094,8 @@ def api_status():
         s = db_get("settings", DEFAULT_SETTINGS)
         brokers = db_get("brokers", DEFAULT_BROKERS)
         closed_all = db_get("closed_trades", [])
-        eff_sl, eff_tgt, eff_tsl = get_effective_risk(s)
+        es = eff_settings(s)
+        eff_sl, eff_tgt, eff_tsl = get_effective_risk(es)
         kotak_active = any(
             b.get("trade_permission") and str(b.get("broker_type", "")).upper() == "KOTAK_NEO"
             for b in brokers
@@ -2903,7 +3125,11 @@ def api_status():
             "market_source": runtime.get("market_source", "LIVE"),
             "feed_age_sec": feed_age,
             "market_intel": runtime["market_intel"],
-            "effective_risk": {"sl": eff_sl, "tgt": eff_tgt, "tsl": eff_tsl},
+            "effective_risk": {"sl": eff_sl, "tgt": eff_tgt, "tsl": eff_tsl, "agent": bool(es.get("_risk_agent")),
+                               "max_loss": float(es.get("daily_max_loss", 500)), "max_loss_user": float(s.get("daily_max_loss", 500))},
+            "risk_agent": {"on": bool(s.get("risk_agent_on", True)), "active": bool(es.get("_risk_agent")), "regime": RISK_AGENT["regime"],
+                           "why": RISK_AGENT["why"], "vals": RISK_AGENT["vals"],
+                           "age": int(time.time() - RISK_AGENT["at"]) if RISK_AGENT["at"] else None},
             "settings": s,
             "brokers": [public_broker(b) for b in brokers],
             "encryption": "ON" if _fernet else "OFF (requirements.txt me cryptography daalein)",
@@ -2918,7 +3144,9 @@ def api_status():
                           "stage": FEED_DIAG.get("stage"), "restarts": FEED_DIAG.get("restarts", 0)},
             "market_open": is_market_session(s)[0],
             "pcr": (ANALYST["idx"].get("NIFTY") or {}).get("pcr"),
-            "funds": {"net": FUNDS.get("net"), "msg": FUNDS.get("msg")},
+            "funds": {"net": FUNDS.get("net"), "msg": FUNDS.get("msg"),
+                      "live_cap": (trade_capital(s, "LIVE")[0] if FUNDS.get("net") is not None else None),
+                      "fresh": FUNDS.get("net") is not None and time.time() - float(FUNDS.get("ok_at", 0)) < 900},
             "nifty_frozen_sec": int(min(price_frozen_secs("NIFTY"), 999999)),
             "gift": {"ltp": GIFT["ltp"], "pct": GIFT["pct"], "chg": GIFT["chg"], "ts": GIFT["ts"], "msg": GIFT["msg"],
                      "fresh": bool(GIFT["ltp"]) and time.time() - GIFT["at"] < 1200},
@@ -3419,6 +3647,7 @@ def api_reset():
 _HM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _NUM_RULES = {
     "daily_capital": (1000, 10000000),
+    "live_cap_limit": (0, 100000000),
     "daily_profit_target": (1, 10000000),
     "daily_max_loss": (1, 10000000),
     "stop_loss_pct": (0.5, 50),
@@ -3436,7 +3665,8 @@ _NUM_RULES = {
     "vix_spike_pct": (1, 50),
     "straddle_decay_pct": (3, 80),
 }
-_BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode", "bt_agent_on")
+_BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode", "bt_agent_on",
+              "risk_agent_on", "budget_strike", "master_auto_on", "master_auto_apply", "live_cap_auto")
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -3467,6 +3697,8 @@ def api_settings():
     if "strategy_mode" in d:
         if str(d["strategy_mode"]) in STRATEGIES:
             s["strategy_mode"] = str(d["strategy_mode"])
+            if s["strategy_mode"] != "AUTO":
+                s["strategy_manual"] = s["strategy_mode"]  # MANUAL par wapas aane ke liye aapki pichhli pasand
         else:
             errors.append("strategy_mode")
     for k in ("market_open", "market_close", "expiry_cutoff", "last_entry"):
