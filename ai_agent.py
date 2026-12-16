@@ -1,4 +1,5 @@
 import os
+import time
 import json
 import re
 import base64
@@ -87,6 +88,9 @@ def _bugs_to_text(raw: str) -> str:
         out.append(str(data["note"])[:300])
     out.append("Pehle PAPER mode me test karein.")
     return "\n".join(out)
+
+
+_GEMINI_MODELS = {"names": None, "at": 0.0}
 
 
 class VajraMultiRoleAgent:
@@ -196,17 +200,24 @@ class VajraMultiRoleAgent:
             return None, "GEMINI_API_KEY set nahi"
         hdr = {"x-goog-api-key": key}  # key header me — URL me daalne se server logs me chhap sakti hai
         try:
-            rl = requests.get("https://generativelanguage.googleapis.com/v1beta/models", headers=hdr, timeout=10)
-            if rl.status_code != 200:
-                return None, f"Gemini model list HTTP {rl.status_code}"
-            names = [m.get("name", "") for m in rl.json().get("models", [])
-                     if "generateContent" in m.get("supportedGenerationMethods", [])
-                     and "gemini" in m.get("name", "")
-                     and not any(x in m.get("name", "") for x in ("tts", "image", "audio", "embedding", "live"))]
+            # Model ki list 1 ghante yaad — har sawaal par alag call nahi (jawab tez, quota kam)
+            cached = _GEMINI_MODELS.get("names") if time.time() - _GEMINI_MODELS.get("at", 0) < 3600 else None
+            if cached:
+                names = list(cached)
+            else:
+                rl = requests.get("https://generativelanguage.googleapis.com/v1beta/models", headers=hdr, timeout=10)
+                if rl.status_code != 200:
+                    return None, f"Gemini model list HTTP {rl.status_code}" + (" (key galat/band?)" if rl.status_code in (400, 401, 403) else "")
+                names = [m.get("name", "") for m in rl.json().get("models", [])
+                         if "generateContent" in m.get("supportedGenerationMethods", [])
+                         and "gemini" in m.get("name", "")
+                         and not any(x in m.get("name", "") for x in ("tts", "image", "audio", "embedding", "live"))]
             # Code ke liye 'flash' (lite nahi) behtar; 'latest' alias sabse pehle
             names.sort(key=lambda n: (0 if ("flash" in n and "lite" not in n and "latest" in n) else
                                       1 if ("flash" in n and "lite" not in n) else
                                       2 if "flash" in n else 3))
+            if names and not cached:
+                _GEMINI_MODELS.update(names=list(names), at=time.time())
             last = "Gemini se jawab nahi mila"
             for name in names[:3]:
                 gen = {"maxOutputTokens": max_tokens or (4096 if (structured or schema) else 8192), "temperature": 0.4, "topP": 0.9}
