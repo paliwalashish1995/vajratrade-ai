@@ -19,7 +19,7 @@ from flask import Flask, jsonify, make_response, render_template, request, sessi
 import requests
 from werkzeug.security import check_password_hash, generate_password_hash
 from ai_agent import VajraMultiRoleAgent
-from broker_engine import UniversalBrokerEngine
+from broker_engine import UniversalBrokerEngine, tick_round, TICK
 try:
     from broker_engine import KotakFeed
 except ImportError:  # purana broker_engine.py — live feed ke bina bhi app chale
@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.9.0"
+APP_VERSION = "v3.9.5"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -2100,6 +2100,23 @@ def pos_product(p):
     return p.get("product") or "NRML"
 
 
+def _slip_account_locked(symbol, expected, fill):
+    """Slippage ka hisaab (state_lock ke andar). Din me 2 baar bada slippage = Auto entry aaj band."""
+    if not expected or not fill:
+        return
+    slip = round((fill - expected) / expected * 100, 2)
+    lim = float(db_get("settings", DEFAULT_SETTINGS).get("max_slip_pct", 3.0))
+    today = now_ist().strftime("%Y-%m-%d")
+    if runtime.get("slip_day") != today:
+        runtime["slip_day"], runtime["slip_bad"], runtime["slip_pause"] = today, 0, False
+    if slip > lim:
+        runtime["slip_bad"] = runtime.get("slip_bad", 0) + 1
+        add_log(f"⚠️ Slippage {slip}%: {symbol} socha ₹{expected} par bhara ₹{fill} (seema {lim}%).", "WARN")
+        if runtime["slip_bad"] >= 2:
+            runtime["slip_pause"] = True
+            add_log("⛔ Aaj 2 baar bada slippage — Auto ki nayi entry aaj band. (Kal apne aap chalu)", "ERROR")
+
+
 def _check_slippage(broker, order_id, symbol, expected):
     """LIVE BUY ke 4 sec baad asli bharav bhav dekho. Din me 2 baar bada slippage = Auto entry ruk jaye."""
     fn = getattr(UniversalBrokerEngine, "get_order_fill", None)
@@ -2148,15 +2165,21 @@ def dispatch_order(mode, brokers, symbol, side, qty, price, product="MIS"):
         return None, False
     routed, all_ok = [], True
     _dispatch_flags["uncertain"] = False
+    _dispatch_flags["orders"] = []
     for b in permitted:
         name = b.get("broker_name", "Broker").split()[0]
         try:
-            res = UniversalBrokerEngine.place_live_order(decrypt_broker(b), symbol, side, qty, price, product=product)
+            if side == "BUY" and float(price or 0) > 0:
+                # MARKET ki jagah LIMIT + buffer: jhatke me mehnga bharav nahi; 4 sec me na bhare to cancel (_confirm_entry)
+                lim = tick_round(float(price) * (1 + LIVE_BUY_BUFFER_PCT / 100.0), up=True)
+                res = UniversalBrokerEngine.place_live_order(decrypt_broker(b), symbol, side, qty, lim, product=product, order_type="L")
+            else:
+                res = UniversalBrokerEngine.place_live_order(decrypt_broker(b), symbol, side, qty, price, product=product)
         except Exception as e:
             res = {"ok": False, "status": "ERROR", "msg": str(e)[:80]}
         ok = _order_ok(res)
-        if ok and side == "BUY" and res.get("order_id"):
-            threading.Thread(target=_check_slippage, args=(decrypt_broker(b), res["order_id"], symbol, float(price or 0)), daemon=True).start()
+        if ok:
+            _dispatch_flags["orders"].append({"bid": b.get("id"), "oid": res.get("order_id"), "name": name})
         all_ok = all_ok and ok
         routed.append(f"{name}:{'OK' if ok else res.get('status', 'FAIL')}")
         if not ok:
@@ -2166,6 +2189,363 @@ def dispatch_order(mode, brokers, symbol, side, qty, price, product="MIS"):
     return ", ".join(routed), all_ok
 
 
+# ================================================================ LIVE SURAKSHA (Kotak par asli SL, double SELL nahi)
+LIVE_BUY_BUFFER_PCT = float(os.environ.get("LIVE_BUY_BUFFER_PCT", "2"))   # entry limit = bhav + 2%
+LIVE_FILL_WAIT = 4.0          # itne sec me entry na bhare to bacha order cancel
+SL_LIMIT_BUF_PCT = 5.0        # SL-M reject ho to SL-L: limit = trigger - 5%
+_pos_locks, _pos_locks_guard = {}, threading.Lock()
+
+
+def _pos_lock(pid):
+    with _pos_locks_guard:
+        return _pos_locks.setdefault(str(pid), threading.Lock())
+
+
+def _find_pos(pid):
+    for p in runtime["open_positions"]:
+        if str(p.get("id")) == str(pid):
+            return p
+    return None
+
+
+def _broker_by_id(bid):
+    for b in db_get("brokers", DEFAULT_BROKERS):
+        if str(b.get("id")) == str(bid):
+            return decrypt_broker(b)
+    return None
+
+
+def _poll_status(br, oid, wait, until):
+    """Order ka haal har 1 sec dekho jab tak 'until' wala haal na mile ya samay khatam."""
+    st = {"status": "UNKNOWN", "filled": 0, "avg": 0.0, "reason": ""}
+    t_end = time.time() + wait
+    while True:
+        try:
+            st = UniversalBrokerEngine.order_status(br, oid)
+        except Exception as e:
+            st = {"status": "UNKNOWN", "filled": 0, "avg": 0.0, "reason": type(e).__name__}
+        if st["status"] in until or time.time() >= t_end:
+            return st
+        time.sleep(1.0)
+
+
+def _sl_place_net(p, trig):
+    """Kotak par SELL SL-M lagao; reject ho to SL-L (trigger + limit). Lock ke bina — sirf network."""
+    out, msgs = [], []
+    trig = tick_round(trig)
+    for o in p.get("live_orders") or []:
+        q = int(o.get("filled") or 0)
+        br = _broker_by_id(o.get("bid"))
+        if q <= 0 or not br:
+            continue
+        typ = "SL-M" if p.get("sl_pref") != "SL-L" else "SL-L"
+        res = None
+        if typ == "SL-M":
+            res = UniversalBrokerEngine.place_live_order(br, p["symbol"], "SELL", q, 0, product=pos_product(p), order_type="SL-M", trigger=trig)
+            if not _order_ok(res):
+                msgs.append(f"SL-M nahi laga ({res.get('msg')}) — SL-L try")
+                typ = "SL-L"
+        if typ == "SL-L":
+            lim = tick_round(trig * (1 - SL_LIMIT_BUF_PCT / 100.0))
+            res = UniversalBrokerEngine.place_live_order(br, p["symbol"], "SELL", q, lim, product=pos_product(p), order_type="SL", trigger=trig)
+        if _order_ok(res):
+            out.append({"bid": o.get("bid"), "oid": res.get("order_id"), "trig": trig, "type": typ, "qty": q, "at": time.time()})
+        else:
+            msgs.append(f"{o.get('name')}: SL nahi laga ({(res or {}).get('msg')})")
+    return out, msgs
+
+
+def _sl_cancel_net(p):
+    """Kotak ke SL order hatao. ('OK', 0) = sab cancel pakka · ('SOLD', avg) = SL pehle hi bik gaya · ('UNSURE', msg)."""
+    sold_q, sold_cost = 0, 0.0
+    for so in p.get("sl_orders") or []:
+        br = _broker_by_id(so.get("bid"))
+        if not br:
+            return "UNSURE", "broker nahi mila"
+        st = UniversalBrokerEngine.order_status(br, so.get("oid"))
+        if st["status"] in ("OPEN", "TRIGGER_PENDING", "UNKNOWN"):
+            UniversalBrokerEngine.cancel_order(br, so.get("oid"))
+            st = _poll_status(br, so.get("oid"), 3.0, ("CANCELLED", "COMPLETE", "REJECTED"))
+        if st["status"] == "COMPLETE":
+            sold_q += int(st["filled"] or so.get("qty") or 0)
+            sold_cost += float(st["avg"] or so.get("trig") or 0) * int(st["filled"] or so.get("qty") or 0)
+        elif st["status"] not in ("CANCELLED", "REJECTED"):
+            return "UNSURE", f"SL order {so.get('oid')} ka haal {st['status']}"
+    if sold_q:
+        return "SOLD", round(sold_cost / sold_q, 2)
+    return "OK", 0
+
+
+def _finalize_exit_locked(p, price, reason, closed=None):
+    """Position band likho (P&L, kharcha, ledger) — SELL bheje bina (Kotak par pehle hi bik chuka)."""
+    p["ltp"] = float(price or p.get("ltp") or 0)
+    p["pnl"] = round((p["ltp"] - _entry_px(p)) * int(p["qty"]), 2)
+    p["exit_price"], p["exit_time"], p["exit_reason"] = p["ltp"], now_ist().strftime("%H:%M:%S"), reason
+    _apply_charges(p)
+    runtime["realized_pnl"] = round(runtime["realized_pnl"] + float(p["pnl"]), 2)
+    own = closed is None
+    closed = db_get("closed_trades", []) if own else closed
+    closed.insert(0, p)
+    if own:
+        db_set("closed_trades", closed[:100])
+    _ledger_add(p)
+    _cooling_update(p)
+
+
+def _live_after_entry_locked(p, expected):
+    """LIVE entry ke baad: position 'PENDING' — asli bharav pakka hone tak exit/SL nahi. Jaanch alag thread me."""
+    p["entry_state"], p["pend_ts"] = "PENDING", time.time()
+    p["entry_expected"] = float(expected or p.get("entry_price") or 0)
+    p["live_orders"] = [dict(o) for o in _dispatch_flags.get("orders") or []]
+    threading.Thread(target=_confirm_entry, args=(p["id"],), daemon=True).start()
+
+
+def _confirm_entry(pid):
+    with _pos_lock(pid):
+        _confirm_entry_inner(pid)
+
+
+def _confirm_entry_inner(pid):
+    """Guardrail: order sach me bhara? COMPLETE → asli bhav; REJECTED → position hatao; 4s me na bhare → cancel.
+    (pos-lock pakad kar bulayein)"""
+    if True:
+        with state_lock:
+            p = _find_pos(pid)
+            if not p:
+                return
+            orders = [dict(o) for o in p.get("live_orders") or []]
+            expected, sym = float(p.get("entry_expected") or 0), p["symbol"]
+        filled, cost, notes, unsure = 0, 0.0, [], not orders  # order ki jaankari hi nahi = pakka nahi (hatao mat)
+        if not orders:
+            notes.append("order ki jaankari nahi mili")
+        for o in orders:
+            br = _broker_by_id(o.get("bid"))
+            if not br or not o.get("oid") or o.get("oid") == "KOTAK_OK":
+                unsure = True
+                notes.append(f"{o.get('name')}: order ID nahi mila")
+                continue
+            st = _poll_status(br, o["oid"], LIVE_FILL_WAIT, ("COMPLETE", "REJECTED", "CANCELLED"))
+            if st["status"] not in ("COMPLETE", "REJECTED", "CANCELLED"):
+                UniversalBrokerEngine.cancel_order(br, o["oid"])
+                st = _poll_status(br, o["oid"], 3.0, ("CANCELLED", "COMPLETE", "REJECTED"))
+                if st["status"] not in ("CANCELLED", "COMPLETE", "REJECTED"):
+                    unsure = True
+                    o["state"] = "UNKNOWN"
+                    notes.append(f"{o.get('name')}: haal pakka nahi ({st['status']})")
+                    continue
+                if st["status"] == "CANCELLED":
+                    notes.append(f"{o.get('name')}: {int(LIVE_FILL_WAIT)}s me nahi bhara — bacha order cancel")
+            if st["status"] == "REJECTED":
+                notes.append(f"{o.get('name')}: REJECT — {st.get('reason') or 'wajah nahi mili'}")
+            f = int(st.get("filled") or 0)
+            o.update(state=st["status"], filled=f, avg=st.get("avg"))
+            if f > 0:
+                filled += f
+                cost += f * float(st.get("avg") or expected)
+        with state_lock:
+            p = _find_pos(pid)
+            if not p:
+                return
+            p["live_orders"] = orders
+            if filled == 0 and unsure:
+                p["pend_ts"] = time.time()
+                if p.get("entry_state") == "UNCERTAIN":
+                    persist_engine_state_locked()
+                    return  # pehle hi bataya — guard har 15 sec phir dekhega
+                p["entry_state"] = "UNCERTAIN"
+                add_log(f"⚠️ LIVE entry {sym}: Kotak se pakka haal nahi mila ({'; '.join(notes)}). Kotak app me turant dekhein — "
+                        f"app ne Kotak par SL nahi lagaya (double/ulta order se bachne ke liye).", "ERROR")
+                persist_engine_state_locked()
+                return
+            if filled == 0:
+                runtime["open_positions"].remove(p)
+                runtime["last_exit_ts"] = time.time()
+                add_log(f"❌ LIVE entry {sym} nahi hui — {'; '.join(notes) or 'bhara nahi'}. App ne position hata di.", "WARN")
+                persist_engine_state_locked()
+                return
+            avg = round(cost / filled, 2)
+            old = _entry_px(p) or avg
+            ratio = avg / old if old else 1.0
+            p["qty"], p["entry_price"] = filled, avg
+            p["high_ltp"] = max(float(p.get("ltp") or avg), avg)
+            p["sl_price"] = round(float(p["sl_price"]) * ratio, 2)
+            p["target_price"] = round(float(p["target_price"]) * ratio, 2)
+            p["entry_state"], p["fill_checked"] = "FILLED", True
+            add_log(f"✅ LIVE entry pakki: {sym} x{filled} @ ₹{avg} (socha ₹{expected})" + (f" | {'; '.join(notes)}" if notes else ""), "SUCCESS")
+            if unsure:
+                add_log(f"⚠️ {sym}: kuch order ka haal pakka nahi — Kotak app me qty milayein.", "WARN")
+            _slip_account_locked(sym, expected, avg)
+            snap = dict(p)
+            persist_engine_state_locked()
+        _sl_apply(pid, snap, float(snap["sl_price"]))
+
+
+def _sl_apply(pid, snap, trig):
+    """Naya Kotak SL lagao aur position me likho (pos-lock pakad kar bulayein)."""
+    if trig <= 0 or trig >= float(snap.get("ltp") or 0) * 0.998:
+        return  # SL bhav LTP ke upar/barabar — app khud exit karega
+    new, msgs = _sl_place_net(snap, trig)
+    with state_lock:
+        p = _find_pos(pid)
+        if not p:
+            return
+        p["sl_try_ts"] = time.time()
+        p["sl_tries"] = int(p.get("sl_tries", 0)) + (0 if new else 1)
+        if new:
+            p["sl_orders"], p["broker_sl"], p["sl_tries"] = new, tick_round(trig), 0
+            add_log(f"🛡️ Kotak par SL laga: {p['symbol']} trigger ₹{tick_round(trig)} ({new[0]['type']})" + (f" | {'; '.join(msgs)}" if msgs else ""), "SUCCESS")
+        else:
+            add_log(f"⚠️ {p['symbol']}: Kotak par SL nahi laga ({'; '.join(msgs) or 'wajah nahi'}). App khud SL dekh raha hai — "
+                    f"zaroorat ho to Kotak app me SL lagayein.", "ERROR")
+        persist_engine_state_locked()
+
+
+def _guard_one(pid):
+    with state_lock:
+        p = _find_pos(pid)
+        if not p or p.get("mode") != "LIVE":
+            return
+        est, pend_age = p.get("entry_state"), time.time() - float(p.get("pend_ts") or 0)
+    if est in ("PENDING", "UNCERTAIN"):
+        # Server restart ke baad atka PENDING (20s+) ya UNCERTAIN (har 15s) — Kotak se haal phir pucho
+        if (est == "PENDING" and pend_age > 20) or (est == "UNCERTAIN" and pend_age > 15):
+            _confirm_entry_inner(pid)
+        return
+    with state_lock:
+        p = _find_pos(pid)
+        if not p or p.get("entry_state") != "FILLED":
+            return
+        snap = {k: (list(v) if isinstance(v, list) else v) for k, v in p.items()}
+    sls = snap.get("sl_orders") or []
+    if not sls:
+        if int(snap.get("sl_tries", 0)) < 5 and time.time() - float(snap.get("sl_try_ts", 0)) > 20:
+            _sl_apply(pid, snap, float(snap["sl_price"]))
+        return
+    # 1) Kotak ka SL laga (bik gaya) ya reject hua?
+    sold_q, sold_cost, need_new, pref = 0, 0.0, False, snap.get("sl_pref")
+    for so in sls:
+        br = _broker_by_id(so.get("bid"))
+        if not br:
+            continue
+        st = UniversalBrokerEngine.order_status(br, so.get("oid"))
+        if st["status"] == "COMPLETE":
+            q = int(st["filled"] or so.get("qty") or 0)
+            sold_q += q
+            sold_cost += q * float(st["avg"] or so.get("trig"))
+        elif st["status"] in ("REJECTED", "CANCELLED"):
+            need_new = True
+            if st["status"] == "REJECTED" and so.get("type") == "SL-M":
+                pref = "SL-L"  # Guardrail 1: SL-M reject → SL-L
+    if sold_q:
+        with state_lock:
+            p = _find_pos(pid)
+            if p:
+                runtime["open_positions"].remove(p)
+                _finalize_exit_locked(p, round(sold_cost / sold_q, 2), "KOTAK SL HIT")
+                runtime["unrealized_pnl"] = round(sum(float(x.get("pnl", 0.0)) for x in runtime["open_positions"]), 2)
+                add_log(f"🛡️ Kotak SL laga: {p['symbol']} @ ₹{p['exit_price']} | P&L ₹{p['pnl']}", "SUCCESS" if p["pnl"] >= 0 else "WARN")
+                persist_engine_state_locked()
+        return
+    if need_new:
+        with state_lock:
+            p = _find_pos(pid)
+            if p:
+                p["sl_pref"], p["sl_orders"] = pref, []
+                add_log(f"⚠️ {p['symbol']}: Kotak ne SL order {'reject' if pref == 'SL-L' else 'hata'} kiya — dobara laga rahe hain"
+                        + (" (SL-L: trigger + limit)" if pref == "SL-L" else ""), "WARN")
+                snap = dict(p)
+        _sl_apply(pid, snap, float(snap["sl_price"]))
+        return
+    # 2) App ne SL upar khiskaya (lock/trailing) → Kotak ka SL bhi upar (cancel pakka → naya)
+    want, have = tick_round(float(snap["sl_price"])), float(sls[0].get("trig") or 0)
+    if want > have + max(2 * TICK, have * 0.005) and time.time() - float(sls[0].get("at") or 0) >= 5:
+        res, val = _sl_cancel_net(snap)
+        if res == "SOLD":
+            with state_lock:
+                p = _find_pos(pid)
+                if p:
+                    runtime["open_positions"].remove(p)
+                    _finalize_exit_locked(p, val, "KOTAK SL HIT")
+                    add_log(f"🛡️ Kotak SL laga: {p['symbol']} @ ₹{val} | P&L ₹{p['pnl']}", "SUCCESS" if p["pnl"] >= 0 else "WARN")
+                    persist_engine_state_locked()
+            return
+        if res == "UNSURE":
+            with state_lock:
+                add_log(f"⚠️ {snap['symbol']}: purana Kotak SL hatna pakka nahi ({val}) — naya SL nahi lagaya (double SELL se bachav). Agli baar phir try.", "WARN")
+            return
+        with state_lock:
+            p = _find_pos(pid)
+            if p:
+                p["sl_orders"] = []
+        _sl_apply(pid, snap, want)
+
+
+def live_guard_loop():
+    """Har 3 sec: Kotak ke SL order ki nigrani + app ka khiskaya SL Kotak tak pahunchana."""
+    while True:
+        time.sleep(3.0)
+        try:
+            with state_lock:
+                ids = [p["id"] for p in runtime["open_positions"] if p.get("mode") == "LIVE"
+                       and p.get("entry_state") in ("FILLED", "PENDING", "UNCERTAIN")]
+            for pid in ids:
+                lk = _pos_lock(pid)
+                if not lk.acquire(blocking=False):
+                    continue
+                try:
+                    _guard_one(pid)
+                finally:
+                    lk.release()
+        except Exception as e:
+            print(f"Live guard error: {e}")
+
+
+def _live_exit_prepare_locked(p, closed):
+    """EXIT se pehle: Kotak ka SL hatao (Guardrail 2: double SELL nahi). Return: 'GO' / 'DONE' (SL pehle hi bika) / 'WAIT'."""
+    if p.get("entry_state") in ("PENDING", "UNCERTAIN"):
+        if time.time() - p.get("pend_warn_ts", 0) > 15:
+            p["pend_warn_ts"] = time.time()
+            add_log(f"{p['symbol']}: entry abhi pakki nahi" + (" (Kotak se haal nahi mila — Kotak app me dekhein)" if p.get("entry_state") == "UNCERTAIN"
+                    else " — exit kuch second baad") + ". Bina pakki entry ke SELL nahi bhejte (ulta order ka khatra).", "WARN")
+        return "WAIT"
+    if not p.get("sl_orders"):
+        return "GO"
+    res, val = _sl_cancel_net(p)
+    if res == "SOLD":
+        _finalize_exit_locked(p, val, "KOTAK SL HIT", closed)
+        add_log(f"🛡️ {p['symbol']}: Kotak SL pehle hi laga @ ₹{val} — dobara SELL nahi bheja.", "SUCCESS")
+        return "DONE"
+    if res == "UNSURE":
+        add_log(f"⚠️ {p['symbol']}: Kotak SL order hatna pakka nahi ({val}) — double SELL se bachne ke liye exit roka, 10s baad phir.", "ERROR")
+        return "WAIT"
+    p["sl_orders"] = []
+    return "GO"
+
+
+def _live_exit_verify_locked(p):
+    """SELL bhejne ke baad: REJECT hua? (2.5 sec tak dekho). True = bika ya pata nahi; False = pakka REJECT."""
+    for o in _dispatch_flags.get("orders") or []:
+        br = _broker_by_id(o.get("bid"))
+        if not br or not o.get("oid"):
+            continue
+        st = _poll_status(br, o["oid"], 2.5, ("COMPLETE", "REJECTED", "CANCELLED"))
+        if st["status"] == "COMPLETE" and st.get("avg"):
+            p["ltp"] = float(st["avg"])
+            p["pnl"] = round((p["ltp"] - _entry_px(p)) * int(p["qty"]), 2)
+        elif st["status"] in ("REJECTED", "CANCELLED"):
+            add_log(f"❌ {p['symbol']} EXIT order Kotak ne {st['status']} kiya: {st.get('reason') or ''}", "ERROR")
+            return False
+    return True
+
+
+def _entry_px(p):
+    """Position ka kharid bhav (purane record me 'entry', naye me 'entry_price')."""
+    try:
+        return float(p.get("entry_price") or p.get("entry") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _apply_charges(p):
     """Andaza kharcha (brokerage + STT + exchange + GST + stamp) — P&L asli jaisa dikhe. Ek hi baar ghatao."""
     if p.get("charges") is not None:
@@ -2173,7 +2553,7 @@ def _apply_charges(p):
     try:
         s = db_get("settings", DEFAULT_SETTINGS)
         qty = int(p.get("qty", 0))
-        buy = float(p.get("entry", 0)) * qty
+        buy = _entry_px(p) * qty
         sell = float(p.get("ltp", 0)) * qty
         # Brokerage product ke hisaab se: Intraday (MIS) aur Overnight (NRML) alag (Kotak: MIS 0, NRML ~20)
         per = s.get("brokerage_mis", 0.0) if pos_product(p) == "MIS" else s.get("brokerage_nrml", 20.0)
@@ -2197,7 +2577,7 @@ def _ledger_add(p):
         p.setdefault("exit_date", t.strftime("%Y-%m-%d"))
         row = {"d": p["exit_date"], "t": p.get("exit_time") or t.strftime("%H:%M:%S"),
                "sym": p.get("symbol"), "side": p.get("side"), "mode": p.get("mode", "PAPER"),
-               "prod": pos_product(p), "qty": int(p.get("qty", 0)), "en": float(p.get("entry", 0)),
+               "prod": pos_product(p), "qty": int(p.get("qty", 0)), "en": _entry_px(p),
                "ex": float(p.get("exit_price", p.get("ltp", 0)) or 0), "g": float(p.get("gross_pnl", p.get("pnl", 0))),
                "c": float(p.get("charges", 0) or 0), "n": float(p.get("pnl", 0)),
                "why": str(p.get("exit_reason", ""))[:40], "st": str(p.get("strategy", ""))[:30]}
@@ -2220,7 +2600,32 @@ def _close_position(p, mode, brokers, reason, closed):
             _ledger_add(p)
             add_log(f"⚠️ {p['symbol']} ({p['contract']}): contract match nahi hua, SELL nahi bheja. Broker app se exit karein!", "ERROR")
             return True
+    lk = None
+    if mode == "LIVE":
+        lk = _pos_lock(p.get("id"))
+        if not lk.acquire(blocking=False):
+            p["exit_failed_ts"] = time.time()  # Kotak SL ka kaam chal raha hai — agle round me
+            return False
+    try:
+        return _close_position_inner(p, mode, brokers, reason, closed)
+    finally:
+        if lk:
+            lk.release()
+
+
+def _close_position_inner(p, mode, brokers, reason, closed):
+    if mode == "LIVE":
+        step = _live_exit_prepare_locked(p, closed)
+        if step == "DONE":
+            return True
+        if step == "WAIT":
+            p["exit_failed_ts"] = time.time()
+            return False
     tag, ok = dispatch_order(mode, brokers, p["symbol"], "SELL", p["qty"], p["ltp"], product=pos_product(p))
+    if mode == "LIVE" and ok and not _live_exit_verify_locked(p):
+        ok = False
+        if p.get("entry_state") == "FILLED" and not p.get("sl_orders"):
+            p["sl_try_ts"] = 0  # exit reject hua — guard 3 sec me Kotak SL wapas lagayega
     if mode == "LIVE" and not ok:
         p["exit_failed_ts"] = time.time()
         p["exit_fail_count"] = int(p.get("exit_fail_count", 0)) + 1
@@ -2747,6 +3152,8 @@ def step_engine_locked():
         "pnl": 0.0,
         "entry_time": now_ist().strftime("%H:%M:%S"),
     })
+    if mode == "LIVE":
+        _live_after_entry_locked(runtime["open_positions"][-1], plan["entry"])
     persist_engine_state_locked()
     px = "asli bhav" if plan["price_mode"] == "REAL" else "NAKLI daam"
     add_log(f"{'LIVE' if mode == 'LIVE' else 'PAPER'} BUY {'CALL' if opt_side == 'CE' else 'PUT'} [{acc_tag}] {symbol} x{lot} @ Rs.{plan['entry']} ({px}) | Kyon: {why}", "INFO")
@@ -2842,7 +3249,7 @@ def ensure_background_threads():
         for name, fn, args in (("scrip", scrip_master_loop, ()), ("feed", real_market_data_loop, (FEED_GEN["n"],)),
                                ("watchdog", feed_watchdog_loop, ()), ("engine", cloud_trading_loop, ()),
                                ("analyst", analyst_loop, ()), ("liveidx", live_index_loop, ()), ("alerts", alert_loop, ()), ("smart", smart_loop, ()),
-                               ("risk", risk_loop, ())):
+                               ("risk", risk_loop, ()), ("liveguard", live_guard_loop, ())):
             t = threading.Thread(target=fn, args=args, daemon=True, name=f"vt-{name}")
             t.start()
             _BG["threads"][name] = t
@@ -3314,6 +3721,8 @@ def api_manual_order():
             "pnl": 0.0,
             "entry_time": now_ist().strftime("%H:%M:%S"),
         })
+        if mode == "LIVE":
+            _live_after_entry_locked(runtime["open_positions"][0], plan["entry"])
         persist_engine_state_locked()
         add_log(f"MANUAL BUY {'CALL' if opt_type == 'CE' else 'PUT'} [{acc_tag}] {symbol} x{qty} @ Rs.{plan['entry']} | {'OVERNIGHT' if product == 'NRML' else 'INTRADAY'} | SL: Rs.{plan['sl']}", "SUCCESS")
         return jsonify({"status": "OK", "symbol": symbol, "entry": plan["entry"]})
@@ -3655,7 +4064,7 @@ def api_reports_ledger():
             rows.append({"d": p.get("exit_date") or runtime.get("trade_date") or now_ist().strftime("%Y-%m-%d"),
                          "t": p.get("exit_time", ""), "sym": p.get("symbol"), "side": p.get("side"),
                          "mode": p.get("mode", "PAPER"), "prod": pos_product(p), "qty": int(p.get("qty", 0)),
-                         "en": float(p.get("entry", 0)), "ex": float(p.get("exit_price", 0) or 0),
+                         "en": _entry_px(p), "ex": float(p.get("exit_price", 0) or 0),
                          "g": float(p.get("gross_pnl", p.get("pnl", 0))), "c": float(p.get("charges", 0) or 0),
                          "n": float(p.get("pnl", 0)), "why": str(p.get("exit_reason", ""))[:40],
                          "st": str(p.get("strategy", ""))[:30]})
@@ -4169,6 +4578,19 @@ def _precheck_code(file_path, code):
     return None
 
 
+def _commit_block_reason():
+    """Commit = Render restart (2-3 min app band). LIVE trade khuli ho to us dauraan SL nigrani ruk jayegi — rok do."""
+    with state_lock:
+        live_open = [p["symbol"] for p in runtime["open_positions"] if p.get("mode") == "LIVE"]
+        s = db_get("settings", DEFAULT_SETTINGS)
+        armed_live = runtime.get("auto_armed") and s.get("mode") == "LIVE" and is_market_session(s)[0]
+    if live_open:
+        return f"LIVE trade khuli hai ({', '.join(live_open[:3])}). Commit se server 2-3 min restart hoga aur SL nigrani ruk jayegi — pehle trade band karein."
+    if armed_live:
+        return "LIVE Auto market ke samay chalu hai. Restart ke beech entry adhoori reh sakti hai — pehle Auto STOP karein, phir commit."
+    return None
+
+
 @app.route("/api/agent/autocommit", methods=["POST"])
 @auth_required
 def api_agent_autocommit():
@@ -4184,6 +4606,9 @@ def api_agent_autocommit():
         return jsonify({"ok": False, "msg": "Sirf app ki 4 files me commit ho sakta hai."}), 400
     if not verify_pin(str(data.get("pin", "")), db_get("auth", {}).get("pinHash", "")):
         return jsonify({"ok": False, "msg": "Commit ke liye sahi App PIN daalein."}), 401
+    blk = _commit_block_reason()
+    if blk:
+        return jsonify({"ok": False, "msg": "Commit roka: " + blk}), 409
     err = _precheck_code(file_path, new_code)
     if err:
         return jsonify({"ok": False, "msg": "Commit roka: " + err}), 400
@@ -4313,6 +4738,9 @@ def api_agent_build_commit():
         return jsonify({"ok": False, "msg": "Draft nahi mila/1 ghante se purana — dobara banayein."}), 404
     if not verify_pin(str(d.get("pin", "")), db_get("auth", {}).get("pinHash", "")):
         return jsonify({"ok": False, "msg": "Commit ke liye sahi App PIN daalein."}), 401
+    blk = _commit_block_reason()
+    if blk:
+        return jsonify({"ok": False, "msg": "Commit roka: " + blk}), 409
     err = _precheck_code(dr["file"], dr["code"])
     if err:
         return jsonify({"ok": False, "msg": "Commit roka: " + err}), 400
