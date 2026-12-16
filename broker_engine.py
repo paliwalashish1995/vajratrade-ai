@@ -30,6 +30,39 @@ _ltp_cache = {}
 _OPT_RE = re.compile(r"^(NIFTY|BANKNIFTY|FINNIFTY|SENSEX)\s+(\d{3,6})\s+(CE|PE)$")
 
 
+TICK = 0.05
+ORDER_TYPES = ("MKT", "L", "SL", "SL-M")
+
+
+def tick_round(px, up=False):
+    """Option bhav 0.05 ke tick me (Kotak/NSE isi me order lete hain)."""
+    import math
+    try:
+        n = float(px) / TICK
+    except (TypeError, ValueError):
+        return 0.0
+    n = math.ceil(n - 1e-9) if up else math.floor(n + 1e-9)
+    return round(max(TICK, n * TICK), 2)
+
+
+def _norm_status(raw):
+    """Kotak ke ordSt ko saaf naam me: COMPLETE / REJECTED / CANCELLED / TRIGGER_PENDING / OPEN / UNKNOWN."""
+    st = str(raw or "").strip().lower()
+    if not st:
+        return "UNKNOWN"
+    if "reject" in st:
+        return "REJECTED"
+    if "cancel" in st:
+        return "CANCELLED"
+    if "trigger" in st:
+        return "TRIGGER_PENDING"
+    if "complete" in st or "traded" in st or "filled" in st or st == "fill":
+        return "COMPLETE"
+    if "open" in st or "pending" in st or "put order" in st or "validation" in st or "modif" in st:
+        return "OPEN"
+    return "UNKNOWN"
+
+
 def _today_ist():
     return datetime.now(IST).date()
 
@@ -258,8 +291,11 @@ class UniversalBrokerEngine:
         info = UniversalBrokerEngine.get_option_info(symbol)
         if not info:
             return None
-        KotakFeed.want(info["seg"], info["token"])
-        ws = KotakFeed.ltp(info["token"])
+        try:
+            KotakFeed.want(info["seg"], info["token"])
+            ws = KotakFeed.ltp(info["token"])
+        except Exception:
+            ws = None  # feed na chale to REST se bhav
         if ws:
             return ws
         hit = _ltp_cache.get(info["token"])
@@ -366,16 +402,29 @@ class UniversalBrokerEngine:
                     flat[k2] = v2
             else:
                 flat[k] = v
-        net = None
-        for key in ("Net", "net", "NetAvailable", "AvailableMargin", "availableMargin", "CollateralValue", "Collateral"):
-            try:
-                if key in flat and float(flat[key]) == float(flat[key]):
-                    net = round(float(flat[key]), 2)
-                    break
-            except (TypeError, ValueError):
-                continue
-        return {"ok": net is not None, "net": net, "keys": sorted(flat)[:25],
-                "msg": f"Fund: Rs.{net}" if net is not None else f"Fund ka number pehchana nahi gaya (fields: {', '.join(sorted(flat)[:8])})"}
+        def num(*keys):
+            for key in keys:
+                try:
+                    if key in flat and flat[key] not in (None, "") and float(flat[key]) == float(flat[key]):
+                        return round(float(flat[key]), 2)
+                except (TypeError, ValueError):
+                    continue
+            return None
+        # Kotak ka apna "Net" (available) sabse pehle; na ho to Cash + Collateral - MarginUsed se hisaab
+        net = num("Net", "net", "NetAvailable", "AvailableMargin", "availableMargin")
+        cash = num("Cash", "CashAvailable", "NotionalCash", "cash", "PayIn")
+        coll = num("CollateralValue", "Collateral", "collateral")
+        used = num("MarginUsed", "marginUsed", "UtilisedMargin", "MarginUsedPrsnt")
+        calc = None
+        if cash is not None or coll is not None:
+            calc = round((cash or 0.0) + (coll or 0.0) - (used or 0.0), 2)
+        if net is None:
+            net = calc
+        parts = " | ".join(f"{k} {v}" for k, v in (("Net", num("Net", "net")), ("Cash", cash), ("Collateral", coll),
+                                                     ("MarginUsed", used), ("Cash+Coll-Used", calc)) if v is not None)
+        return {"ok": net is not None, "net": net, "calc": calc, "parts": parts, "keys": sorted(flat)[:25],
+                "msg": (f"Fund: Rs.{net}" + (f" ({parts})" if parts else "")) if net is not None
+                else f"Fund ka number pehchana nahi gaya (fields: {', '.join(sorted(flat)[:8])})"}
 
     @staticmethod
     def get_index_ltp(broker: dict) -> dict:
@@ -485,7 +534,9 @@ class UniversalBrokerEngine:
         return {"ok": False, "msg": f"{btype} ({cid}) details saved, par LIVE login verify nahi hua. LIVE orders sirf Kotak Neo se."}
 
     @staticmethod
-    def place_live_order(broker: dict, symbol: str, side: str, qty: int, price: float, product: str = "NRML") -> dict:
+    def place_live_order(broker: dict, symbol: str, side: str, qty: int, price: float, product: str = "NRML",
+                         order_type: str = "MKT", trigger: float = 0.0) -> dict:
+        """order_type: MKT | L (limit, price) | SL (trigger + limit price) | SL-M (sirf trigger)."""
         btype = str(broker.get("broker_type", "")).upper()
         cid = str(broker.get("client_id", "")).strip()
         api_key = str(broker.get("api_key", "")).strip()
@@ -504,6 +555,15 @@ class UniversalBrokerEngine:
             return {"status": "FAILED", "msg": "Product MIS (Intraday) ya NRML (Overnight) hona chahiye."}
         if not _SYMBOL_RE.match(symbol):
             return {"status": "FAILED", "msg": "Symbol galat hai."}
+        order_type = str(order_type or "MKT").upper()
+        if order_type not in ORDER_TYPES:
+            return {"status": "FAILED", "msg": f"Order type {order_type} galat hai."}
+        pr = tick_round(price, up=(side == "BUY")) if order_type in ("L", "SL") else 0.0
+        tp = tick_round(trigger, up=(side == "BUY")) if order_type in ("SL", "SL-M") else 0.0
+        if order_type in ("L", "SL") and pr <= 0:
+            return {"status": "FAILED", "msg": "Limit order ke liye bhav chahiye."}
+        if order_type in ("SL", "SL-M") and tp <= 0:
+            return {"status": "FAILED", "msg": "SL order ke liye trigger bhav chahiye."}
         if qty <= 0 or qty > MAX_ORDER_QTY:
             return {"status": "FAILED", "msg": f"Qty 1 se {MAX_ORDER_QTY} ke beech honi chahiye."}
         if btype != "KOTAK_NEO":
@@ -518,16 +578,16 @@ class UniversalBrokerEngine:
 
         jdata = {
             "am": "NO",
-            "pr": "0",
+            "pr": f"{pr:.2f}" if pr else "0",
             "es": info["seg"],
             "mp": "0",
             "pc": product,  # MIS = Intraday, NRML = Overnight (exit bhi usi product se hota hai)
             "pf": "N",
             "dq": "0",
-            "pt": "MKT",
+            "pt": order_type,
             "qt": str(qty),
             "rt": "DAY",
-            "tp": "0",
+            "tp": f"{tp:.2f}" if tp else "0",
             "ts": info["ts"],
             "tt": "B" if side == "BUY" else "S",
             "os": ORDER_SOURCE,
@@ -558,7 +618,8 @@ class UniversalBrokerEngine:
             except ValueError:
                 resp = {}
             if r.status_code == 200 and resp.get("stat") == "Ok":
-                return {"status": "SENT", "order_id": resp.get("nOrdNo") or resp.get("nordNo") or "KOTAK_OK"}
+                return {"status": "SENT", "order_id": resp.get("nOrdNo") or resp.get("nordNo") or "KOTAK_OK",
+                        "order_type": order_type, "price": pr, "trigger": tp}
             emsg = str(resp.get("emsg") or "")
             last_msg = emsg or f"HTTP {r.status_code}"
             session_bad = r.status_code in (401, 403) or any(w in emsg.lower() for w in ("session", "token", "unauthor", "expired"))
@@ -568,32 +629,38 @@ class UniversalBrokerEngine:
         return {"status": "FAILED", "msg": last_msg}
 
     @staticmethod
-    def get_order_fill(broker: dict, order_id: str):
-        """LIVE order ka asli bharav bhav (avgPrc) Kotak Order Book se. Na mile to None (kuch nahi rukta)."""
-        if not order_id or order_id == "KOTAK_OK":
-            return None
+    def _kotak_ctx(broker: dict):
         login = UniversalBrokerEngine._login_for(broker)
         if not login.get("ok"):
-            return None
+            return None, None
         hdr = {"Authorization": str(broker.get("api_key", "")).strip(), "Auth": login["session_token"],
                "Sid": login["sid"], "neo-fin-key": "neotradeapi"}
+        return login, hdr
+
+    @staticmethod
+    def order_status(broker: dict, order_id: str) -> dict:
+        """Order ka asli haal Kotak Order Book se: status, bharav bhav (avg), kitna bhara, reject wajah.
+        status: COMPLETE / REJECTED / CANCELLED / TRIGGER_PENDING / OPEN / UNKNOWN (UNKNOWN = pata nahi — kuch pakka mat maano)."""
+        out = {"found": False, "status": "UNKNOWN", "avg": 0.0, "filled": 0, "qty": 0, "reason": ""}
+        if not order_id or order_id == "KOTAK_OK":
+            return out
+        login, hdr = UniversalBrokerEngine._kotak_ctx(broker)
+        if not login:
+            out["reason"] = "Kotak login nahi"
+            return out
         try:
             r = _HTTP.get(f"{login['base_url'].rstrip('/')}/quick/user/orders", headers=hdr, timeout=6)
             body = r.json() if r.status_code == 200 and r.text else {}
-        except Exception:
-            return None
+        except Exception as e:
+            out["reason"] = f"Order book error: {type(e).__name__}"
+            return out
 
         def walk(o, d=0):
             if d > 6:
                 return None
             if isinstance(o, dict):
                 if str(o.get("nOrdNo") or o.get("nordNo") or "") == str(order_id):
-                    st = str(o.get("ordSt") or o.get("stat") or "").lower()
-                    try:
-                        px = float(o.get("avgPrc") or 0)
-                    except (TypeError, ValueError):
-                        px = 0.0
-                    return px if px > 0 and ("complete" in st or "fill" in st or "traded" in st or not st) else None
+                    return o
                 for v in o.values():
                     hit = walk(v, d + 1)
                     if hit:
@@ -604,7 +671,50 @@ class UniversalBrokerEngine:
                     if hit:
                         return hit
             return None
-        return walk(body)
+        o = walk(body)
+        if not o:
+            out["reason"] = "Order book me order nahi mila"
+            return out
+
+        def f(*keys):
+            for k in keys:
+                try:
+                    if o.get(k) not in (None, ""):
+                        return float(o.get(k))
+                except (TypeError, ValueError):
+                    continue
+            return 0.0
+        out.update(found=True, status=_norm_status(o.get("ordSt") or o.get("stat")), avg=round(f("avgPrc", "avgPrice"), 2),
+                   filled=int(f("fldQty", "filledQty")), qty=int(f("qty", "ordQty")),
+                   reason=str(o.get("rejRsn") or o.get("rejReason") or "")[:120])
+        if out["status"] == "COMPLETE" and out["filled"] == 0:
+            out["filled"] = out["qty"]
+        return out
+
+    @staticmethod
+    def cancel_order(broker: dict, order_id: str) -> dict:
+        """Khula order cancel. ok=True sirf jab Kotak 'Ok' bole — phir bhi asli haal order_status se pakka karein."""
+        if not order_id or order_id == "KOTAK_OK":
+            return {"ok": False, "msg": "Order ID nahi"}
+        login, hdr = UniversalBrokerEngine._kotak_ctx(broker)
+        if not login:
+            return {"ok": False, "msg": "Kotak login nahi"}
+        hdr = dict(hdr, **{"Content-Type": "application/x-www-form-urlencoded"})
+        try:
+            r = _HTTP.post(f"{login['base_url'].rstrip('/')}/quick/order/cancel", headers=hdr,
+                           data={"jData": json.dumps({"on": str(order_id), "am": "NO"})}, timeout=8)
+            resp = r.json() if r.text.strip().startswith("{") else {}
+        except Exception as e:
+            return {"ok": False, "msg": f"UNCERTAIN cancel ({type(e).__name__})"}
+        if r.status_code == 200 and resp.get("stat") == "Ok":
+            return {"ok": True, "msg": "cancel bheja"}
+        return {"ok": False, "msg": str(resp.get("emsg") or f"HTTP {r.status_code}")[:100]}
+
+    @staticmethod
+    def get_order_fill(broker: dict, order_id: str):
+        """LIVE order ka asli bharav bhav (avgPrc). Na mile to None (kuch nahi rukta)."""
+        st = UniversalBrokerEngine.order_status(broker, order_id)
+        return st["avg"] if st["status"] == "COMPLETE" and st["avg"] > 0 else None
 
 
 # ======================================================================== KOTAK LIVE WEBSOCKET FEED
