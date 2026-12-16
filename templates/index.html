@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <title>VajraTrade Pro AI</title>
-<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js" integrity="sha384-JZigAjwiaZtkUbA44CWkPaT3iBb/mU5pO6QOANp+OqHd4q+1+7MG1kzp2OOP9ZfP" crossorigin="anonymous"></script>
 <style>
   :root { --bg:#090d16; --card:#111827; --card2:#161f33; --border:#1f2937; --text:#f3f4f6; --muted:#9ca3af; --green:#10b981; --red:#ef4444; --amber:#f59e0b; --blue:#3b82f6; }
   * { box-sizing:border-box; margin:0; padding:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
@@ -143,7 +143,7 @@
     </div>
     <div class="detail-grid">
       <div class="detail-box"><div class="muted">Liye Gaye Lots</div><div id="tmLots" style="font-size:16px; font-weight:800; margin-top:2px;">1 Lot</div></div>
-      <div class="detail-box"><div class="muted">Total Qty / Shares</div><div id="tmQty" style="font-size:16px; font-weight:800; margin-top:2px;">75 Qty</div></div>
+      <div class="detail-box"><div class="muted">Total Qty / Shares</div><div id="tmQty" style="font-size:16px; font-weight:800; margin-top:2px;">65 Qty</div></div>
       <div class="detail-box"><div class="muted">1 Lot Ki Keemat</div><div id="tmLotCost" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div></div>
       <div class="detail-box"><div class="muted">Total Invested</div><div id="tmInvested" style="font-size:15px; font-weight:800; margin-top:2px; color:#60a5fa;">₹0</div></div>
       <div class="detail-box"><div class="muted">Entry Price (Liya)</div><div id="tmEntry" style="font-size:15px; font-weight:800; margin-top:2px;">₹0</div></div>
@@ -179,7 +179,7 @@
       </div>
       <label>Mobile / Login ID</label>
       <input id="authId" class="inp" placeholder="Enter Login ID">
-      <label>4-Digit PIN</label>
+      <label>PIN (4-8 digit)</label>
       <input id="authPin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8" class="inp" placeholder="••••">
       <button id="btnPinSubmit" class="btn btn-blue" onclick="submitPinAuth()">Login with PIN</button>
       <button id="btnToggleReg" class="btn btn-dark" style="margin-top:8px;" onclick="toggleRegMode()">New User? Register</button>
@@ -289,7 +289,7 @@
           <div class="detail-box" style="padding:8px;"><div class="muted">Spot Price</div><div id="ifSpot" style="font-size:15px; font-weight:800;">--</div></div>
           <div class="detail-box" style="padding:8px;"><div class="muted">Day Change</div><div id="ifChg" style="font-size:15px; font-weight:800;">--</div></div>
           <div class="detail-box" style="padding:8px;"><div class="muted">ATM Strike</div><div id="ifAtm" style="font-size:14px; font-weight:800;">--</div></div>
-          <div class="detail-box" style="padding:8px;"><div class="muted">Lot Size</div><div id="ifLot" style="font-size:14px; font-weight:800;">75 Qty</div></div>
+          <div class="detail-box" style="padding:8px;"><div class="muted">Lot Size</div><div id="ifLot" style="font-size:14px; font-weight:800;">65 Qty</div></div>
         </div>
       </div>
       <div style="display:flex; gap:8px; margin-bottom:8px;">
@@ -388,7 +388,7 @@
     <div class="ps-back" onclick="switchTab('profile')">← Profile <span class="muted">/ Risk Settings</span></div>
     <div class="card">
       <div class="card-title"><span>🤖 Auto Systems — ON / OFF</span><span id="agCount" class="badge badge-g">--</span></div>
-      <p class="muted" style="font-size:11px; margin:0 0 4px;"><b>AUTO</b> = AI/agent khud chalaye · <b>MANUAL</b> = aapki neeche likhi setting chale. Kabhi bhi badlein, turant save. LIVE/PAPER aur paise ki seema (Capital, Max Loss) hamesha aapke haath me.</p>
+      <p class="muted" style="font-size:11px; margin:0 0 4px;"><b>AUTO</b> = AI/agent khud chalaye · <b>MANUAL</b> = aapki neeche likhi setting chale. Kabhi bhi badlein, turant save. LIVE/PAPER hamesha aapke haath me. Max Loss aur Profit Target me aapki likhi rakam aakhri seema hai — Agent sirf uske andar badalta hai.</p>
       <div class="ag-row"><div class="ag-t"><b>🛡️ Risk Agent</b><small>Bazaar (TREND/RANGE/MIXED), VIX, samay aur aapke trade dekh kar Max Loss aur Profit Target (aapki seema ke andar), SL, Target, Trailing, gap, rok, din ki chaal, max trade, aakhri entry, expiry entry band, spread, slippage, VIX uchhal, straddle — sab khud badle. AUTO me ye box band, MANUAL me sirf aapki value</small></div><label class="sw"><input id="setRiskAgent" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div id="raBox" class="ra-box hidden">--</div>
       <div class="ag-row"><div class="ag-t"><b>💼 LIVE capital (Kotak fund)</b><small>AUTO = Risk Agent bazaar dekh kar Kotak fund ka 20-50% lagaye (TREND 50%, MIXED 40%, RANGE 30%, VIX/nuksaan par kam) · MANUAL = aapki likhi rakam (0 = poora fund)</small></div><label class="sw"><input id="setLiveAuto" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
@@ -589,7 +589,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.9.0</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.9.5</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -613,7 +613,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v3.9.0</span>
+        <span id="verBadge" class="badge badge-g">v3.9.5</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -636,7 +636,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v3.9.0</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v3.9.5</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -688,11 +688,12 @@
     <div class="card">
       <div class="card-title"><span>❓ Aksar puchhe sawaal</span></div>
       <div class="faq">
-        <details><summary>Auto trading kaise shuru karein?</summary><p>9:15 se pehle Reset Day → Demat me Kotak ON (VERIFIED) → mode PAPER → 9:15 ke baad Auto tab me ▶ ARM AUTO-MODE.</p></details>
-        <details><summary>Trade kyon nahi ho raha?</summary><p>Auto tab ka Live Log dekhein — har rok ki wajah wahan likhi hoti hai: market band, signal kam, Cooling-off, exit ke baad gap, VIX, expiry cutoff, capital kam, ya Kotak bhav nahi mila.</p></details>
+        <details><summary>Auto trading kaise shuru karein?</summary><p>9:15 se pehle Reset Day → Demat me Kotak ON (VERIFIED) → mode PAPER → 9:15 ke baad Home tab me ▶ ARM AUTO-MODE.</p></details>
+        <details><summary>Trade kyon nahi ho raha?</summary><p>Home tab ka Live Log dekhein — har rok ki wajah wahan likhi hoti hai: market band, signal kam, Cooling-off, exit ke baad gap, VIX, expiry cutoff, capital kam, ya Kotak bhav nahi mila.</p></details>
         <details><summary>PAPER aur LIVE me fark?</summary><p>PAPER me Kotak ka asli bhav lekar trade sirf likha jata hai, paisa nahi lagta. LIVE me asli order Kotak me jata hai — LIVE ke liye PIN chahiye. Pehle 3-5 din PAPER ke nateeje dekhein.</p></details>
         <details><summary>P&L me kharcha kyon ghatta hai?</summary><p>Har trade par STT, exchange charge, GST, stamp duty (aur Overnight par brokerage) lagta hai. App andaza ghatata hai taaki PAPER ka munafa asli jaisa dikhe. Dar Profile → Brokerage & Charges me.</p></details>
-        <details><summary>Naya code kaise lagayein?</summary><p>Neeche 🧠 AI Tools tab → Code Update → 📁 file chunein → Commit → PIN. 3 min baad phone Settings → Apps → VajraTrade → Storage → Clear cache.</p></details>
+        <details><summary>Naya code kaise lagayein?</summary><p>🧠 AI Tools tab → Code Update → 📁 file chunein → Commit → PIN. 3-4 min baad app band karke dobara kholein (cache saaf karne ki zaroorat nahi). LIVE trade khuli ho to commit nahi hoga — server restart me SL nigrani rukti hai.</p></details>
+        <details><summary>LIVE me SL kaise lagta hai?</summary><p>Entry pakki hote hi app Kotak par SL-M (na chale to SL-L) order lagata hai. Munafa badhne par app SL upar khiskata hai to Kotak ka SL bhi upar jata hai. App khud exit kare to pehle Kotak ka SL hatata hai, phir SELL — kabhi double SELL nahi. Server ruk bhi jaye to Kotak ka SL laga rehta hai.</p></details>
         <details><summary>App atak jaye / bhav na aaye?</summary><p>Upar 🔄 dabayein. Phir bhi na chale to Live Log copy karke bhejein. Render free plan par server kabhi so jata hai — cron-job.org chalu rakhein.</p></details>
       </div>
       <div class="grp-title">Madad ke liye</div>
@@ -758,15 +759,6 @@
         <option value="en">English</option>
         <option value="hi">Hinglish / हिंदी</option>
       </select>
-      <div class="hidden" style="border-top:1px solid #1e293b; padding-top:8px; margin-top:4px;">
-        <label style="color:#e2e8f0; font-weight:700; margin-bottom:4px;">🔒 App PIN Security (Synced)</label>
-        <div class="grid2" style="gap:8px;">
-          <div><input id="setOldPin" type="password" class="inp" placeholder="Old PIN" style="margin-bottom:6px;"></div>
-          <div><input id="setNewPin" type="password" class="inp" placeholder="New PIN" style="margin-bottom:6px;"></div>
-        </div>
-        <button class="btn btn-dark btn-sm" style="width:100%;" onclick="changePinFromSettings()">🔑 Update App PIN</button>
-        <p id="setPinMsg" class="muted" style="margin-top:4px;"></p>
-      </div>
       <div id="hsfStatusBox" class="muted" style="margin:8px 0 10px; color:#93c5fd;">High Security Fetcher Active: Market feed & API responses verified.</div>
       <div class="grid2">
         <button class="btn btn-dark btn-sm" style="width:100%;" onclick="runHighSecFetchCheck()">🛡️ Verify Fetcher</button>
@@ -800,7 +792,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v3.9.0";
+const APP_VERSION = "v3.9.5";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "tools", "profile", "risk", "demat"];
@@ -1180,7 +1172,8 @@ async function cbDownload() {
   box.classList.remove("hidden");
   box.innerHTML = `<b>⬇️ Download link (30 min chalega)</b><br><small class="muted">App ke andar file save nahi hoti — link copy karke <b>Chrome</b> me paste karein. File <b>Downloads</b> folder me aa jayegi, wahi Claude ko bhejein (poori, bina kate).</small>
     <div style="word-break:break-all; font-size:11px; margin:6px 0;">${esc(url)}</div>
-    <button class="btn btn-green btn-sm" style="width:100%;" onclick="copyText('${esc(url)}', 'Link copy ho gaya — Chrome me paste karein')">📋 Link copy karein</button>`;
+    <button id="cbDlCopy" class="btn btn-green btn-sm" style="width:100%;">📋 Link copy karein</button>`;
+  $("cbDlCopy").onclick = () => copyText(url, "Link copy ho gaya — Chrome me paste karein");
 }
 async function cbCommit() {
   if (!cbDraft) return;
@@ -1208,11 +1201,12 @@ function renderMaster(rep) {
     ${f.apply ? (agOn("setMasterApply")
       ? `<br><small class="muted">🤖 AUTO: ${f.lvl === "low" ? "chhota sujhav — sirf jaankari" : "agli review par khud lagega (Risk Agent wali settings chhod kar)"} — ${esc(f.label)}</small>`
       : `<br><button class="btn btn-green btn-sm" style="margin-top:6px;" onclick="applyMaster(${i})">✅ Lagu karo: ${esc(f.label)}</button>`) : ""}
-    <button class="btn btn-dark btn-sm" style="margin-top:6px;" onclick="codeFromIdea(${JSON.stringify("Kami sudharo: " + f.title + ". " + f.detail).replace(/"/g, "&quot;")})">🛠️ Code banao</button></span></div>`).join("");
+    <button class="btn btn-dark btn-sm" style="margin-top:6px;" onclick="codeFromMaster(${i})">🛠️ Code banao</button></span></div>`).join("");
   if (!F.length) h += `<p>✅ Koi badi kami nahi mili.</p>`;
   h += `<p class="muted" style="font-size:11px; margin-top:6px;">Sujhav niyam aur aapke asli data par hain. Lagu karne se pehle padhein — LIVE kabhi apne aap chalu nahi hota.</p>`;
   $("mrOut").innerHTML = h;
 }
+function codeFromMaster(i) { const f = (mrLast && mrLast.findings || [])[i]; if (f) codeFromIdea("Kami sudharo: " + f.title + ". " + f.detail); }
 async function loadMaster() { const r = await api("/api/master-review"); if (r.ok) renderMaster(r.data.report); }
 async function runMasterReview() {
   $("mrOut").textContent = "⏳ Saare agent ka data padh raha hai...";
@@ -1446,9 +1440,8 @@ async function doChangePin(oldId, newId) {
   const r = await api("/api/auth/change-pin", "POST", { old_pin, new_pin });
   const msg = r.ok ? r.data.msg : (r.data.error || "Error");
   setText("setPinMsg", msg); setText("pinMsg", msg);
-  if (r.ok) { ["setOldPin", "setNewPin", "oldPin", "newPin"].forEach(id => { $(id).value = ""; }); speakAlert("PIN updated"); }
+  if (r.ok) { ["oldPin", "newPin"].forEach(id => { if ($(id)) $(id).value = ""; }); speakAlert("PIN updated"); }
 }
-function changePinFromSettings() { return doChangePin("setOldPin", "setNewPin"); }
 function changePin() { return doChangePin("oldPin", "newPin"); }
 function initAppPrefs() {
   let prefs = { highSecFetcher: true, dataSecurity: true, privacyShield: true, permControl: true, notifAlert: localStorage.getItem("vt_voice") !== "0" };
@@ -1506,7 +1499,13 @@ function speakAlert(msg) {
 function startPollingLoop() {
   if (pollTimer) clearInterval(pollTimer);
   const delayMs = isAutopilot ? 1500 : 2500;
-  pollTimer = setInterval(() => { if (!document.hidden && !swipeLocked && appVisible) refreshStatus(); }, delayMs);
+  let skip = 0;
+  pollTimer = setInterval(() => {
+    if (document.hidden || swipeLocked || !appVisible) return;
+    // Home/Market par tez; baaki tab par aadhi raftaar (data, battery, server ka bojh kam)
+    if (!["auto", "chart"].includes(activeTab) && (skip++ % 2)) return;
+    refreshStatus();
+  }, delayMs);
 }
 function stopPollingLoop() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
 function toggleAutopilotMode() {
@@ -1978,10 +1977,21 @@ function renderClosedRow(t) {
   const invested = num(t.entry_price) * Math.max(1, num(t.qty || 1));
   return `<div class="row-item" data-tid="${esc(t.id)}" data-closed="1"><div><div style="font-weight:700;">${esc(t.symbol)} <span class="muted">x${esc(t.qty)}</span> ${sideBadge(t)} ${priceBadge(t)}</div><div class="muted">${esc(t.exit_reason || "CLOSED")} • Inv ₹${Math.round(invested)} • Tap for detail</div>${t.why ? `<div class="muted">Kyon: ${esc(t.why)}</div>` : ""}</div><div style="text-align:right;"><div class="${pnl >= 0 ? "pos-green" : "pos-red"}" style="font-weight:800;">${signedMoney(pnl)}</div><div class="muted">${esc(t.exit_time)}</div></div></div>`;
 }
+function lockBadge(p) {
+  const out = [];
+  if (p.entry_state === "PENDING") out.push('<span class="badge badge-a">⏳ Entry pakki ho rahi</span>');
+  if (p.entry_state === "UNCERTAIN") out.push('<span class="badge badge-r">⚠️ Kotak app me dekhein</span>');
+  if (p.run) out.push('<span class="badge badge-g">🚀 Profit Run</span>');
+  else if (/^K(\d+)/.test(p.lock_tier || "")) out.push(`<span class="badge badge-g">💰 ${String(p.lock_tier).slice(1)}% munafa pakka</span>`);
+  else if (num(p.sl_price) >= num(p.entry_price) && num(p.entry_price) > 0) out.push('<span class="badge badge-g">🔒 No-Loss</span>');
+  if (p.mode === "LIVE" && p.entry_state === "FILLED") out.push(p.broker_sl && (p.sl_orders || []).length
+    ? `<span class="badge badge-b">🛡️ Kotak SL ₹${money(p.broker_sl)}</span>` : '<span class="badge badge-r">⚠️ Kotak SL nahi</span>');
+  return out.join(" ");
+}
 function renderOpenRow(p) {
   const pnl = num(p.pnl);
   const invested = num(p.entry_price) * Math.max(1, num(p.qty || 1));
-  const srcBadge = sideBadge(p) + " " + priceBadge(p) + " " + holdBadge(p);
+  const srcBadge = sideBadge(p) + " " + priceBadge(p) + " " + holdBadge(p) + " " + lockBadge(p);
   return `<div class="row-item" data-tid="${esc(p.id)}" data-closed="0"><div><div style="font-weight:700;">${esc(p.symbol)} <span class="muted">x${esc(p.qty)}</span> ${srcBadge}</div><div class="muted">Entry ₹${money(p.entry_price)} | LTP ₹${money(p.ltp)} | Inv ₹${Math.round(invested)}</div><div class="muted">SL ₹${money(p.sl_price)} | Tgt ₹${money(p.target_price)}</div>${p.why ? `<div class="muted">Kyon: ${esc(p.why)}</div>` : ""}</div><div style="text-align:right;"><div class="${pnl >= 0 ? "pos-green" : "pos-red"}" style="font-weight:800;">${signedMoney(pnl)}</div><button class="btn btn-red btn-sm" style="margin-top:4px;" data-exit="${esc(p.id)}">Exit</button></div></div>`;
 }
 function applyTickerChipChg(elId, val) {
@@ -2030,7 +2040,9 @@ async function refreshStatus() {
     }
     const ageVal = (typeof d.feed_age_sec === "number" && d.feed_age_sec >= 0 && d.feed_age_sec < 86400) ? `${d.feed_age_sec}s` : "--";
     const mkt = d.market_open === false ? " • Market BAND (pichla bhav)" : ((d.nifty_frozen_sec || 0) > 180 ? " • ⚠️ Bhav ruka" : "");
-    setText("kotakFeedMeta", `Feed: ${d.market_source || "--"} • Age: ${ageVal} • ${d.server_time || "--"}${mkt}`);
+    const fuH = d.funds || {};
+    const fundTxt = fuH.fresh && fuH.net !== null && fuH.net !== undefined ? (num(fuH.net) <= 0 ? ` • ⚠️ Fund ₹${money(fuH.net)} (LIVE order nahi jayega)` : ` • 💰 Fund ₹${money(fuH.net)}`) : "";
+    setText("kotakFeedMeta", `Feed: ${d.market_source || "--"} • Age: ${ageVal} • ${d.server_time || "--"}${mkt}${fundTxt}`);
 
     if (d.scrip_status) {
       const sb = $("scripBox");
@@ -2060,7 +2072,10 @@ async function refreshStatus() {
       const fd = d.feed_diag || {};
       warns.push(`⚠️ Market feed ${d.feed_age_sec}s purana hai — nayi entry ruki hai. (Yahoo: ${fd.yahoo || "--"} | NSE: ${fd.nse || "--"} | Step: ${fd.stage || "--"} | Restart: ${fd.restarts || 0})`);
     }
-    if (openTradesCache.some(p => p.price_src === "NO_FEED")) warns.push("⚠️ Kisi LIVE position ka asli price nahi mil raha — SL broker app me lagayein.");
+    if (openTradesCache.some(p => p.price_src === "NO_FEED")) warns.push(openTradesCache.some(p => p.price_src === "NO_FEED" && (p.sl_orders || []).length)
+      ? "⚠️ Kisi LIVE position ka asli price nahi mil raha — Kotak par SL laga hua hai, phir bhi Kotak app me nazar rakhein."
+      : "⚠️ Kisi LIVE position ka asli price nahi mil raha — Kotak par SL nahi laga, Kotak app me SL lagayein.");
+    if (openTradesCache.some(p => p.entry_state === "UNCERTAIN")) warns.push("⚠️ Ek LIVE entry ka haal Kotak se pakka nahi mila — Kotak app ki Positions turant dekhein.");
     if (d.engine_owner === false) warns.push("⚠️ Server multi-worker par hai. Render start command me --workers 1 rakhein.");
     const lw = $("liveWarn");
     lw.classList.toggle("hidden", !warns.length);
