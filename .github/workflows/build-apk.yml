@@ -2,6 +2,9 @@ name: Build VajraTrade AI APK
 
 on:
   workflow_dispatch:
+  schedule:
+    # Har 5 din ek build: signing key ka cache 7 din bina use ke mit jata hai — tab naya APK purane ke upar install nahi hota
+    - cron: '30 2 */5 * *'
   push:
     branches:
       - main
@@ -39,6 +42,18 @@ jobs:
           path: ~/.android/debug.keystore
           key: vajratrade-debug-keystore-v1
 
+      - name: Signing key from secret (agar ANDROID_DEBUG_KEYSTORE_B64 secret bana ho to wahi — sabse pakka)
+        env:
+          KS_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            mkdir -p ~/.android
+            echo "$KS_B64" | base64 -d > ~/.android/debug.keystore
+            echo "Keystore secret se liya."
+          else
+            echo "Secret nahi — cache wali key (har 5 din build se zinda rehti hai)."
+          fi
+
       - name: Create Capacitor Native Wrapper
         run: |
           mkdir -p android-wrapper/www
@@ -70,6 +85,8 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk ../../VajraTrade-AI.apk
+          test -s ../../VajraTrade-AI.apk || { echo "APK nahi bani!"; exit 1; }
+          ls -la ../../VajraTrade-AI.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
