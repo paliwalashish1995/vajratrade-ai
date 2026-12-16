@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.9.6"
+APP_VERSION = "v3.9.8"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -3349,7 +3349,7 @@ def ensure_background_threads():
         for name, fn, args in (("scrip", scrip_master_loop, ()), ("feed", real_market_data_loop, (FEED_GEN["n"],)),
                                ("watchdog", feed_watchdog_loop, ()), ("engine", cloud_trading_loop, ()),
                                ("analyst", analyst_loop, ()), ("liveidx", live_index_loop, ()), ("alerts", alert_loop, ()), ("smart", smart_loop, ()),
-                               ("risk", risk_loop, ()), ("liveguard", live_guard_loop, ())):
+                               ("risk", risk_loop, ()), ("liveguard", live_guard_loop, ()), ("giftlab", gift_lab_loop, ())):
             t = threading.Thread(target=fn, args=args, daemon=True, name=f"vt-{name}")
             t.start()
             _BG["threads"][name] = t
@@ -4872,6 +4872,395 @@ def api_test_broker():
                 add_log(f"Demat Login Test [{b['broker_name']}]: {res.get('msg')}", "SUCCESS" if res.get("ok") else "ERROR")
             return jsonify({"ok": bool(res.get("ok")), "msg": res.get("msg", "Done")})
     return jsonify({"ok": False, "msg": "Broker not found."}), 404
+
+
+# ================================================================ 🌙 GIFT NIFTY 24x7 PAPER LAB (puri tarah ALAG)
+# Apna GIFT bhav (apna NSE session), apne trade, apna P&L, apni setting (DB key "gift_lab"), apna lock (LAB_LOCK).
+# Asli PAPER/LIVE engine, runtime, GIFT chart/candle (GIFT/GIFT_HIST), Reports, Ledger, Risk Agent, Kotak — kisi ko
+# nahi chhuta, sirf padhta bhi nahi badalta. Koi order broker ko nahi jata. Option bhav nakli (GIFT ki asli chaal se).
+LAB_LOCK = threading.Lock()
+LAB_SET_DEF = {"on": False, "auto_entry": True, "risk_auto": True, "pyramid_on": True, "smart_exit_on": True,
+               "sl_pct": 8.0, "target_pct": 16.0, "max_open": 2, "lots": 1, "cool_min": 5, "min_conf": 40, "max_loss": 3000.0}
+LAB_LIMITS = {"sl_pct": (2, 30), "target_pct": (3, 80), "max_open": (1, 3), "lots": (1, 5), "cool_min": (0, 60),
+              "min_conf": (10, 90), "max_loss": (500, 100000)}
+LAB_DELTA = 0.5          # option bhav = GIFT badlav × 0.5
+LAB_THETA_HR = 1.0       # GIFT chalu ho tab premium har ghante ~1% ghise (samay ka ghisav)
+LAB_PYR_MIN, LAB_PYR_SL = 10.0, 4.0
+LAB_TICK = 15
+
+
+def _lab_day():
+    return (now_ist() - timedelta(hours=6)).strftime("%Y-%m-%d")   # GIFT ka din subah 6 baje badle (raat 2:45 tak chalta hai)
+
+
+def _lab_load():
+    d = db_get("gift_lab", {}) or {}
+    st = dict(LAB_SET_DEF)
+    st.update({k: v for k, v in (d.get("set") or {}).items() if k in LAB_SET_DEF})
+    hist = [tuple(x) for x in (d.get("hist") or []) if isinstance(x, (list, tuple)) and len(x) == 2]
+    return {"set": st, "pos": list(d.get("pos") or []), "closed": list(d.get("closed") or [])[:60],
+            "day": d.get("day") or _lab_day(), "pnl_day": float(d.get("pnl_day") or 0), "pnl_total": float(d.get("pnl_total") or 0),
+            "wins": int(d.get("wins") or 0), "losses": int(d.get("losses") or 0), "last_exit": float(d.get("last_exit") or 0),
+            "logs": list(d.get("logs") or [])[:40], "halt": d.get("halt") or "", "hist": hist[-4000:],
+            "g": {"ltp": None, "at": 0.0, "move_at": 0.0, "msg": "abhi tak nahi aaya"}, "saved": 0.0, "view": 0.0, "dirty": False}
+
+
+LAB = _lab_load()
+_LAB_HTTP = {"s": None, "at": 0.0}
+
+
+def _lab_log(msg, lvl="INFO"):
+    LAB["logs"].insert(0, {"t": now_ist().strftime("%H:%M:%S"), "l": lvl, "m": str(msg)[:220]})
+    del LAB["logs"][40:]
+    LAB["dirty"] = True
+
+
+def _lab_fetch_gift():
+    """Lab ka APNA GIFT bhav — app ke GIFT/GIFT_HIST (chart, candle) ko bilkul nahi chhuta."""
+    try:
+        if _LAB_HTTP["s"] is None or time.time() - _LAB_HTTP["at"] > 300:
+            s = requests.Session()
+            s.get("https://www.nseindia.com", headers=HTTP_HEADERS, timeout=4)
+            _LAB_HTTP.update(s=s, at=time.time())
+        r = _LAB_HTTP["s"].get(GIFT_URL, headers=HTTP_HEADERS, timeout=5)
+        if r.status_code != 200:
+            _LAB_HTTP["s"] = None
+            return None, f"NSE HTTP {r.status_code}"
+        g = _find_key(r.json(), "giftNifty")
+        if isinstance(g, list):
+            g = g[0] if g else None
+        ltp = _num(g.get("lastprice")) if isinstance(g, dict) else None
+        if not ltp or ltp <= 0:
+            return None, "GIFT bhav khali"
+        return round(ltp, 2), "OK"
+    except Exception as e:
+        _LAB_HTTP["s"] = None
+        return None, type(e).__name__
+
+
+def _lab_signal(now):
+    h = LAB["hist"]
+    out = {"dir": "WAIT", "conf": 0, "trend": False, "regime": "MIXED", "m5": 0.0, "m15": 0.0, "rng30": 0.0, "note": ""}
+    if len(h) < 3 or h[-1][0] - h[0][0] < 300 or now - h[-1][0] > 120:
+        out["note"] = "GIFT ka data jama ho raha hai (5 min chahiye)"
+        return out
+    last = h[-1][1]
+
+    def mv(sec):
+        old = next((px for ts, px in h if ts >= now - sec), h[0][1])
+        return (last - old) / old * 100 if old else 0.0
+    m5, m15 = mv(300), mv(900)
+    w = [px for ts, px in h if ts >= now - 1800] or [last]
+    rng = (max(w) - min(w)) / last * 100 if last else 0.0
+    trend = abs(m15) >= 0.08 and m5 * m15 > 0
+    d = "BULL" if (m5 >= 0.03 and m15 >= -0.02) else ("BEAR" if (m5 <= -0.03 and m15 <= 0.02) else "WAIT")
+    conf = int(min(90, abs(m5) * 600 + (25 if trend else 0))) if d != "WAIT" else 0
+    out.update(dir=d, conf=conf, trend=trend, regime="TREND" if trend else ("RANGE" if rng < 0.12 else "MIXED"),
+               m5=round(m5, 3), m15=round(m15, 3), rng30=round(rng, 3))
+    return out
+
+
+def _lab_risk(sig):
+    """AUTO = Lab Agent GIFT ki chaal (TREND/MIXED/RANGE) se khud tay kare · MANUAL = sirf aapki value."""
+    st = LAB["set"]
+    if not st["risk_auto"]:
+        return {"src": "MANUAL", "sl_pct": float(st["sl_pct"]), "target_pct": max(float(st["target_pct"]), float(st["sl_pct"]) * 1.2),
+                "max_open": int(st["max_open"]), "cool_min": int(st["cool_min"]), "min_conf": int(st["min_conf"]), "max_loss": float(st["max_loss"])}
+    sl, tgt, mx, cool, mc, f = {"TREND": (10, 25, 2, 3, 35, 1.0), "MIXED": (8, 16, 1, 5, 50, 0.8),
+                                "RANGE": (6, 10, 1, 10, 65, 0.6)}[sig["regime"]]
+    return {"src": "AUTO", "regime": sig["regime"], "sl_pct": float(sl), "target_pct": float(max(tgt, sl * 1.5)), "max_open": mx,
+            "cool_min": cool, "min_conf": mc, "max_loss": round(float(st["max_loss"]) * f, 0)}   # Max Loss sirf kam, kabhi zyada nahi
+
+
+def _lab_px(p, g):
+    side = 1.0 if p["side"] == "CALL" else -1.0
+    return round(max(0.5, float(p["prem0"]) + LAB_DELTA * (g - float(p["g0"])) * side - float(p.get("th", 0.0))), 2)
+
+
+def _lab_open_locked(side, src, why, g, now, rk, parent=None, px=None):
+    st = LAB["set"]
+    atm = int(round(g / 50.0) * 50)
+    prem = round(px if px else g * 0.004, 2)
+    slp = LAB_PYR_SL if parent else rk["sl_pct"]
+    p = {"id": f"LAB{int(now * 1000)}{'P' if parent else ''}", "sym": f"NIFTY {atm} {'CE' if side == 'CALL' else 'PE'}", "side": side,
+         "qty": LOT_MAP["NIFTY"] * int(st["lots"]), "entry": prem, "ltp": prem, "high": prem, "prem0": prem, "g0": g, "th": 0.0,
+         "open_ts": now, "open_time": now_ist().strftime("%H:%M:%S"), "sl": round(prem * (1 - slp / 100), 2),
+         "target": round(prem * (1 + rk["target_pct"] / 100), 2), "tgt_pct": rk["target_pct"], "tier": None, "run": False,
+         "src": src, "why": why[:160], "pnl": 0.0, "pnl_pct": 0.0, "parent": parent}
+    LAB["pos"].append(p)
+    _lab_log(f"{'📈 PYRAMID +1 lot' if parent else ('🤖 AUTO' if src == 'AUTO' else '👆 MANUAL')} {p['sym']} @ ₹{prem} · SL ₹{p['sl']} · Tgt ₹{p['target']} · {why}", "SUCCESS")
+    return p
+
+
+def _lab_close_locked(p, reason, now):
+    if p not in LAB["pos"]:
+        return
+    LAB["pos"].remove(p)
+    qty, entry, ex = int(p["qty"]), float(p["entry"]), float(p["ltp"])
+    gross = (ex - entry) * qty
+    brok = 2 * float((db_get("settings", DEFAULT_SETTINGS) or {}).get("brokerage_mis", 0.0) or 0.0)   # sirf padhna
+    exch = 0.0004 * (entry + ex) * qty
+    ch = round(brok + 0.0015 * ex * qty + exch + 0.18 * (brok + exch) + 0.00003 * entry * qty, 2)
+    net = round(gross - ch, 2)
+    LAB["pnl_day"] = round(LAB["pnl_day"] + net, 2)
+    LAB["pnl_total"] = round(LAB["pnl_total"] + net, 2)
+    LAB["wins" if net > 0 else "losses"] += 1
+    LAB["last_exit"] = now
+    LAB["closed"].insert(0, {"sym": p["sym"], "side": p["side"], "qty": qty, "entry": entry, "exit": ex, "gross": round(gross, 2),
+                             "charges": ch, "pnl": net, "reason": reason, "open_time": p["open_time"], "exit_time": now_ist().strftime("%H:%M:%S"),
+                             "open_ts": p["open_ts"], "exit_ts": now, "src": p["src"], "pyr": bool(p.get("parent")), "why": p.get("why", "")})
+    del LAB["closed"][60:]
+    _lab_log(f"{'✅' if net > 0 else '❌'} EXIT {p['sym']} @ ₹{ex} · {reason} · {'+' if net >= 0 else ''}₹{net}", "SUCCESS" if net > 0 else "WARN")
+    for c in [x for x in LAB["pos"] if x.get("parent") == p["id"]]:
+        _lab_close_locked(c, "PYRAMID: MOOL TRADE BAND", now)
+
+
+def _lab_daycheck_locked():
+    d = _lab_day()
+    if LAB["day"] != d:
+        LAB.update(day=d, pnl_day=0.0, halt="")
+        _lab_log(f"🌅 Naya GIFT din {d} — aaj ka P&L 0 se shuru")
+
+
+def _lab_tick_locked(g, now, dt, moving):
+    st = LAB["set"]
+    sig = _lab_signal(now)
+    rk = _lab_risk(sig)
+    trend = sig["trend"]
+    # ---- har khule trade ki nigrani (asli app jaise niyam)
+    for p in list(LAB["pos"]):
+        if p not in LAB["pos"]:
+            continue
+        if p.get("parent") and not any(q["id"] == p["parent"] for q in LAB["pos"]):
+            _lab_close_locked(p, "PYRAMID: MOOL TRADE BAND", now)
+            continue
+        if moving:
+            p["th"] = round(float(p.get("th", 0.0)) + float(p["prem0"]) * LAB_THETA_HR / 100 * dt / 3600, 4)
+        ltp = _lab_px(p, g)
+        entry = float(p["entry"])
+        p["ltp"], p["high"] = ltp, max(float(p["high"]), ltp)
+        pct = (ltp - entry) / entry * 100
+        peak = (p["high"] - entry) / entry * 100
+        p["pnl"], p["pnl_pct"] = round((ltp - entry) * int(p["qty"]), 2), round(pct, 2)
+        sl, tier = float(p["sl"]), p.get("tier")
+        if peak >= 5 and sl < entry * 1.002:
+            sl, tier = entry * 1.002, "BE"
+        keep = 0.0
+        if peak >= 8:
+            keep = 0.5
+        if peak >= 15:
+            keep = 0.6
+        if peak >= 0.8 * float(p["tgt_pct"]):
+            keep = 0.7
+        if keep and not trend:
+            keep = max(keep, 0.75)
+        if keep and entry * (1 + peak * keep / 100) > sl:
+            sl, tier = entry * (1 + peak * keep / 100), f"K{int(keep * 100)}"
+        against = sig["dir"] != "WAIT" and sig["conf"] >= 40 and ((sig["dir"] == "BEAR") == (p["side"] == "CALL"))
+        if st["smart_exit_on"] and against:
+            if pct > 2 and entry * (1 + pct * 0.8 / 100) > sl:
+                sl, tier = entry * (1 + pct * 0.8 / 100), "SX"
+            elif pct <= 0 and ltp * 0.985 > sl:
+                sl, tier = ltp * 0.985, "SXL"
+        if st["smart_exit_on"] and pct <= -3 and now - float(p["open_ts"]) >= 1200 and not trend and ltp * 0.985 > sl:
+            sl, tier = ltp * 0.985, "STALE"
+        if p.get("run") and tier and tier.startswith("K"):
+            tier = "RUN"
+        p["sl"], p["tier"] = round(sl, 2), tier
+        if ltp <= p["sl"]:
+            why = {"BE": "NO-LOSS SL HIT", "RUN": "PROFIT RUN SL HIT", "SX": "SMART EXIT (munafa pakka)", "SXL": "SMART EXIT (jaldi bahar)", "STALE": "SMART EXIT (ruka trade)"}
+            _lab_close_locked(p, why.get(tier) or ("PROFIT LOCK SL HIT" if tier and tier.startswith("K") else "SL HIT"), now)
+        elif ltp >= float(p["target"]):
+            with_trend = trend and sig["dir"] == ("BULL" if p["side"] == "CALL" else "BEAR")
+            if with_trend:
+                p["run"], p["target"] = True, round(ltp * 1.08, 2)
+                p["sl"], p["tier"] = round(max(p["sl"], entry + (ltp - entry) * 0.7), 2), "RUN"
+                _lab_log(f"🚀 PROFIT RUN {p['sym']} — TREND saath hai, target ₹{p['target']} tak badhaya, 70% munafa pakka (SL ₹{p['sl']})")
+            else:
+                _lab_close_locked(p, "PROFIT RUN BAND (TARGET)" if p.get("run") else "TARGET HIT", now)
+    # ---- Pyramid (munafe me 1 lot aur)
+    if st["pyramid_on"] and trend:
+        for p in list(LAB["pos"]):
+            if p.get("parent") or p.get("pyr_done") or p not in LAB["pos"]:
+                continue
+            entry, ltp = float(p["entry"]), float(p["ltp"])
+            if (ltp - entry) / entry * 100 < LAB_PYR_MIN or sig["dir"] != ("BULL" if p["side"] == "CALL" else "BEAR"):
+                continue
+            locked = (float(p["sl"]) - entry) * int(p["qty"])
+            risk = ltp * LAB_PYR_SL / 100 * int(p["qty"])
+            if locked < risk:
+                continue
+            p["pyr_done"] = True
+            _lab_open_locked(p["side"], p["src"], f"Pyramid: pakka ₹{round(locked)} > naye lot ka risk ₹{round(risk)}", g, now, rk, parent=p["id"], px=ltp)
+    # ---- Max Loss (din ka)
+    unreal = sum(float(p["pnl"]) for p in LAB["pos"])
+    if LAB["pos"] and LAB["pnl_day"] + unreal <= -rk["max_loss"]:
+        for p in [x for x in LAB["pos"] if not x.get("parent")]:
+            _lab_close_locked(p, "MAX LOSS — din ki seema", now)
+        LAB["halt"] = LAB["day"]
+        _lab_log(f"🛑 Aaj ki Max Loss ₹{rk['max_loss']} poori — Lab ka AUTO aaj band", "ERROR")
+    # ---- AUTO entry (sirf Lab ke andar)
+    if st["on"] and st["auto_entry"] and moving and LAB["halt"] != LAB["day"] and sig["dir"] != "WAIT" and sig["conf"] >= rk["min_conf"] \
+            and now - LAB["last_exit"] >= rk["cool_min"] * 60:
+        side = "CALL" if sig["dir"] == "BULL" else "PUT"
+        parents = [p for p in LAB["pos"] if not p.get("parent")]
+        if len(parents) < rk["max_open"] and not any(p["side"] == side for p in parents):
+            _lab_open_locked(side, "AUTO", f"GIFT {sig['dir']} {sig['conf']}% · 5m {sig['m5']}% · 15m {sig['m15']}% · {sig['regime']}", g, now, rk)
+    return sig, rk
+
+
+def _lab_snapshot_locked():
+    LAB["saved"], LAB["dirty"] = time.time(), False
+    snap = {k: LAB[k] for k in ("set", "pos", "closed", "day", "pnl_day", "pnl_total", "wins", "losses", "last_exit", "logs", "halt")}
+    snap["hist"] = [list(x) for x in LAB["hist"][-1500:]]
+    return json.loads(json.dumps(snap))
+
+
+def gift_lab_loop():
+    last = time.time()
+    while True:
+        snap = None
+        try:
+            now = time.time()
+            if not (LAB["set"]["on"] or LAB["pos"] or now - LAB["view"] < 180):
+                last = now
+                time.sleep(10)
+                continue
+            px, msg = _lab_fetch_gift()
+            if px is None and GIFT.get("ltp") and now - float(GIFT.get("at") or 0) < 90:
+                px, msg = float(GIFT["ltp"]), "OK (app feed se padha)"   # sirf padhna — kuch nahi badalta
+            with LAB_LOCK:
+                g = LAB["g"]
+                g["msg"] = msg
+                if px:
+                    if g["ltp"] != px:
+                        g["move_at"] = now
+                    g.update(ltp=px, at=now)
+                    h = LAB["hist"]
+                    if not h or h[-1][1] != px or now - h[-1][0] >= 60:
+                        h.append((int(now), px))
+                        del h[:-4000]
+                _lab_daycheck_locked()
+                moving = bool(g["ltp"]) and now - g["move_at"] < 600
+                if g["ltp"] and now - g["at"] < 90:
+                    _lab_tick_locked(float(g["ltp"]), now, min(60.0, now - last), moving)
+                last = now
+                if LAB["dirty"] or now - LAB["saved"] > 60:
+                    snap = _lab_snapshot_locked()
+            if snap:
+                db_set("gift_lab", snap)
+        except Exception as e:
+            print(f"GIFT Lab error: {type(e).__name__}: {e}")
+        time.sleep(LAB_TICK)
+
+
+def _lab_candles(now):
+    out, cur = [], None
+    for ts, px in LAB["hist"]:
+        if ts < now - 8 * 3600:
+            continue
+        m = int(ts // 60 * 60)
+        if cur and cur["time"] == m:
+            cur["high"], cur["low"], cur["close"] = max(cur["high"], px), min(cur["low"], px), px
+        else:
+            cur = {"time": m, "open": cur["close"] if cur else px, "high": px, "low": px, "close": px}
+            cur["high"], cur["low"] = max(cur["open"], px), min(cur["open"], px)
+            out.append(cur)
+    return out[-480:]
+
+
+@app.route("/api/lab", methods=["GET"])
+@auth_required
+def api_lab():
+    now = time.time()
+    with LAB_LOCK:
+        LAB["view"] = now
+        _lab_daycheck_locked()
+        sig = _lab_signal(now)
+        rk = _lab_risk(sig)
+        g = LAB["g"]
+        unreal = round(sum(float(p["pnl"]) for p in LAB["pos"]), 2)
+        tot = LAB["wins"] + LAB["losses"]
+        return jsonify({"ok": True, "set": LAB["set"], "limits": LAB_LIMITS, "sig": sig, "risk": rk,
+                        "gift": {"ltp": g["ltp"], "age": int(now - g["at"]) if g["at"] else None, "moving": bool(g["ltp"]) and now - g["move_at"] < 600,
+                                 "msg": g["msg"]},
+                        "pos": LAB["pos"], "closed": LAB["closed"][:30], "logs": LAB["logs"][:25], "halt": LAB["halt"] == LAB["day"],
+                        "pnl": {"day": LAB["pnl_day"], "total": LAB["pnl_total"], "open": unreal, "wins": LAB["wins"], "losses": LAB["losses"],
+                                "rate": round(LAB["wins"] * 100 / tot, 1) if tot else None},
+                        "candles": _lab_candles(now) if request.args.get("c") == "1" else None,
+                        "cool_left": max(0, int(rk["cool_min"] * 60 - (now - LAB["last_exit"])))})
+
+
+@app.route("/api/lab/settings", methods=["POST"])
+@auth_required
+def api_lab_settings():
+    d = request.json or {}
+    with LAB_LOCK:
+        st = LAB["set"]
+        for k in ("on", "auto_entry", "risk_auto", "pyramid_on", "smart_exit_on"):
+            if k in d:
+                st[k] = bool(d[k])
+        for k, (lo, hi) in LAB_LIMITS.items():
+            if k in d:
+                try:
+                    v = float(d[k])
+                except (TypeError, ValueError):
+                    return jsonify({"ok": False, "error": f"{k} galat"}), 400
+                if not lo <= v <= hi:
+                    return jsonify({"ok": False, "error": f"{k}: {lo} se {hi} ke beech"}), 400
+                st[k] = int(v) if k in ("max_open", "lots", "cool_min", "min_conf") else v
+        _lab_log(f"⚙️ Lab setting: {', '.join(f'{k}={v}' for k, v in d.items() if k in st)}")
+        snap = _lab_snapshot_locked()
+    db_set("gift_lab", snap)
+    return jsonify({"ok": True, "set": snap["set"]})
+
+
+@app.route("/api/lab/trade", methods=["POST"])
+@auth_required
+def api_lab_trade():
+    side = str((request.json or {}).get("side", "")).upper()
+    if side not in ("CALL", "PUT"):
+        return jsonify({"ok": False, "error": "CALL ya PUT chunein"}), 400
+    now = time.time()
+    with LAB_LOCK:
+        g = LAB["g"]
+        if not g["ltp"] or now - g["at"] > 90:
+            LAB["view"] = now
+            return jsonify({"ok": False, "error": "GIFT ka taza bhav nahi hai — 20 sec ruk kar dobara dabayein."}), 400
+        if LAB["halt"] == LAB["day"]:
+            return jsonify({"ok": False, "error": "Aaj Lab ki Max Loss poori ho chuki. Kal ya 'Lab Reset' ke baad."}), 400
+        if sum(1 for p in LAB["pos"] if not p.get("parent")) >= 3:
+            return jsonify({"ok": False, "error": "Lab me ek saath 3 trade tak."}), 400
+        p = _lab_open_locked(side, "MANUAL", "Aapne khud liya", float(g["ltp"]), now, _lab_risk(_lab_signal(now)))
+        snap = _lab_snapshot_locked()
+    db_set("gift_lab", snap)
+    return jsonify({"ok": True, "pos": p})
+
+
+@app.route("/api/lab/exit", methods=["POST"])
+@auth_required
+def api_lab_exit():
+    pid = (request.json or {}).get("id")
+    now = time.time()
+    with LAB_LOCK:
+        ps = [p for p in LAB["pos"] if pid == "ALL" or p["id"] == pid]
+        for p in [x for x in ps if not x.get("parent")] + [x for x in ps if x.get("parent")]:
+            _lab_close_locked(p, "AAPNE BAND KIYA", now)
+        snap = _lab_snapshot_locked()
+    db_set("gift_lab", snap)
+    return jsonify({"ok": True, "n": len(ps)})
+
+
+@app.route("/api/lab/reset", methods=["POST"])
+@auth_required
+def api_lab_reset():
+    with LAB_LOCK:
+        LAB.update(pos=[], closed=[], pnl_day=0.0, pnl_total=0.0, wins=0, losses=0, last_exit=0.0, halt="", logs=[])
+        _lab_log("🧹 Lab reset — trade aur P&L saaf (setting waisi hi)")
+        snap = _lab_snapshot_locked()
+    db_set("gift_lab", snap)
+    return jsonify({"ok": True})
+
 
 
 if __name__ == "__main__":
