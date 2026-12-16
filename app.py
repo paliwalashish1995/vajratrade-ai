@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v3.9.5"
+APP_VERSION = "v3.9.6"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -246,6 +246,8 @@ DEFAULT_SETTINGS = {
     "daily_capital": 5000.0,
     "live_cap_limit": 0.0,
     "live_cap_auto": True,
+    "pyramid_on": True,
+    "smart_exit_on": True,
     "daily_profit_target": 1500.0,
     "daily_max_loss": 500.0,
     "stop_loss_pct": 6.0,
@@ -2685,6 +2687,8 @@ def monitor_positions_locked(s, brokers, mode):
     closed_changed = False
     _, _, eff_tsl = get_effective_risk(s)
     now = time.time()
+    open_ids = {str(x.get("id")) for x in runtime["open_positions"]}
+    dec_cache = {}
 
     for p in runtime["open_positions"]:
         is_live = str(p.get("mode", mode)) == "LIVE"
@@ -2746,6 +2750,21 @@ def monitor_positions_locked(s, brokers, mode):
                 _lock(entry * (1 + peak_pct * keep / 100.0), f"K{int(keep * 100)}",
                       f"💰 PROFIT LOCK {int(keep * 100)}% munafa pakka")
 
+        # 2b) 🧠 Smart exit: signal ulta ho gaya / der tak nuksaan + bazaar TREND nahi → SL paas (jaldi bahar)
+        parts = str(p.get("symbol", "")).split()
+        if s.get("smart_exit_on", True) and p.get("strategy") != "Manual Order" and len(parts) == 3:
+            if parts[0] not in dec_cache:
+                dec_cache[parts[0]] = analyst_decision(parts[0])
+            dec = dec_cache[parts[0]]
+            against = dec["dir"] == ("BEAR" if parts[2] == "CE" else "BULL") and dec["conf"] >= 40
+            age = now - float(p.get("open_ts") or now)
+            if against and profit_pct > 2:
+                _lock(entry + (p["ltp"] - entry) * 0.8, "SX", f"🧠 Analyst ulta ({dec['dir']} {dec['conf']}%) — 80% munafa pakka")
+            elif against:
+                _lock(p["ltp"] * 0.985, "SXL", f"🧠 Analyst ulta ({dec['dir']} {dec['conf']}%) — waapsi ki ummeed kam, SL paas (jaldi exit)")
+            elif profit_pct <= -3 and age >= 1200 and not trend_now:
+                _lock(p["ltp"] * 0.985, "STALE", "⏳ 20 min se nuksaan me aur bazaar TREND nahi — SL paas (jaldi exit)")
+
         # 3) Trailing SL sirf munafe me chalu (pehle entry se hi lagta tha — SL aadha ho jata tha)
         if peak_pct >= max(5.0, eff_tsl):
             trail_pct = 2.5 if peak_pct >= 15.0 else eff_tsl
@@ -2754,7 +2773,9 @@ def monitor_positions_locked(s, brokers, mode):
                 p["sl_price"] = tsl
 
         reason = None
-        if p["ltp"] <= float(p["sl_price"]):
+        if p.get("pyr_parent") and str(p["pyr_parent"]) not in open_ids:
+            reason = "PYRAMID: MOOL TRADE BAND"
+        elif p["ltp"] <= float(p["sl_price"]):
             reason = "PROFIT LOCK SL HIT" if float(p["sl_price"]) >= entry else "STOP-LOSS HIT"
         elif p["ltp"] >= float(p["target_price"]) and not p.get("run"):
             if s.get("_risk_agent") and trend_now:
@@ -2945,6 +2966,71 @@ def rollover_day_locked():
         persist_engine_state_locked()
 
 
+PYR_MIN_PROFIT = 10.0   # trade kam se kam +10% munafe me ho
+PYR_SL_PCT = 4.0        # naye lot ka SL (tight)
+
+
+def _try_pyramid_locked(s, brokers, mode, now_ts):
+    """📈 Munafe wale trade me 1 lot aur — sirf jab: +10% munafa, bazaar TREND, Super Analyst usi disha me,
+    aur pehle lot ka PAKKA (lock) munafa naye lot ke poore SL nuksaan se zyada ho. Yani dono milakar nuksaan nahi."""
+    trend_now = SMART["regime"] == "TREND" and now_ts - SMART["at"] <= 900
+    if not trend_now:
+        return False
+    for p in list(runtime["open_positions"]):
+        if p.get("strategy") == "Manual Order" or p.get("pyr_parent") or p.get("pyr_done") or p.get("price_src") == "NO_FEED":
+            continue
+        if p.get("mode") == "LIVE" and p.get("entry_state") != "FILLED":
+            continue
+        if now_ts - float(p.get("pyr_try_ts", 0)) < 120:
+            continue
+        entry, ltp, sl, q = _entry_px(p), float(p.get("ltp") or 0), float(p.get("sl_price") or 0), int(p.get("qty") or 0)
+        if entry <= 0 or ltp <= 0 or (ltp - entry) / entry * 100 < PYR_MIN_PROFIT:
+            continue
+        parts = str(p.get("symbol", "")).split()
+        if len(parts) != 3:
+            continue
+        dec = analyst_decision(parts[0])
+        if dec["dir"] != ("BULL" if parts[2] == "CE" else "BEAR"):
+            continue
+        p["pyr_try_ts"] = now_ts
+        plan, err = build_entry(dict(s, budget_strike=False), brokers, mode, p["symbol"], LOT_MAP.get(parts[0], 65), auto_lot=True)
+        if err:
+            if now_ts - runtime.get("pyr_log", 0) > 600:
+                runtime["pyr_log"] = now_ts
+                add_log(f"📈 Pyramid ka mauka tha ({p['symbol']} +{round((ltp - entry) / entry * 100, 1)}%), par lot nahi juda: {err}", "INFO")
+            continue
+        add_sl = round(plan["entry"] * (1 - PYR_SL_PCT / 100.0), 2)
+        locked = (sl - entry) * q
+        add_risk = (plan["entry"] - max(add_sl, sl)) * plan["qty"]
+        if locked < add_risk:
+            if now_ts - runtime.get("pyr_log", 0) > 600:
+                runtime["pyr_log"] = now_ts
+                add_log(f"📈 Pyramid ruka: {p['symbol']} ka pakka munafa ₹{round(locked)} naye lot ke risk ₹{round(add_risk)} se kam — "
+                        f"lot badhane se nuksaan ka khatra, isliye nahi joda.", "INFO")
+            continue  # pakka munafa kam — naya lot dono ko nuksaan me la sakta hai
+        acc_tag, ok = dispatch_order(mode, brokers, p["symbol"], "BUY", plan["qty"], plan["entry"], product="MIS")
+        runtime["last_entry_ts"] = now_ts
+        if not ok:
+            return True
+        p["pyr_done"] = True
+        why = (f"📈 Pyramid: {p['symbol']} +{round((ltp - entry) / entry * 100, 1)}% munafe me, TREND + Analyst {dec['dir']} {dec['conf']}% sath — 1 lot aur "
+               f"(pakka munafa ₹{round(locked)} ≥ naye lot ka risk ₹{round(add_risk)})")
+        runtime["open_positions"].append({
+            "id": f"PYR{int(time.time() * 1000)}", "mode": mode, "contract": plan["contract"], "expiry": plan["expiry"],
+            "strategy": f"{p.get('strategy', 'Auto')} + Pyramid", "broker": acc_tag, "symbol": p["symbol"], "side": p.get("side"),
+            "why": why, "product": "MIS", "hold": "INTRADAY", "price_mode": plan["price_mode"], "ltp_ts": time.time(),
+            "qty": plan["qty"], "entry_price": plan["entry"], "ltp": plan["entry"], "high_ltp": plan["entry"],
+            "sl_price": max(add_sl, sl), "target_price": max(float(p.get("target_price") or 0), plan["tgt"]),
+            "pnl": 0.0, "entry_time": now_ist().strftime("%H:%M:%S"), "open_ts": time.time(), "pyr_parent": p["id"],
+        })
+        if mode == "LIVE":
+            _live_after_entry_locked(runtime["open_positions"][-1], plan["entry"])
+        persist_engine_state_locked()
+        add_log(f"{'LIVE' if mode == 'LIVE' else 'PAPER'} {why}", "SUCCESS")
+        return True
+    return False
+
+
 def step_engine_locked():
     runtime["last_tick_ts"] = time.time()
     rollover_day_locked()
@@ -3091,6 +3177,9 @@ def step_engine_locked():
             add_log("LIVE ke liye kam se kam 1 Demat account ON karein.", "WARN")
         return
 
+    if s.get("pyramid_on", True) and _try_pyramid_locked(s, brokers, mode, now_ts):
+        return
+
     if s.get("analyst_mode", True):
         pick = pick_analyst_trade(s)
         if not pick:
@@ -3125,6 +3214,16 @@ def step_engine_locked():
     if plan.get("symbol"):
         symbol = plan["symbol"]
         why = f"{why} | 💰 {plan.get('note', '')}"
+    same = [p for p in runtime["open_positions"] if str(p.get("symbol", "")).split()[:1] == symbol.split()[:1]
+            and str(p.get("symbol", "")).split()[-1:] == symbol.split()[-1:]]
+    if same:
+        # Ek index me ek disha ka ek hi trade — dobara lena = ek hi daav par dugna paisa (lot sirf Pyramid niyam se badhega)
+        runtime["last_entry_ts"] = now_ts
+        if now_ts - runtime.get("dup_log", 0) > 300:
+            runtime["dup_log"] = now_ts
+            add_log(f"🔁 {symbol.split()[0]} {'CALL' if symbol.endswith('CE') else 'PUT'} pehle se khula hai ({same[0]['symbol']}) — "
+                    f"usi disha me dobara entry nahi (dugna risk). Munafe me ho to 📈 Pyramid niyam se hi lot badhega.", "INFO")
+        return
     acc_tag, ok = dispatch_order(mode, brokers, symbol, "BUY", lot, plan["entry"], product="MIS")
     runtime["last_entry_ts"] = now_ts
     if not ok:
@@ -3151,6 +3250,7 @@ def step_engine_locked():
         "target_price": plan["tgt"],
         "pnl": 0.0,
         "entry_time": now_ist().strftime("%H:%M:%S"),
+        "open_ts": time.time(),
     })
     if mode == "LIVE":
         _live_after_entry_locked(runtime["open_positions"][-1], plan["entry"])
@@ -3720,6 +3820,7 @@ def api_manual_order():
             "target_price": plan["tgt"],
             "pnl": 0.0,
             "entry_time": now_ist().strftime("%H:%M:%S"),
+            "open_ts": time.time(),
         })
         if mode == "LIVE":
             _live_after_entry_locked(runtime["open_positions"][0], plan["entry"])
@@ -4153,7 +4254,8 @@ _NUM_RULES = {
     "straddle_decay_pct": (3, 80),
 }
 _BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode", "bt_agent_on",
-              "risk_agent_on", "budget_strike", "master_auto_on", "master_auto_apply", "live_cap_auto")
+              "risk_agent_on", "budget_strike", "master_auto_on", "master_auto_apply", "live_cap_auto",
+              "pyramid_on", "smart_exit_on")
 
 
 @app.route("/api/settings", methods=["POST"])
