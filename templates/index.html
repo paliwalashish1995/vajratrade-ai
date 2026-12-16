@@ -389,7 +389,7 @@
     <div class="card">
       <div class="card-title"><span>🤖 Auto Systems — ON / OFF</span><span id="agCount" class="badge badge-g">--</span></div>
       <p class="muted" style="font-size:11px; margin:0 0 4px;"><b>AUTO</b> = AI/agent khud chalaye · <b>MANUAL</b> = aapki neeche likhi setting chale. Kabhi bhi badlein, turant save. LIVE/PAPER aur paise ki seema (Capital, Max Loss) hamesha aapke haath me.</p>
-      <div class="ag-row"><div class="ag-t"><b>🛡️ Risk Agent</b><small>Bazaar (TREND/RANGE/MIXED), VIX, samay aur aapke trade dekh kar Max Loss (aapki seema ke andar), SL, Target, Trailing, gap, rok, din ki chaal, max trade, aakhri entry, expiry entry band, spread, slippage, VIX uchhal, straddle — sab khud badle. AUTO me ye box band, MANUAL me sirf aapki value</small></div><label class="sw"><input id="setRiskAgent" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🛡️ Risk Agent</b><small>Bazaar (TREND/RANGE/MIXED), VIX, samay aur aapke trade dekh kar Max Loss aur Profit Target (aapki seema ke andar), SL, Target, Trailing, gap, rok, din ki chaal, max trade, aakhri entry, expiry entry band, spread, slippage, VIX uchhal, straddle — sab khud badle. AUTO me ye box band, MANUAL me sirf aapki value</small></div><label class="sw"><input id="setRiskAgent" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div id="raBox" class="ra-box hidden">--</div>
       <div class="ag-row"><div class="ag-t"><b>💼 LIVE capital (Kotak fund)</b><small>AUTO = Risk Agent bazaar dekh kar Kotak fund ka 20-50% lagaye (TREND 50%, MIXED 40%, RANGE 30%, VIX/nuksaan par kam) · MANUAL = aapki likhi rakam (0 = poora fund)</small></div><label class="sw"><input id="setLiveAuto" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>💰 Capital ke hisaab se strike</b><small>ATM mehnga ho to 1-2 strike OTM (₹20 se sasta lottery nahi). MANUAL = sirf ATM, capital kam to trade nahi</small></div><label class="sw"><input id="setBudget" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
@@ -412,8 +412,8 @@
       <div class="grid2">
         <div><label>Capital — PAPER (₹)</label><input id="setCap" type="number" class="inp"></div>
         <div><label>Capital — LIVE (MANUAL): Kotak fund me se max (₹, 0 = poora)</label><input id="setLiveCap" type="number" min="0" class="inp"><small id="liveFundTxt" class="muted" style="font-size:11px;">Kotak fund: --</small></div>
-        <div><label>Daily Profit Target (₹)</label><input id="setTgt" type="number" class="inp"></div>
-        <div><label>Max Loss Kill-Switch (₹) — aapki aakhri seema</label><input id="setLoss" type="number" class="inp"></div>
+        <div><label>Daily Profit Target (₹) — aapki aakhri seema</label><input id="setTgt" type="number" class="inp"><small id="tgtAgentTxt" class="muted hidden" style="font-size:11px; color:#10b981;"></small></div>
+        <div><label>Max Loss Kill-Switch (₹) — aapki aakhri seema</label><input id="setLoss" type="number" class="inp"><small id="lossAgentTxt" class="muted hidden" style="font-size:11px; color:#10b981;"></small></div>
         <div><label>Base Stop-Loss (%)</label><input id="setSl" type="number" class="inp"></div>
         <div><label>Base Target (%)</label><input id="setTgtPct" type="number" class="inp"></div>
         <div><label>Trailing SL (%)</label><input id="setTsl" type="number" class="inp"></div>
@@ -2080,7 +2080,16 @@ async function refreshStatus() {
     pnlEl.className = num(d.total_pnl) >= 0 ? "pos-green" : "pos-red";
     setText("subPnl", `Realized: ₹${money(d.realized_pnl)} | Open: ₹${money(d.unrealized_pnl)}`);
     const s = d.settings || {};
-    setText("tgtVal", "₹" + money(s.daily_profit_target));
+    const er0 = d.effective_risk || {};
+    setText("tgtVal", er0.profit_lock !== null && er0.profit_lock !== undefined
+      ? `🚀 ₹${money(er0.profit_tgt)}+ (lock ₹${money(er0.profit_lock)})`
+      : er0.agent && er0.profit_tgt < er0.profit_tgt_user ? `₹${money(er0.profit_tgt)} 🛡️` : "₹" + money(s.daily_profit_target));
+    [["tgtAgentTxt", er0.profit_tgt, er0.profit_tgt_user], ["lossAgentTxt", er0.max_loss, er0.max_loss_user]].forEach(([id, v, u]) => {
+      const el = $(id); if (!el) return;
+      el.classList.toggle("hidden", !er0.agent);
+      if (er0.agent) el.textContent = `🛡️ AUTO: abhi lagu ₹${money(v)}` + (v < u ? ` (seema ₹${money(u)} ke andar)` : " (poori seema)")
+        + (id === "tgtAgentTxt" ? " · TREND me target ke baad 🚀 Profit Run (munafa lock karke aage)" : "");
+    });
     const er = d.effective_risk || {};
     setText("lossVal", er.agent && er.max_loss < er.max_loss_user
       ? `Max Loss: ₹${money(er.max_loss)} 🛡️ (seema ₹${money(er.max_loss_user)})`
@@ -2094,7 +2103,9 @@ async function refreshStatus() {
     if (lc) { lc.disabled = liveAuto; if (lc.parentElement) lc.parentElement.classList.toggle("agent-dim", liveAuto); }
     const pct = ((d.risk_agent || {}).vals || {}).live_cap_pct;
     setText("liveFundTxt", fu.fresh && fu.net !== null && fu.net !== undefined
-      ? `Kotak fund abhi: ₹${money(fu.net)} → LIVE me lagega: ₹${money(fu.live_cap)}` + (liveAuto ? ` (🛡️ AUTO ${pct || 30}%)` : "") + (lim ? "" : "")
+      ? (Number(fu.net) <= 0
+        ? `⚠️ Kotak fund abhi: ₹${money(fu.net)} — account me paisa nahi, LIVE me koi order nahi jayega`
+        : `Kotak fund abhi: ₹${money(fu.net)} → LIVE me lagega: ₹${money(fu.live_cap)}` + (liveAuto ? ` (🛡️ AUTO ${pct || 30}%)` : ""))
       : "Kotak fund: abhi pata nahi (Demat ON + Test Login) — LIVE me iske bina order nahi jayega" + (liveAuto ? " · AUTO: Agent fund ka 20-50% lagayega" : ""));
     setText("openCount", openTradesCache.length);
     setHtmlIfChanged("openList", openTradesCache.length ? openTradesCache.map(renderOpenRow).join("") : "No open trades.");
@@ -2259,7 +2270,7 @@ function renderRiskAgent(d) {
       box.classList.remove("hidden");
       const v = ra.vals || {};
       box.innerHTML = live
-        ? `🟢 <b>Abhi lagu (${ra.regime}):</b> SL ${v.stop_loss_pct}% · Target ${v.target_pct}% · Trail ${v.trailing_sl_pct}% · gap ${v.reentry_gap_min} min · max ${v.max_open_positions} Auto trade · Max Loss ₹${v.daily_max_loss} · ${v.cool_losses} nuksaan par ${v.cool_minutes} min rok · din ki chaal ${v.range_exhaust_pct || "band"}${v.range_exhaust_pct ? "%" : ""}<br><span class="muted">Kyon: ${esc(ra.why || "--")}</span>`
+        ? `🟢 <b>Abhi lagu (${ra.regime}):</b> SL ${v.stop_loss_pct}% · Target ${v.target_pct}% · Trail ${v.trailing_sl_pct}% · gap ${v.reentry_gap_min} min · max ${v.max_open_positions} Auto trade · Max Loss ₹${v.daily_max_loss} · Profit Target ₹${v.daily_profit_target} · ${v.cool_losses} nuksaan par ${v.cool_minutes} min rok · din ki chaal ${v.range_exhaust_pct || "band"}${v.range_exhaust_pct ? "%" : ""}<br><span class="muted">Kyon: ${esc(ra.why || "--")}</span>`
         : `⏸ ${esc(ra.why || "Market khulne par har 2 min faisla")} — tab tak aapki manual values lag rahi hain.`;
     }
   }
