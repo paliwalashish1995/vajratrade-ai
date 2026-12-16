@@ -1490,6 +1490,19 @@ def smart_loop():
         time.sleep(120)
 
 
+def risk_loop():
+    """Risk Agent apne alag loop me har 60 sec — Smart/Backtest ka bhari kaam dhima ho to bhi faisla taaza rahe."""
+    while True:
+        try:
+            s = db_get("settings", DEFAULT_SETTINGS)
+            if s.get("risk_agent_on", True) and is_market_session(s)[0]:
+                fresh = SMART["at"] and time.time() - SMART["at"] <= 900 and SMART["regime"] not in ("--", "")
+                risk_agent_run(s, SMART["regime"] if fresh else "MIXED")
+        except Exception as e:
+            RISK_AGENT.update(why=f"Risk Agent error: {type(e).__name__} — pichhla faisla / manual values")
+        time.sleep(60)
+
+
 def strategy_direction(sym, strategy):
     """Live: aaj ke 5m candles par strategy ka aakhri saaf signal (pichhli 2 candle me)."""
     try:
@@ -2621,7 +2634,9 @@ def step_engine_locked():
             if now_ts - runtime.get("analyst_wait_log", 0) > 300:
                 runtime["analyst_wait_log"] = now_ts
                 sm = SMART["strategy"] if str(s.get("strategy_mode")) == "AUTO" and time.time() - SMART["at"] <= 600 else ""
-                if sm and not sm.startswith("ANALYST"):
+                if sm == "ANALYST_EMA":
+                    add_log("Smart AUTO (Analyst + EMA): Analyst ka saaf signal aur EMA trend ek saath nahi mile — trade nahi liya.", "INFO")
+                elif sm and not sm.startswith("ANALYST"):
                     nm = STRATEGIES.get(sm, "WAIT — trade nahi").split(" (")[0].split(" —")[0] if sm != "WAIT" else "WAIT"
                     add_log(f"Smart AUTO ({nm}): abhi is strategy ka signal nahi — trade nahi liya.", "INFO")
                 else:
@@ -2768,7 +2783,8 @@ def ensure_background_threads():
         FEED_DIAG.update(stage="start", beat=time.time(), yahoo="--", nse="--")
         for name, fn, args in (("scrip", scrip_master_loop, ()), ("feed", real_market_data_loop, (FEED_GEN["n"],)),
                                ("watchdog", feed_watchdog_loop, ()), ("engine", cloud_trading_loop, ()),
-                               ("analyst", analyst_loop, ()), ("liveidx", live_index_loop, ()), ("alerts", alert_loop, ()), ("smart", smart_loop, ())):
+                               ("analyst", analyst_loop, ()), ("liveidx", live_index_loop, ()), ("alerts", alert_loop, ()), ("smart", smart_loop, ()),
+                               ("risk", risk_loop, ())):
             t = threading.Thread(target=fn, args=args, daemon=True, name=f"vt-{name}")
             t.start()
             _BG["threads"][name] = t
