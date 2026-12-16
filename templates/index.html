@@ -54,6 +54,21 @@
   .badge-a { background:rgba(245,158,11,.18); color:var(--amber); }
   .chk-row { display:block; position:relative; padding-left:26px; font-size:13px; margin:10px 0; line-height:1.4; }
   .chk-row input { position:absolute; left:0; top:1px; width:17px; height:17px; margin:0; }
+  .ag-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid rgba(148,163,184,.12); }
+  .ag-row:last-child { border-bottom:none; }
+  .ag-row .ag-t { font-size:13px; line-height:1.35; }
+  .ag-row .ag-t small { display:block; color:#94a3b8; font-size:11px; margin-top:2px; }
+  .sw { position:relative; flex:0 0 auto; width:80px; height:28px; }
+  .sw input { opacity:0; width:0; height:0; position:absolute; }
+  .sw span { position:absolute; inset:0; border-radius:14px; background:#334155; transition:.2s; font-size:10px; font-weight:800; color:#cbd5e1; display:flex; align-items:center; justify-content:flex-end; padding:0 9px; }
+  .sw span::before { content:""; position:absolute; left:3px; top:3px; width:22px; height:22px; border-radius:50%; background:#fff; transition:.2s; }
+  .sw span::after { content:"MANUAL"; font-size:9px; }
+  .sw input:checked + span { background:#10b981; justify-content:flex-start; color:#fff; }
+  .sw input:checked + span::before { left:55px; }
+  .sw input:checked + span::after { content:"AUTO"; font-size:10px; }
+  .agent-dim { opacity:.55; }
+  .agent-dim input:disabled, input.inp:disabled { cursor:not-allowed; }
+  .ra-box { background:rgba(16,185,129,.08); border:1px solid rgba(16,185,129,.3); border-radius:10px; padding:8px 10px; font-size:12px; margin:6px 0 2px; line-height:1.45; }
   .ai-box { background:#0b1324; border:1px solid #1e3a8a; border-radius:10px; padding:10px; font-size:12px; line-height:1.5; white-space:pre-wrap; margin-top:8px; }
   .pcr-bar-wrap { height:10px; background:#ef4444; border-radius:999px; overflow:hidden; margin:8px 0; display:flex; }
   .pcr-bar-bull { background:#10b981; height:100%; transition:width .4s ease; }
@@ -372,17 +387,37 @@
   <div id="tab-risk" class="wrap hidden">
     <div class="ps-back" onclick="switchTab('profile')">← Profile <span class="muted">/ Risk Settings</span></div>
     <div class="card">
+      <div class="card-title"><span>🤖 Auto Systems — ON / OFF</span><span id="agCount" class="badge badge-g">--</span></div>
+      <p class="muted" style="font-size:11px; margin:0 0 4px;"><b>AUTO</b> = AI/agent khud chalaye · <b>MANUAL</b> = aapki neeche likhi setting chale. Kabhi bhi badlein, turant save. LIVE/PAPER aur paise ki seema (Capital, Max Loss) hamesha aapke haath me.</p>
+      <div class="ag-row"><div class="ag-t"><b>🛡️ Risk Agent</b><small>Bazaar (TREND/RANGE/MIXED), VIX, samay aur aapke trade dekh kar Max Loss (aapki seema ke andar), SL, Target, Trailing, gap, rok, din ki chaal, max trade, aakhri entry, expiry entry band, spread, slippage, VIX uchhal, straddle — sab khud badle. AUTO me ye box band, MANUAL me sirf aapki value</small></div><label class="sw"><input id="setRiskAgent" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div id="raBox" class="ra-box hidden">--</div>
+      <div class="ag-row"><div class="ag-t"><b>💼 LIVE capital (Kotak fund)</b><small>AUTO = Risk Agent bazaar dekh kar Kotak fund ka 20-50% lagaye (TREND 50%, MIXED 40%, RANGE 30%, VIX/nuksaan par kam) · MANUAL = aapki likhi rakam (0 = poora fund)</small></div><label class="sw"><input id="setLiveAuto" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>💰 Capital ke hisaab se strike</b><small>ATM mehnga ho to 1-2 strike OTM (₹20 se sasta lottery nahi). MANUAL = sirf ATM, capital kam to trade nahi</small></div><label class="sw"><input id="setBudget" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🧠 Smart AUTO strategy</b><small>Bazaar dekh kar strategy khud chune. MANUAL = AI Tools → Strategy Bot me aap chunein</small></div><label class="sw"><input id="setSmartAuto" type="checkbox" onchange="saveSmartAutoSw(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🧠 Super Analyst signal</b><small>OI/PCR/EMA saaf signal par hi trade. MANUAL = purana "din ki chaal" tareeka</small></div><label class="sw"><input id="setAnalyst" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🔬 Backtest Agent</b><small>Roz study + har 15 min aaj ka hisaab; nuksaan wali strategy khud band</small></div><label class="sw"><input id="setBtAuto" type="checkbox" onchange="saveBtAgent(this.checked)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>⚡ AI Dynamic Risk (VIX & News)</b><small>Risk Agent OFF ho tab VIX dekh kar SL/Target chhota-bada kare</small></div><label class="sw"><input id="setAiRisk" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>📰 News / VIX Guard</b><small>Khatarnak bazaar ya VIX uchhal par nayi entry rok</small></div><label class="sw"><input id="setNews" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🔒 Breakeven / Profit Lock</b><small>Munafa aane par SL khud entry/munafe par khiske</small></div><label class="sw"><input id="setBe" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🧠 Master Agent — roz shaam review</b><small>3:35 ke baad din ka hisaab dekh kar sujhav banaye (AI Tools me)</small></div><label class="sw"><input id="setMasterAuto" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>✅ Master Agent sujhav khud lagaye</b><small>Zaroori sujhav khud apply. PAPER/LIVE kabhi nahi badalta, Max Loss sirf ghata sakta. MANUAL = aap 1-tap se lagayein</small></div><label class="sw"><input id="setMasterApply" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🤖 AI Cloud Auditor</b><small>Gemini/Claude se app ki jaanch</small></div><label class="sw"><input id="setAuditor" type="checkbox" onchange="saveAuditorSw(this)"><span></span></label></div>
+      <p id="agMsg" class="muted" style="font-size:12px; margin:6px 0 0;"></p>
+    </div>
+    <div class="card">
       <div class="card-title"><span>⚙️ Trading Mode & Risk Limits</span><span id="effRiskBadge" class="badge badge-g">SL: 6%</span></div>
+      <p id="raNote" class="ra-box hidden" style="margin:0 0 8px;"></p>
       <label>Execution Mode</label>
       <select id="setMode"><option value="PAPER">PAPER MODE (Safe Practice)</option><option value="LIVE">LIVE MODE (Real Money)</option></select>
       <div class="grid2">
-        <div><label>Daily Capital (₹)</label><input id="setCap" type="number" class="inp"></div>
+        <div><label>Capital — PAPER (₹)</label><input id="setCap" type="number" class="inp"></div>
+        <div><label>Capital — LIVE (MANUAL): Kotak fund me se max (₹, 0 = poora)</label><input id="setLiveCap" type="number" min="0" class="inp"><small id="liveFundTxt" class="muted" style="font-size:11px;">Kotak fund: --</small></div>
         <div><label>Daily Profit Target (₹)</label><input id="setTgt" type="number" class="inp"></div>
-        <div><label>Max Loss Kill-Switch (₹)</label><input id="setLoss" type="number" class="inp"></div>
+        <div><label>Max Loss Kill-Switch (₹) — aapki aakhri seema</label><input id="setLoss" type="number" class="inp"></div>
         <div><label>Base Stop-Loss (%)</label><input id="setSl" type="number" class="inp"></div>
         <div><label>Base Target (%)</label><input id="setTgtPct" type="number" class="inp"></div>
         <div><label>Trailing SL (%)</label><input id="setTsl" type="number" class="inp"></div>
-        <div><label>Max Open Trades</label><input id="setMaxPos" type="number" min="1" max="5" class="inp"></div>
+        <div><label>Max Auto Trades (manual alag)</label><input id="setMaxPos" type="number" min="1" max="5" class="inp"></div>
         <div><label>Market Open (IST)</label><input id="setOpen" type="time" class="inp"></div>
         <div><label>Market Close (IST)</label><input id="setClose" type="time" class="inp"></div>
         <div><label>Expiry din: entry band (IST)</label><input id="setExpCut" type="time" class="inp"></div>
@@ -398,12 +433,8 @@
         <div><label>⚡ VIX uchhal par rok (% / 30 min)</label><input id="setVixSp" type="number" step="0.5" min="1" max="50" class="inp"></div>
         <div><label>😴 Straddle pighla (%) = sideways</label><input id="setStrad" type="number" step="1" min="3" max="80" class="inp"></div>
       </div>
-      <label class="chk-row"><input id="setAiRisk" type="checkbox" onchange="autoSaveToggle(this)"> AI Auto-Dynamic Risk (VIX & News)</label>
-      <label class="chk-row"><input id="setAnalyst" type="checkbox" onchange="autoSaveToggle(this)"> <b>🧠 Auto me Super Analyst</b> (OI/PCR/EMA… saaf signal par hi trade; OFF = purana "din ki chaal" tareeka)</label>
       <label class="chk-row"><input id="setRealPaper" type="checkbox" onchange="autoSaveToggle(this)"> <b>PAPER me Kotak ka asli option bhav</b> (order nahi jata; Kotak ON chahiye)</label>
       <label class="chk-row"><input id="set247" type="checkbox" onchange="autoSaveToggle(this)"> 24x7 Paper Mode</label>
-      <label class="chk-row"><input id="setNews" type="checkbox" onchange="autoSaveToggle(this)"> News / VIX Guard</label>
-      <label class="chk-row"><input id="setBe" type="checkbox" onchange="autoSaveToggle(this)"> Breakeven / Profit Lock</label>
       <p id="riskMsg" class="muted" style="margin-top:6px;"></p>
       <button class="btn btn-blue" style="margin-top:8px;" onclick="saveRisk()">💾 Save Risk Settings</button>
     </div>
@@ -463,8 +494,10 @@
   <div id="tab-tools" class="wrap hidden">
     <div class="card" style="border-color:#3b82f6;">
       <div class="card-title"><span>🧠 Master Agent (Super Review)</span><span id="mrBadge" class="badge badge-b">--</span></div>
-      <p class="muted" style="font-size:12px;">Sab hisse ek saath padhta hai — aapke asli trades, jeet/haar, SL, kharcha, samay, strategy, index, signal scoreboard, backtest study, health — aur kamiyan + 1-tap sudhar batata hai. Roz 3:35 baje khud chalta hai.</p>
-      <button class="btn btn-blue btn-sm" style="width:100%;" onclick="runMasterReview()">🧠 Abhi poori review karo</button>
+      <p class="muted" style="font-size:12px;">Sab hisse ek saath padhta hai — aapke asli trades, jeet/haar, SL, kharcha, samay, strategy, index, signal scoreboard, backtest study, health — aur kamiyan + sudhar batata hai.</p>
+      <div class="ag-row"><div class="ag-t"><b>Review</b><small>AUTO = roz 3:35 baje khud · MANUAL = jab aap button dabayein</small></div><label class="sw"><input id="mrAutoSw" type="checkbox" onchange="agSync('setMasterAuto', this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>Sujhav lagana</b><small>AUTO = zaroori sujhav khud lage · MANUAL = aap 1-tap se lagayein</small></div><label class="sw"><input id="mrApplySw" type="checkbox" onchange="agSync('setMasterApply', this)"><span></span></label></div>
+      <button id="mrBtn" class="btn btn-blue btn-sm" style="width:100%; margin-top:6px;" onclick="runMasterReview()">🧠 Abhi poori review karo</button>
       <div id="mrOut" class="muted" style="margin-top:8px;"></div>
     </div>
     <div class="card">
@@ -485,16 +518,17 @@
     </div>
     <div class="card">
       <div class="card-title"><span>🔬 Backtest Agent</span><span id="btaBadge" class="badge badge-b">--</span></div>
-      <label class="chk-row"><input id="btaOn" type="checkbox" checked onchange="saveBtAgent(this.checked)"><b>AUTO apply</b> — roz subah khud study kare aur sirf fayde wali strategy ko Auto trade me chalne de</label>
-      <p class="muted" style="font-size:12px;">Har index par 3 strategy: <b>55 din</b> + <b>10 din</b> + <b>3 din</b> ka backtest (naye ko zyada wazan), aur market me <b>har 15 min aaj ka live hisaab</b> + app ke apne aaj ke trade. Aaj 2 nuksaan = us din band. OFF karein to study sirf dikhegi, Auto trade par lagu nahi (manual).</p>
-      <button class="btn btn-blue btn-sm" style="width:100%; margin-top:6px;" onclick="runBtStudy()">🔬 Abhi study karo</button>
+      <div class="ag-row"><div class="ag-t"><b>Study + lagu karna</b><small>AUTO = roz subah + har 15 min khud study, sirf fayde wali strategy chale · MANUAL = study sirf aap button se, Auto trade par lagu nahi</small></div><label class="sw"><input id="btaOn" type="checkbox" checked onchange="saveBtAgent(this.checked)"><span></span></label></div>
+      <p class="muted" style="font-size:12px;">Har index par 3 strategy: <b>55 din</b> + <b>10 din</b> + <b>3 din</b> ka backtest (naye ko zyada wazan), aur market me <b>har 15 min aaj ka live hisaab</b> + app ke apne aaj ke trade. Aaj 2 nuksaan = us din band. MANUAL karein to study sirf dikhegi, Auto trade par lagu nahi.</p>
+      <button id="btaBtn" class="btn btn-blue btn-sm" style="width:100%; margin-top:6px;" onclick="runBtStudy()">🔬 Abhi study karo</button>
       <div id="btaOut" class="muted" style="margin-top:8px;">Load ho raha hai...</div>
     </div>
     <div class="card">
       <div class="card-title"><span>🤖 Strategy Bot</span><span id="stratBadge" class="badge badge-b">--</span></div>
+      <div class="ag-row"><div class="ag-t"><b>Strategy chunna</b><small>AUTO = Smart AUTO bazaar dekh kar khud chune · MANUAL = neeche aap chunein</small></div><label class="sw"><input id="stratAutoSw" type="checkbox" onchange="agSync('setSmartAuto', this)"><span></span></label></div>
       <label>Auto kis strategy se trade le</label>
       <select id="stratSel" onchange="saveStrategy(this.value)">
-        <option value="AUTO">🧠 Smart AUTO — bazaar dekh kar khud chune</option>
+        <option value="AUTO" hidden>🧠 Smart AUTO — bazaar khud chun raha hai</option>
         <option value="ANALYST">Super Analyst (15 signal) — default</option>
         <option value="ANALYST_EMA">Analyst + EMA trend sath (sakht, kam trade)</option>
         <option value="ORB">Opening Range Breakout</option>
@@ -527,7 +561,7 @@
         <option value="gemini_cloud">☁️ Gemini Cloud (Vertex AI)</option>
         <option value="claude_ai">🤖 Claude AI (Anthropic)</option>
       </select>
-      <label class="chk-row"><input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud(true)"><b>AI Cloud Auditor ON</b> (Gemini / Claude) (Kabhi bhi ON/OFF karein)</label>
+      <div class="ag-row"><div class="ag-t"><b>AI Cloud Auditor</b><small>Gemini / Claude se jaanch · kabhi bhi AUTO/MANUAL</small></div><label class="sw"><input id="geminiToggle" type="checkbox" onchange="toggleGeminiCloud(true)"><span></span></label></div>
       <div class="grid2" style="margin-top:8px;">
         <button class="btn btn-blue" onclick="runAiAudit()">🔍 Run App Audit</button>
         <button class="btn btn-green" onclick="getFastSignal()">⚡ AI Market Read</button>
@@ -555,7 +589,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.8.2</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.9.0</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -579,7 +613,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v3.8.2</span>
+        <span id="verBadge" class="badge badge-g">v3.9.0</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -602,7 +636,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v3.8.2</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v3.9.0</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -766,7 +800,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v3.8.2";
+const APP_VERSION = "v3.9.0";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "tools", "profile", "risk", "demat"];
@@ -996,11 +1030,13 @@ function showToast(msg) {
 async function saveStrategy(v) {
   const r = await api("/api/settings", "POST", { strategy_mode: v });
   setText("stratMsg", r.ok ? "✅ Save ho gaya — agli Auto entry isi strategy se" : "❌ Save nahi hua");
+  if (r.ok && $("setSmartAuto")) { $("setSmartAuto").checked = v === "AUTO"; agCountUpdate(); }
 }
 const SMART_NAMES = { ANALYST: "Super Analyst", ANALYST_EMA: "Analyst + EMA", ORB: "ORB", EMA_CROSS: "EMA cross", RSI_REV: "RSI palat", WAIT: "WAIT (trade nahi)" };
 function fillStrategy(d) {
   const st = (d.settings && d.settings.strategy_mode) || "ANALYST";
   if ($("stratSel") && document.activeElement !== $("stratSel")) $("stratSel").value = st;
+  applyAutoLocks(d.settings || {});
   const sm = d.smart || {};
   const box = $("smartBox");
   if (st === "AUTO") {
@@ -1148,7 +1184,7 @@ async function cbDownload() {
 }
 async function cbCommit() {
   if (!cbDraft) return;
-  const pin = prompt("Commit ke liye App PIN daalein (server restart hoga):");
+  const pin = await askPin("🔐 Code Commit", "Commit ke liye App PIN daalein (server restart hoga).");
   if (!pin) return;
   const r = await api("/api/agent/build-commit", "POST", { draft_id: cbDraft, pin });
   alert((r.data && (r.data.msg || (r.data.ok ? "✅ Commit ho gaya — 3 min baad Clear cache" : ""))) || "Commit nahi hua");
@@ -1169,7 +1205,9 @@ function renderMaster(rep) {
   if (S.bt_ok) h += `<div class="muted" style="font-size:12px;">🔬 Aaj chalne layak: ${S.bt_ok.length ? esc(S.bt_ok.join(", ")) : "sirf Super Analyst"}</div>`;
   if (S.strong_signals) h += `<div class="muted" style="font-size:12px;">💪 Mazboot signal: ${esc(S.strong_signals.join(", "))}</div>`;
   h += F.map((f, i) => `<div class="led-row"><span>${f.lvl === "high" ? "🔴" : f.lvl === "med" ? "🟡" : "🔵"} <b>${esc(f.title)}</b><br><small class="muted">${esc(f.detail)}</small>
-    ${f.apply ? `<br><button class="btn btn-green btn-sm" style="margin-top:6px;" onclick="applyMaster(${i})">✅ Lagu karo: ${esc(f.label)}</button>` : ""}
+    ${f.apply ? (agOn("setMasterApply")
+      ? `<br><small class="muted">🤖 AUTO: ${f.lvl === "low" ? "chhota sujhav — sirf jaankari" : "agli review par khud lagega (Risk Agent wali settings chhod kar)"} — ${esc(f.label)}</small>`
+      : `<br><button class="btn btn-green btn-sm" style="margin-top:6px;" onclick="applyMaster(${i})">✅ Lagu karo: ${esc(f.label)}</button>`) : ""}
     <button class="btn btn-dark btn-sm" style="margin-top:6px;" onclick="codeFromIdea(${JSON.stringify("Kami sudharo: " + f.title + ". " + f.detail).replace(/"/g, "&quot;")})">🛠️ Code banao</button></span></div>`).join("");
   if (!F.length) h += `<p>✅ Koi badi kami nahi mili.</p>`;
   h += `<p class="muted" style="font-size:11px; margin-top:6px;">Sujhav niyam aur aapke asli data par hain. Lagu karne se pehle padhein — LIVE kabhi apne aap chalu nahi hota.</p>`;
@@ -1223,7 +1261,9 @@ async function runBtStudy() {
 async function saveBtAgent(on) {
   const r = await api("/api/settings", "POST", { bt_agent_on: on });
   setText("stratMsg", r.ok ? (on ? "✅ Backtest Agent AUTO apply ON" : "✅ Backtest Agent sirf jaankari (manual)") : "❌ Save nahi hua");
-  if (!r.ok) $("btaOn").checked = !on;
+  const fin = r.ok ? on : !on;
+  if ($("btaOn")) $("btaOn").checked = fin;
+  if ($("setBtAuto")) { $("setBtAuto").checked = fin; agSaved($("setBtAuto"), r.ok, r.data && r.data.error); }
 }
 
 function openExt(url) {
@@ -1520,6 +1560,7 @@ function toggleGeminiCloud(save) {
   const on = $("geminiToggle").checked;
   try { localStorage.setItem("vt_gemini_on", on ? "1" : "0"); } catch (e) {}
   if (save === true) api("/api/settings", "POST", { ai_auditor_on: on });  // server par yaad rahe, APK update par na mite
+  if ($("setAuditor")) { $("setAuditor").checked = on; if (typeof agCountUpdate === "function") agCountUpdate(); }
   const b = $("geminiBadge");
   b.textContent = on ? "CONNECTED" : "DISCONNECTED";
   b.className = "badge " + (on ? "badge-g" : "badge-r");
@@ -2040,8 +2081,21 @@ async function refreshStatus() {
     setText("subPnl", `Realized: ₹${money(d.realized_pnl)} | Open: ₹${money(d.unrealized_pnl)}`);
     const s = d.settings || {};
     setText("tgtVal", "₹" + money(s.daily_profit_target));
-    setText("lossVal", "Max Loss: ₹" + money(s.daily_max_loss));
-    if (d.effective_risk) setText("effRiskBadge", `SL: ${d.effective_risk.sl}% | TGT: ${d.effective_risk.tgt}%`);
+    const er = d.effective_risk || {};
+    setText("lossVal", er.agent && er.max_loss < er.max_loss_user
+      ? `Max Loss: ₹${money(er.max_loss)} 🛡️ (seema ₹${money(er.max_loss_user)})`
+      : "Max Loss: ₹" + money(s.daily_max_loss));
+    if (d.effective_risk) setText("effRiskBadge", `${d.effective_risk.agent ? "🛡️ " : ""}SL: ${d.effective_risk.sl}% | TGT: ${d.effective_risk.tgt}%`);
+    renderRiskAgent(d);
+    const fu = d.funds || {};
+    const lim = Number((d.settings || {}).live_cap_limit || 0);
+    const liveAuto = (d.settings || {}).live_cap_auto !== false;
+    const lc = $("setLiveCap");
+    if (lc) { lc.disabled = liveAuto; if (lc.parentElement) lc.parentElement.classList.toggle("agent-dim", liveAuto); }
+    const pct = ((d.risk_agent || {}).vals || {}).live_cap_pct;
+    setText("liveFundTxt", fu.fresh && fu.net !== null && fu.net !== undefined
+      ? `Kotak fund abhi: ₹${money(fu.net)} → LIVE me lagega: ₹${money(fu.live_cap)}` + (liveAuto ? ` (🛡️ AUTO ${pct || 30}%)` : "") + (lim ? "" : "")
+      : "Kotak fund: abhi pata nahi (Demat ON + Test Login) — LIVE me iske bina order nahi jayega" + (liveAuto ? " · AUTO: Agent fund ka 20-50% lagayega" : ""));
     setText("openCount", openTradesCache.length);
     setHtmlIfChanged("openList", openTradesCache.length ? openTradesCache.map(renderOpenRow).join("") : "No open trades.");
     const recentClosed = d.recent_closed || closedTradesCache.slice(0, 8);
@@ -2060,6 +2114,7 @@ async function refreshStatus() {
       riskLoaded = true;
       $("setMode").value = s.mode || "PAPER";
       $("setCap").value = s.daily_capital;
+      $("setLiveCap").value = s.live_cap_limit ?? 0;
       $("setTgt").value = s.daily_profit_target;
       $("setLoss").value = s.daily_max_loss;
       $("setSl").value = s.stop_loss_pct;
@@ -2087,6 +2142,17 @@ async function refreshStatus() {
       if (typeof s.ai_auditor_on === "boolean") { $("geminiToggle").checked = s.ai_auditor_on; toggleGeminiCloud(false); }
       $("setNews").checked = !!s.news_guard;
       $("setBe").checked = s.breakeven_lock !== false;
+      $("setRiskAgent").checked = s.risk_agent_on !== false;
+      $("setBudget").checked = s.budget_strike !== false;
+      $("setLiveAuto").checked = s.live_cap_auto !== false;
+      $("setSmartAuto").checked = s.strategy_mode === "AUTO";
+      $("setBtAuto").checked = s.bt_agent_on !== false;
+      $("setMasterAuto").checked = s.master_auto_on !== false;
+      $("setMasterApply").checked = !!s.master_auto_apply;
+      $("setAuditor").checked = !!s.ai_auditor_on;
+      agCountUpdate();
+      raShowing = "manual";
+      renderRiskAgent(d);
     }
   } finally {
     statusInFlight = false;
@@ -2137,20 +2203,119 @@ async function setModeSecure(next) {
   return true;
 }
 async function toggleMode() { await setModeSecure(currentMode === "LIVE" ? "PAPER" : "LIVE"); riskLoaded = false; refreshStatus(); }
-const TOGGLE_KEYS = { setAiRisk: "ai_dynamic_risk", setAnalyst: "analyst_mode", setRealPaper: "paper_real_price", set247: "allow_24x7", setNews: "news_guard", setBe: "breakeven_lock" };
+const TOGGLE_KEYS = { setAiRisk: "ai_dynamic_risk", setAnalyst: "analyst_mode", setRealPaper: "paper_real_price", set247: "allow_24x7", setNews: "news_guard", setBe: "breakeven_lock",
+  setRiskAgent: "risk_agent_on", setBudget: "budget_strike", setLiveAuto: "live_cap_auto", setMasterAuto: "master_auto_on", setMasterApply: "master_auto_apply" };
+const AG_IDS = ["setRiskAgent", "setLiveAuto", "setBudget", "setSmartAuto", "setAnalyst", "setBtAuto", "setAiRisk", "setNews", "setBe", "setMasterAuto", "setMasterApply", "setAuditor"];
+const RA_MAP = { setSl: "stop_loss_pct", setTgtPct: "target_pct", setTsl: "trailing_sl_pct", setMaxPos: "max_open_positions",
+  setRangeEx: "range_exhaust_pct", setCoolN: "cool_losses", setCoolM: "cool_minutes", setGap: "reentry_gap_min",
+  setLastEntry: "last_entry", setExpCut: "expiry_cutoff", setSpread: "max_spread_pct", setMaxSlip: "max_slip_pct",
+  setVixSp: "vix_spike_pct", setStrad: "straddle_decay_pct" };
+const RA_FIELDS = Object.keys(RA_MAP);
+let raShowing = null, raSettings = {};
+function agCountUpdate() {
+  const on = AG_IDS.filter(id => $(id) && $(id).checked).length;
+  setText("agCount", `${on}/${AG_IDS.length} AUTO`);
+}
+function agOn(id) { const el = $(id); return !!(el && el.checked); }
+// Har AUTO switch ke saath uska manual hissa band — sab tab me ek niyam
+function applyAutoLocks(s) {
+  const set = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.checked = v; };
+  set("stratAutoSw", s.strategy_mode === "AUTO");
+  set("mrAutoSw", s.master_auto_on !== false);
+  set("mrApplySw", !!s.master_auto_apply);
+  if (typeof s.bt_agent_on === "boolean") set("btaOn", s.bt_agent_on);
+  const sel = $("stratSel");
+  if (sel) { sel.disabled = s.strategy_mode === "AUTO"; sel.classList.toggle("agent-dim", sel.disabled); }
+  const btn = (id, auto, autoTxt, manTxt) => { const b = $(id); if (!b) return; b.disabled = auto; b.classList.toggle("agent-dim", auto); b.textContent = auto ? autoTxt : manTxt; };
+  btn("mrBtn", s.master_auto_on !== false, "🤖 AUTO: review roz 3:35 baje khud (MANUAL karke button chalu)", "🧠 Abhi poori review karo");
+  btn("btaBtn", s.bt_agent_on !== false, "🤖 AUTO: study subah + har 15 min khud (MANUAL karke button chalu)", "🔬 Abhi study karo");
+  const applyNow = !!s.master_auto_apply;
+  if (applyNow !== agApplyShown && mrLast && mrLast.at) { agApplyShown = applyNow; renderMaster(mrLast); } else agApplyShown = applyNow;
+}
+let agApplyShown = null;
+async function agSync(mainId, el) {
+  // Kisi bhi tab ka switch = Risk tab ka wahi switch (ek hi setting)
+  const main = $(mainId);
+  if (!main) return;
+  main.checked = el.checked;
+  if (mainId === "setSmartAuto") await saveSmartAutoSw(main); else await autoSaveToggle(main);
+  el.checked = main.checked;
+  refreshStatus();
+}
+function agName(el) { const b = el.closest(".ag-row") && el.closest(".ag-row").querySelector("b"); return b ? b.textContent : ""; }
+function agSaved(el, ok, err) {
+  const name = agName(el);
+  const msg = ok ? `✅ ${name || "Setting"} → ${el.checked ? "AUTO" : "MANUAL"}` : "❌ Save nahi hua: " + (err || "dobara try karein");
+  if (name) setText("agMsg", msg); else setText("riskMsg", msg);
+  agCountUpdate();
+}
+function renderRiskAgent(d) {
+  const ra = d.risk_agent || {};
+  const box = $("raBox");
+  const live = !!ra.active;
+  if (box) {
+    if (!ra.on) box.classList.add("hidden");
+    else {
+      box.classList.remove("hidden");
+      const v = ra.vals || {};
+      box.innerHTML = live
+        ? `🟢 <b>Abhi lagu (${ra.regime}):</b> SL ${v.stop_loss_pct}% · Target ${v.target_pct}% · Trail ${v.trailing_sl_pct}% · gap ${v.reentry_gap_min} min · max ${v.max_open_positions} Auto trade · Max Loss ₹${v.daily_max_loss} · ${v.cool_losses} nuksaan par ${v.cool_minutes} min rok · din ki chaal ${v.range_exhaust_pct || "band"}${v.range_exhaust_pct ? "%" : ""}<br><span class="muted">Kyon: ${esc(ra.why || "--")}</span>`
+        : `⏸ ${esc(ra.why || "Market khulne par har 2 min faisla")} — tab tak aapki manual values lag rahi hain.`;
+    }
+  }
+  if (d.settings) raSettings = d.settings;
+  const on = !!ra.on;
+  if (!riskLoaded) return;
+  // AUTO = Agent chalaye, aapka box band · MANUAL = aapki value, Agent band
+  const show = live ? "agent" : "manual";
+  RA_FIELDS.forEach(id => {
+    const el = $(id); if (!el) return;
+    el.disabled = on;
+    if (el.parentElement) el.parentElement.classList.toggle("agent-dim", on);
+    if (show !== raShowing) {
+      const v = show === "agent" ? (ra.vals || {})[RA_MAP[id]] : raSettings[RA_MAP[id]];
+      if (v !== undefined && v !== null) el.value = v;
+    }
+  });
+  raShowing = show;
+  const ai = $("setAiRisk");
+  if (ai) { ai.disabled = on; const row = ai.closest(".ag-row"); if (row) row.classList.toggle("agent-dim", on); }
+  const n = $("raNote");
+  if (n) {
+    n.classList.toggle("hidden", !on);
+    n.innerHTML = live
+      ? "🛡️ <b>Risk Agent AUTO:</b> halke (band) box me jo value dikh rahi hai, wahi abhi bazaar ke hisaab se lagu hai. Khud badalni hon to upar Risk Agent ko <b>MANUAL</b> karein."
+      : "🛡️ <b>Risk Agent AUTO:</b> ye box band hain. Market khulne par Agent har 2 min bazaar dekh kar inhe bharega (tab tak aapki pichhli value dikh rahi hai). Khud badalni hon to Risk Agent ko <b>MANUAL</b> karein.";
+  }
+}
+async function saveSmartAutoSw(el) {
+  const v = el.checked ? "AUTO" : ((raSettings && raSettings.strategy_manual) || "ANALYST");
+  const r = await api("/api/settings", "POST", { strategy_mode: v });
+  if (!r.ok) el.checked = !el.checked;
+  else if ($("stratSel")) $("stratSel").value = v;
+  agSaved(el, r.ok, r.data && r.data.error);
+}
+async function saveAuditorSw(el) {
+  const g = $("geminiToggle");
+  if (g) { g.checked = el.checked; toggleGeminiCloud(true); } else api("/api/settings", "POST", { ai_auditor_on: el.checked });
+  agSaved(el, true);
+}
 async function autoSaveToggle(el) {
   // Tick lagate/hatate hi turant server par save — "Save" dabana bhool gaye to refresh par wapas na aaye
   const key = TOGGLE_KEYS[el.id];
   if (!key) return;
   const r = await api("/api/settings", "POST", { [key]: el.checked });
-  if (r.ok) { setText("riskMsg", `✅ Save ho gaya: ${el.parentElement.textContent.trim().slice(0, 40)} → ${el.checked ? "ON" : "OFF"}`); refreshHealth(); }
-  else { el.checked = !el.checked; setText("riskMsg", "❌ Save nahi hua: " + (r.data.error || "dobara try karein")); }
+  if (r.ok) {
+    if (agName(el)) agSaved(el, true); else setText("riskMsg", `✅ Save ho gaya: ${el.parentElement.textContent.trim().slice(0, 40)} → ${el.checked ? "ON" : "OFF"}`);
+    refreshHealth(); refreshStatus();
+  } else { el.checked = !el.checked; agSaved(el, false, r.data.error); }
 }
 async function saveRisk() {
   const wantMode = $("setMode").value;
   if (wantMode !== currentMode) { const ok = await setModeSecure(wantMode); if (!ok) { $("setMode").value = currentMode; return; } }
   const body = {
     daily_capital: Number($("setCap").value),
+    live_cap_limit: $("setLiveCap").value === "" ? 0 : Number($("setLiveCap").value),
     daily_profit_target: Number($("setTgt").value),
     daily_max_loss: Number($("setLoss").value),
     stop_loss_pct: Number($("setSl").value),
@@ -2178,8 +2343,12 @@ async function saveRisk() {
     news_guard: $("setNews").checked,
     breakeven_lock: $("setBe").checked
   };
+  if ($("setRiskAgent") && $("setRiskAgent").checked) {
+    Object.values(RA_MAP).forEach(k => delete body[k]);  // AUTO me ye Agent chalata hai — aapki manual value jaisi thi waisi rahe
+    delete body.ai_dynamic_risk;
+  }
   for (const k of ["daily_capital", "daily_profit_target", "daily_max_loss", "stop_loss_pct", "target_pct", "trailing_sl_pct"]) {
-    if (!(body[k] > 0)) { setText("riskMsg", "⚠️ Sab number 0 se bade hone chahiye."); return; }
+    if (k in body && !(body[k] > 0)) { setText("riskMsg", "⚠️ Sab number 0 se bade hone chahiye."); return; }
   }
   const r = await api("/api/settings", "POST", body);
   setText("riskMsg", r.ok ? "✅ Risk settings saved!" : "❌ " + (r.data.error || "Save nahi hua"));
