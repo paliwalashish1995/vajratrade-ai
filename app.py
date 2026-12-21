@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.0.4"
+APP_VERSION = "v4.0.6"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -275,6 +275,7 @@ DEFAULT_SETTINGS = {
     "max_trades_day": 6,          # 🔢 din me max kitne Auto trade (kharcha + zyada trading rokna; Pyramid / Manual alag)
     "early_entry_auto": True,     # ⚡ jaldi-entry samay se pehli entry tak sirf mazboot + saaf disha wala trade (aadhe risk par)
     "early_from": "09:16",        # ⚡ jaldi entry kab se (9:15 ka pehla minute: option ka bhav/spread sabse kachcha)
+    "loss_cut_on": True,          # 🧯 bazaar khilaaf + nuksaan badh raha → SL ka intezaar nahi, chhote nuksaan par bahar (recovery ke liye seema bache)
     "best_pick_auto": True,       # 🎯 saare index × strike (ITM/ATM/OTM) me sabse zyada andazan munafa wala trade; munafe me chal rahe index me doosra strike bhi
     "trade_risk_pct": 50.0,       # 🛡️ 1 trade ka SL nuksaan din ki Max Loss ke kitne % tak
     "profit_guard_on": True,      # 💰 Munafa bachao: Paltav-Exit + din ka munafa guard
@@ -2760,6 +2761,10 @@ def close_all_locked(mode, brokers, reason, keep_overnight=False):
 PALTAV_MIN_PEAK = 8.0     # trade kam se kam itna % munafa dekh chuka ho
 PALTAV_IDX_PULL = 0.15    # index apni sabse achhi jagah se itna % ulta aaya
 PALTAV_GIVEBACK = 0.35    # option apne sabse ooche munafe ka itna hissa wapas de chuka
+LC_MIN_LOSS = 1.5         # 🧯 trade kam se kam itna % nuksaan me ho (chhoti halchal par nahi)
+LC_HALF_SL = 0.5          # 🧯 nuksaan SL ki doori ka itna hissa paar kar chuka
+LC_IDX_CONFIRM = 0.05     # 🧯 index bhi entry se itna % khilaaf (sirf option ka uchhal/spread nahi, asli chaal)
+LC_NEAR_WORST = 0.02      # 🧯 index apne sabse bure star ke itne % paas = abhi bhi gir raha (laut nahi raha)
 
 
 def _exit_rules(p, s, trend_now, eff_tsl, now, open_ids, get_dec, log, idx_px=None):
@@ -2813,6 +2818,9 @@ def _exit_rules(p, s, trend_now, eff_tsl, now, open_ids, get_dec, log, idx_px=No
     paltav = None
     is_ce = len(parts) == 3 and parts[2] == "CE"
     if idx_px and len(parts) == 3:
+        p.setdefault("idx0", float(idx_px))   # entry ke waqt index (pehli nigrani)
+        w = p.get("idx_worst")
+        p["idx_worst"] = float(idx_px) if w is None else (min(float(w), float(idx_px)) if is_ce else max(float(w), float(idx_px)))
         b = p.get("idx_best")
         p["idx_best"] = float(idx_px) if b is None else (max(float(b), float(idx_px)) if is_ce else min(float(b), float(idx_px)))
     if s.get("profit_guard_on", True) and p.get("strategy") != "Manual Order" and len(parts) == 3 \
@@ -2831,11 +2839,37 @@ def _exit_rules(p, s, trend_now, eff_tsl, now, open_ids, get_dec, log, idx_px=No
             paltav = "PALTAV EXIT (MUNAFA BOOK)"
             log(f"💰 Paltav-Exit {p['symbol']}: {', '.join(signs)} — bazaar palat raha, +{round(profit_pct, 1)}% par munafa book.", "SUCCESS")
 
+    # 5) 🧯 Nuksaan jaldi kaato: nuksaan aadhe SL tak + index bhi saaf khilaaf + (index abhi bhi naya low bana raha YA Analyst ulta)
+    #     → poore SL (aur SL par slippage) ka intezaar nahi. Analyst static signal par atka ho (21 Dec FINNIFTY "TEZI 97%") tab bhi bhav pakad leta hai.
+    #     Index neeche se laut raha ho to nahi katega (uthal-puthal me achha trade na kate).
+    losscut = None
+    sl_gap = (entry - float(p["sl_price"])) / entry * 100 if entry else 0
+    if s.get("loss_cut_on", True) and p.get("strategy") != "Manual Order" and len(parts) == 3 and idx_px and p.get("idx0") \
+            and sl_gap > 0 and -profit_pct >= max(LC_MIN_LOSS, LC_HALF_SL * sl_gap) and p["ltp"] > float(p["sl_price"]):
+        adv = (float(p["idx0"]) - float(idx_px)) / float(p["idx0"]) * 100 * (1 if is_ce else -1)
+        if adv >= LC_IDX_CONFIRM:
+            signs = [f"nuksaan {round(-profit_pct, 1)}% (SL {round(sl_gap, 1)}% ka {int(-profit_pct / sl_gap * 100)}%)", f"{parts[0]} entry se {round(adv, 2)}% khilaaf"]
+            more = []
+            near = abs(float(idx_px) - float(p.get("idx_worst") or idx_px)) / float(idx_px) * 100
+            if near <= LC_NEAR_WORST:
+                more.append(f"{parts[0]} abhi bhi naya {'low' if is_ce else 'high'} bana raha")
+            dec = get_dec(parts[0])
+            if dec["dir"] == ("BEAR" if is_ce else "BULL") and dec["conf"] >= 40:
+                more.append(f"Analyst ulta {dec['conf']}%")
+            if more:
+                signs += more
+                losscut = "NUKSAAN JALDI KATA (BAZAAR KHILAAF)"
+                saved = round((p["ltp"] - float(p["sl_price"])) * int(p.get("qty") or 0))
+                log(f"🧯 Loss-cut {p['symbol']}: {', '.join(signs)} — aage aur girne ka khatra, {round(profit_pct, 1)}% par bahar "
+                    f"(SL tak jaata to ~₹{saved} aur jaata; recovery ke liye seema bachi).", "WARN")
+
     reason = None
     if p.get("pyr_parent") and str(p["pyr_parent"]) not in open_ids:
         reason = "PYRAMID: MOOL TRADE BAND"
     elif paltav:
         reason = paltav
+    elif losscut:
+        reason = losscut
     elif p["ltp"] <= float(p["sl_price"]):
         reason = "PROFIT LOCK SL HIT" if float(p["sl_price"]) >= entry else "STOP-LOSS HIT"
     elif p["ltp"] >= float(p["target_price"]) and not p.get("run"):
@@ -3178,7 +3212,9 @@ def _day_locked():
 def _risk_room(s, total_pnl, profit_lock=None):
     """🛡️ Naye trade ka SL nuksaan kitna ho sakta: Max Loss ka trade_risk_pct% · aaj ki bachi Max Loss · Profit Run me lock ke upar ka hissa."""
     ml = abs(float(s.get("daily_max_loss", 500) or 500))
-    room = min(ml * float(s.get("trade_risk_pct", 50) or 50) / 100.0, ml + float(total_pnl))
+    pct = float(s.get("trade_risk_pct", 50) or 50) / 100.0
+    # har trade din ki Max Loss ka pct% AUR ghaate ke baad bachi seema ka bhi sirf pct% — ek ghaate ke baad bhi recovery ke 2+ mauke bachein
+    room = min(ml * pct, (ml + float(total_pnl)) * pct) if float(total_pnl) < 0 else ml * pct
     if profit_lock is not None:
         room = min(room, float(total_pnl) - float(profit_lock))
     return round(room, 2)
@@ -3205,7 +3241,9 @@ def _early_ok(direction, conf, day_chg, tech):
     return False
 
 
-EV_DELTA = {-1: 0.6, 0: 0.5, 1: 0.4, 2: 0.3}   # 1 ITM / ATM / 1 OTM / 2 OTM — andazan delta (index 1 point → option kitna)
+EV_DELTA = {-1: 0.6, 0: 0.5, 1: 0.4, 2: 0.3, 3: 0.22, 4: 0.15}   # 1 ITM / ATM / 1-4 OTM — andazan delta (index 1 point → option kitna)
+EV_FAR = (3, 4)      # 💡 chhoti seema/capital: paas ke strike fit na hon to 3-4 OTM sasta option bhi tolo (expiry din nahi)
+EV_KN = {-1: "1 ITM", 0: "ATM", 1: "1 OTM", 2: "2 OTM", 3: "3 OTM", 4: "4 OTM"}
 EV_MIN_RR = 1.0      # andazan munafa kam se kam risk ke barabar
 SAME_IDX_PROFIT = 3.0  # usi index me doosra strike tabhi jab pehla trade itne % munafe me ho
 
@@ -3289,7 +3327,10 @@ def _best_pick(s, brokers, mode, picks, room, inv_open, cap_total, early):
         pw = _win_prob(conf, inst)
         mv = _exp_move(inst, runtime["ticks"].get(inst))
         tried, n0 = [], len(cands)
-        for k in ((-1, 0, 1) if expiry_today(inst) else (-1, 0, 1, 2)):
+        ks = [-1, 0, 1] if expiry_today(inst) else [-1, 0, 1, 2]
+        for k in ks + ([] if expiry_today(inst) else list(EV_FAR)):
+            if k in EV_FAR and len(cands) > n0:
+                break   # paas ka strike fit ho gaya — door ka sasta option nahi chahiye
             sym = symbol if k == 0 else _otm_symbol(symbol, k)
             if not sym or sym in used:
                 continue
@@ -3313,13 +3354,15 @@ def _best_pick(s, brokers, mode, picks, room, inv_open, cap_total, early):
             skipped.append(f"munafa andaza kam: sabse achha {b[1]} — munafa ~₹{b[0]['gain']} / risk ₹{b[0]['risk']}, jeet ~{b[0]['p']}%")
         return None, skipped
     r, sym, strat_name, opt_side, why, inst, second = good[0]
-    kn = {-1: "1 ITM", 0: "ATM", 1: "1 OTM", 2: "2 OTM"}.get(r["k"], "")
+    kn = EV_KN.get(r["k"], "")
     why = (f"{why} | 🎯 {len(cands)} vikalp me sabse zyada munafa: {sym} ({kn}, ₹{round(r['plan']['entry'])}) — "
            f"munafa ~₹{r['gain']} / risk ₹{r['risk']}, jeet ~{r['p']}%")
     if len(good) > 1:
         why += f" (agla: {good[1][1]} ~₹{good[1][0]['ev']})"
     if r["note"]:
         why += f" | 🛡️ {r['note']}"
+    if r["k"] in EV_FAR:
+        why += " | 💡 chhoti seema/capital — paas ke strike fit nahi the, sasta door ka strike (munafa-risk hisaab plus me)"
     if second:
         why += f" | ➕ {inst} ka pehla trade {SAME_IDX_PROFIT:g}%+ munafe me — usi disha, alag strike"
     return (r["plan"], sym, int(r["plan"]["qty"]), strat_name, opt_side, why), skipped
@@ -4754,7 +4797,7 @@ _NUM_RULES = {
 }
 _BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode", "bt_agent_on",
               "risk_agent_on", "budget_strike", "master_auto_on", "master_auto_apply", "live_cap_auto",
-              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on", "trend_guard_on", "early_entry_auto", "best_pick_auto")
+              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on")
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -5388,7 +5431,7 @@ LAB_CFG_NUM = ("daily_capital", "daily_profit_target", "daily_max_loss", "stop_l
                "max_open_positions", "cool_losses", "cool_minutes", "reentry_gap_min", "range_exhaust_pct", "vix_spike_pct",
                "trade_risk_pct", "day_giveback_pct", "max_trades_day")
 LAB_CFG_BOOL = ("risk_agent_on", "analyst_mode", "pyramid_on", "smart_exit_on", "breakeven_lock", "bt_agent_on", "budget_strike", "news_guard",
-                "profit_guard_on", "static_guard", "trend_guard_on", "early_entry_auto", "best_pick_auto")
+                "profit_guard_on", "static_guard", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on")
 LAB_CFG_HM = ("last_entry", "expiry_cutoff", "market_close", "first_entry", "early_from")
 LAB_ONLY_DEF = {"static_guard": True}   # 🧪 sirf Lab ka prayog: 10:30 ke baad Asia/FII/Max Pain tabhi gine jab bhav (EMA/Momentum) bhi saath ho
 LAB_CFG_KEYS = LAB_CFG_NUM + LAB_CFG_BOOL + LAB_CFG_HM + ("strategy_mode",)
@@ -5398,7 +5441,7 @@ def _lab_cfg_from_real():
     real = {**DEFAULT_SETTINGS, **LAB_ONLY_DEF, **(db_get("settings", DEFAULT_SETTINGS) or {})}
     return {k: real.get(k) for k in LAB_CFG_KEYS if real.get(k) is not None}
 LAB_DELTA = 0.5          # ATM option bhav = GIFT badlav × 0.5
-LAB_OTM = ((1.0, 0.5), (0.75, 0.4), (0.55, 0.3))   # 0/1/2 strike OTM: (ATM bhav ka hissa, delta)
+LAB_OTM = ((1.0, 0.5), (0.75, 0.4), (0.55, 0.3), (0.4, 0.22), (0.28, 0.15))   # 0-4 strike OTM: (ATM bhav ka hissa, delta)
 LAB_THETA_HR = 1.0       # GIFT chalu ho tab premium har ghante ~1% ghise
 LAB_TICK = 15                # Lab ka niyam-chakra har 15 sec (NSE call sirf raat me, har 30 sec ya usse kam)
 LAB_VDAY_MIN = 375       # Lab ka "din" = 9:15 se 15:30 (375 min) — GIFT session lamba ho to agla Lab din shuru
@@ -5840,7 +5883,9 @@ def _lab_tick(g, now, dt, moving):
         tg_pct = get_effective_risk(eff)[1]
         used = {p["symbol"] for p in lab_same}
         cands, tried = [], []
-        for kk in ((0, 1) if expiry_today("NIFTY") else (0, 1, 2)):
+        for kk in ((0, 1) if expiry_today("NIFTY") else (0, 1, 2) + EV_FAR):
+            if kk in EV_FAR and cands:
+                break
             sym_k = f"NIFTY {atm + (50 * kk if opt == 'CE' else -50 * kk)} {opt}"
             pl = _pl(kk)
             if sym_k in used or pl["entry"] < BUDGET_MIN_PREMIUM:
@@ -5860,7 +5905,7 @@ def _lab_tick(g, now, dt, moving):
                 _lab_log_every("risk", 300, f"🛡️ Trade nahi liya — risk-seema: {'; '.join(tried[:3]) or 'fit nahi'} (asli niyam).", "WARN")
             return
         r, sym2 = good[0]
-        kn = ("ATM", "1 OTM", "2 OTM")[r["k"]]
+        kn = EV_KN.get(r["k"], "")
         why2 = (f"{why} | 🎯 {len(cands)} vikalp me sabse zyada munafa: {sym2} ({kn}, ₹{round(r['plan']['entry'])}) — munafa ~₹{r['gain']} / risk ₹{r['risk']}, jeet ~{r['p']}%"
                 + (f" | 🛡️ {r['note']}" if r["note"] else "") + (f" | ➕ pehla trade {SAME_IDX_PROFIT:g}%+ munafe me — alag strike" if lab_same else ""))
         _lab_new_pos(opt, strat, why2, g, now, eff, k=r["k"], symbol=sym2, sl_px=r["plan"]["sl"])
