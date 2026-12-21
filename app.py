@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.0.1"
+APP_VERSION = "v4.0.4"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -272,6 +272,10 @@ DEFAULT_SETTINGS = {
     "expiry_cutoff": "14:00",
     "last_entry": "14:45",
     "first_entry": "09:45",       # 🕘 isse pehle Auto entry nahi (shuru ki uthal-puthal)
+    "max_trades_day": 6,          # 🔢 din me max kitne Auto trade (kharcha + zyada trading rokna; Pyramid / Manual alag)
+    "early_entry_auto": True,     # ⚡ jaldi-entry samay se pehli entry tak sirf mazboot + saaf disha wala trade (aadhe risk par)
+    "early_from": "09:16",        # ⚡ jaldi entry kab se (9:15 ka pehla minute: option ka bhav/spread sabse kachcha)
+    "best_pick_auto": True,       # 🎯 saare index × strike (ITM/ATM/OTM) me sabse zyada andazan munafa wala trade; munafe me chal rahe index me doosra strike bhi
     "trade_risk_pct": 50.0,       # 🛡️ 1 trade ka SL nuksaan din ki Max Loss ke kitne % tak
     "profit_guard_on": True,      # 💰 Munafa bachao: Paltav-Exit + din ka munafa guard
     "day_giveback_pct": 40.0,     # din ke sabse ooche munafe ka kitna % wapas jaane par sab band
@@ -1089,16 +1093,18 @@ def master_review():
                 "Option ka bhav aam taur par 5-8% upar-neeche hota hai; itna tight SL shor (noise) me hi kat jata hai.",
                 {"stop_loss_pct": min(12.0, round(slp + 3, 1)), "target_pct": max(float(s.get("target_pct", 18)), round((slp + 3) * 2, 1))},
                 f"SL {min(12.0, round(slp + 3, 1))}% + Target {max(float(s.get('target_pct', 18)), round((slp + 3) * 2, 1))}%")
-        # 3. Kharcha kha raha hai
-        if gross > 0 and chg / gross > 0.3:
-            add("med", f"Kharcha munafe ka {round(chg / gross * 100)}% kha raha hai",
-                f"{n} trade me ₹{round(chg)} kharcha. Kam par achhe trade behtar.",
-                {"reentry_gap_min": max(10, int(s.get("reentry_gap_min", 5)) + 5)}, "Trade ke beech gap +5 min")
-        # 4. Bahut zyada trade
-        if per_day > 8:
-            add("med", f"Din me ausat {round(per_day, 1)} trade — zyada trading",
-                "Zyada trade = zyada kharcha + galti ka mauka.",
-                {"reentry_gap_min": max(10, int(s.get("reentry_gap_min", 5)) + 5)}, "Trade ke beech gap +5 min")
+        # 3+4. Kharcha kha raha / bahut zyada trade → din me Auto trade ki seema (gap Risk Agent chalata hai, isliye wo nahi)
+        heavy_cost = gross > 0 and chg / gross > 0.3
+        if heavy_cost or per_day > 8:
+            sug = max(3, min(8, int(per_day * 0.6)))
+            cur_mtd = int(s.get("max_trades_day", 6) or 6)
+            head = (f"Kharcha munafe ka {round(chg / gross * 100)}% kha raha hai" if heavy_cost else "") + \
+                   (" · " if heavy_cost and per_day > 8 else "") + (f"din me ausat {round(per_day, 1)} trade" if per_day > 8 else "")
+            det = f"{n} trade me ₹{round(chg)} kharcha. Kam par achhe trade behtar — din me Auto trade ki seema lagayein."
+            if cur_mtd <= sug:
+                add("low", "✅ " + head, det + f" (Lag chuka: din me max {cur_mtd} Auto trade — purane din ka hisaab hai)")
+            else:
+                add("med", head, det, {"max_trades_day": sug}, f"Din me max {sug} Auto trade")
         # 5. Samay ke hisaab se nuksaan
         late = [r for r in rows if str(r.get("t", "")) >= "14:00"]
         if len(late) >= 3 and sum(float(r.get("n", 0)) for r in late) < 0 and str(s.get("last_entry", "14:45")) > "14:00":
@@ -1106,9 +1112,13 @@ def master_review():
                 "Din ke aakhir me option ka samay-ghatav (theta) tez hota hai.", {"last_entry": "14:00"}, "Aakhri entry 14:00")
         early = [r for r in rows if str(r.get("t", "")) < "09:45"]
         if len(early) >= 3 and sum(float(r.get("n", 0)) for r in early) < 0:
-            add("low", f"9:45 se pehle ke {len(early)} trade nuksaan me",
-                "Shuru ke 15-30 min bahut uthal-puthal hoti hai. ORB/Smart AUTO 9:30 ke baad hi trade lete hain.",
-                {"strategy_mode": "AUTO"}, "Smart AUTO chalu")
+            fe = str(s.get("first_entry", "09:45"))
+            if fe >= "09:45":
+                add("low", f"✅ 9:45 se pehle ke {len(early)} trade nuksaan me the",
+                    f"Lag chuka: Pehli Auto entry {fe} — ye purane trade ka hisaab hai.")
+            else:
+                add("med", f"9:45 se pehle ke {len(early)} trade nuksaan me",
+                    "Shuru ke 15-30 min bahut uthal-puthal hoti hai — pehli Auto entry 9:45 ke baad.", {"first_entry": "09:45"}, "Pehli entry 09:45")
         # 6. Strategy / index ke hisaab se
         by_st, by_sym = {}, {}
         for r in rows:
@@ -1118,9 +1128,12 @@ def master_review():
         summ["by_index"] = {k: {"n": len(v), "net": round(sum(v), 2)} for k, v in by_sym.items()}
         for k, v in by_sym.items():
             if len(v) >= 4 and sum(v) < 0 and len([x for x in v if x > 0]) / len(v) < 0.4:
-                add("med", f"{k} par {len(v)} trade, kul ₹{round(sum(v))} — is index par system kamzor",
-                    "Backtest Agent ki study me is index ki strategies dekhein; Smart AUTO + Agent ON rakhne se kamzor jodi apne aap rukti hai.",
-                    {"strategy_mode": "AUTO", "bt_agent_on": True}, "Smart AUTO + Agent ON")
+                if s.get("data_agent_on", True):
+                    add("low", f"✅ {k} par {len(v)} trade, kul ₹{round(sum(v))} — is index par system kamzor",
+                        "📊 Data Agent chalu hai: pichhle 10 din me 5+ trade, jeet 40% se kam aur ghata ho to is index par Auto entry khud band karta hai.")
+                else:
+                    add("med", f"{k} par {len(v)} trade, kul ₹{round(sum(v))} — is index par system kamzor",
+                        "📊 Data Agent chalu karein — ghaate wale index par Auto entry khud band karega.", {"data_agent_on": True}, "Data Agent ON")
     else:
         add("low", "Abhi asli (PAPER/LIVE) trade ka data nahi", "Kuch din Auto chalne dein — tab Master Agent asli kamiyan bata payega.")
     # 7. Settings ki jaanch
@@ -1172,7 +1185,7 @@ def master_review():
 
 
 _MASTER_APPLY_OK = {"stop_loss_pct", "target_pct", "reentry_gap_min", "last_entry", "strategy_mode", "bt_agent_on",
-                    "daily_max_loss", "mode"}
+                    "daily_max_loss", "mode", "max_trades_day", "first_entry", "data_agent_on"}
 
 
 # ================================================================ DAY RANGE EXHAUSTION GUARD
@@ -3143,6 +3156,15 @@ def _try_pyramid_locked(s, brokers, mode, now_ts):
     return False
 
 
+def _auto_trades_today():
+    """Aaj ke Auto trade (band + khule). Manual aur Pyramid ka joda hua lot nahi gina."""
+    today = now_ist().strftime("%Y-%m-%d")
+    n = sum(1 for r in (db_get("trade_ledger", None) or []) if r.get("d") == today
+            and "Manual" not in str(r.get("st", "")) and "Pyramid" not in str(r.get("st", "")))
+    n += sum(1 for p in runtime["open_positions"] if p.get("strategy") != "Manual Order" and not p.get("pyr_parent"))
+    return n
+
+
 def _day_lock_locked(why):
     """🔐 Din ka taala: Target / Kill-Switch / Profit Run / Munafa guard ke baad us din Auto dobara ARM nahi hoga."""
     runtime["day_lock"] = {"d": now_ist().strftime("%Y-%m-%d"), "why": str(why)[:120], "t": now_ist().strftime("%H:%M")}
@@ -3166,6 +3188,141 @@ RISK_MIN_SL = 3.0   # risk-seema ke liye SL isse tight nahi (option ki choti hal
 RISK_SLIP_PCT = 1.0  # SL ke neeche bikne ka andaza (21 Dec: SL 266.2, bika 263.9)
 RISK_CHARGES = 50.0  # ek trade ka andazan kharcha (STT, exchange, GST, stamp)
 TREND_DAY_PCT = 0.4  # index din me itna % gira/chadha + EMA usi taraf = saaf trend
+EARLY_FROM = "09:16"     # default: isse pehle kabhi Auto entry nahi (Setting "early_from" se badle)
+EARLY_CONF = 85          # jaldi entry ke liye Analyst ka kam se kam bharosa
+EARLY_DAY_PCT = 0.3      # jaldi entry: index din me usi disha me itna % chal chuka ho
+
+
+def _early_ok(direction, conf, day_chg, tech):
+    """⚡ Pehli-entry samay se pehle bhi trade? Sirf jab Analyst 85%+ aur bhav (din ki chaal + EMA) usi disha me saaf."""
+    t = tech or {}
+    if conf < EARLY_CONF or not (t.get("ema9") and t.get("ema21")):
+        return False
+    if direction == "BULL":
+        return day_chg >= EARLY_DAY_PCT and t["ema9"] > t["ema21"]
+    if direction == "BEAR":
+        return day_chg <= -EARLY_DAY_PCT and t["ema9"] < t["ema21"]
+    return False
+
+
+EV_DELTA = {-1: 0.6, 0: 0.5, 1: 0.4, 2: 0.3}   # 1 ITM / ATM / 1 OTM / 2 OTM — andazan delta (index 1 point → option kitna)
+EV_MIN_RR = 1.0      # andazan munafa kam se kam risk ke barabar
+SAME_IDX_PROFIT = 3.0  # usi index me doosra strike tabhi jab pehla trade itne % munafe me ho
+
+
+def _win_prob(conf, sym):
+    """Jeet ka andaza: Analyst bharosa (50%→45%, 100%→70%) + aapke apne 10 din ka us index ka jeet % (Data Agent, 5+ trade ho to)."""
+    p = 0.45 + 0.25 * max(0.0, min(100.0, float(conf or 0)) - 50.0) / 50.0
+    st = (_DATA_AGENT.get("stats") or {}).get(sym) or {}
+    if int(st.get("n") or 0) >= 5:
+        p = 0.5 * p + 0.5 * float(st.get("win") or 0) / 100.0
+    return max(0.2, min(0.8, p))
+
+
+def _exp_move(sym, spot):
+    """Index aage kitne point chal sakta: aaj ki bachi ausat chaal (5 din ka range) ka aadha; data na ho to 0.4%."""
+    try:
+        used, adr = day_range_used(sym)
+    except Exception:
+        used, adr = None, None
+    if adr:
+        return float(adr) * max(0.25, 1 - float(used or 0) / 100.0) * 0.5
+    return float(spot or 0) * 0.004
+
+
+def _ev_fit(pl, k, room, inv_open, cap_total, p, move, delta=None):
+    """Ek strike: total paisa + risk-seema me fit (zarurat ho to SL tight, kam se kam 3%) aur andazan munafa (EV).
+    Lautata (dict, None) ya (None, wajah). EV = jeet% × munafa − haar% × risk (kharcha + slippage shamil)."""
+    entry, q = float(pl["entry"]), int(pl["qty"])
+    inv = entry * q
+    if inv_open + inv > cap_total:
+        return None, f"paisa ₹{round(inv_open + inv)} > capital ₹{round(cap_total)}"
+    sl = float(pl["sl"])
+    sl0 = (entry - sl) / entry * 100 if entry else 0
+    risk = (entry - sl + entry * RISK_SLIP_PCT / 100.0) * q + RISK_CHARGES
+    pp, note = p, ""
+    if risk > room:
+        need = ((room - RISK_CHARGES) / inv * 100 - RISK_SLIP_PCT) if inv else 0
+        if need < RISK_MIN_SL:
+            return None, f"SL risk ₹{round(risk)} > jagah ₹{round(max(room, 0))}"
+        sl = round(entry * (1 - need / 100.0), 2)
+        risk = (entry - sl + entry * RISK_SLIP_PCT / 100.0) * q + RISK_CHARGES
+        if sl0 > 0:
+            pp = p * (0.7 + 0.3 * min(1.0, need / sl0))   # tight SL = jaldi katne ka zyada khatra
+        note = f"SL {round(need, 1)}% (risk-seema ₹{round(room)})"
+    d = delta if delta is not None else EV_DELTA.get(k, 0.4)
+    tgt = float(pl.get("tgt") or entry * 1.2)
+    gain = min(d * move, max(0.0, tgt - entry)) * q - RISK_CHARGES
+    ev = pp * gain - (1 - pp) * risk
+    return {"plan": dict(pl, sl=sl), "risk": round(risk), "gain": round(gain), "ev": round(ev), "p": round(pp * 100), "note": note, "k": k}, None
+
+
+def _ev_ok(r):
+    return r["ev"] > 0 and r["gain"] >= EV_MIN_RR * r["risk"]
+
+
+def _same_ok(same, ltp_key="ltp", entry_key="entry_price"):
+    """Usi index + usi disha me pehle se trade: doosra strike tabhi jab sab khule wale SAME_IDX_PROFIT% munafe me (ghate me average nahi)."""
+    return all(float(p.get(ltp_key) or 0) >= float(p.get(entry_key) or 0) * (1 + SAME_IDX_PROFIT / 100.0) for p in same)
+
+
+def _best_pick(s, brokers, mode, picks, room, inv_open, cap_total, early):
+    """🎯 Har saaf signal wale index ke 1 ITM / ATM / 1-2 OTM strike tolo — jiska andazan munafa (EV) sabse zyada aur risk se bada, wahi.
+    Daam sasta/mehenga ya index kaunsa — farq nahi. Lautata (chosen, skipped)."""
+    cands, skipped = [], []
+    for symbol, lot, strat_name, opt_side, why in picks:
+        inst = symbol.split()[0]
+        want = "BULL" if opt_side == "CE" else "BEAR"
+        dk = analyst_decision(inst) if s.get("analyst_mode", True) else {"dir": "WAIT", "conf": 0}
+        conf = int(dk.get("conf") or 0) if dk.get("dir") == want else 55   # sirf strategy ka signal, Analyst saath nahi = kam bharosa
+        if early:
+            if dk.get("dir") != want or not _early_ok(want, conf, float(runtime["tick_changes"].get(inst) or 0), (ANALYST["idx"].get(inst) or {}).get("tech")):
+                skipped.append(f"{inst}: jaldi entry ke liye kamzor (chahiye Analyst {EARLY_CONF}%+, din {EARLY_DAY_PCT}%+ usi disha, EMA saath)")
+                continue
+            why = f"{why} | ⚡ Jaldi entry ({now_ist().strftime('%H:%M')}): saaf disha, aadha risk"
+        same = [p for p in runtime["open_positions"] if str(p.get("symbol", "")).split()[:1] == [inst]
+                and str(p.get("symbol", "")).split()[-1:] == [opt_side]]
+        if same and not _same_ok(same):
+            skipped.append(f"{inst}: {'CALL' if opt_side == 'CE' else 'PUT'} pehle se khula (dugna risk nahi)")
+            continue
+        used = {p.get("symbol") for p in same}
+        pw = _win_prob(conf, inst)
+        mv = _exp_move(inst, runtime["ticks"].get(inst))
+        tried, n0 = [], len(cands)
+        for k in ((-1, 0, 1) if expiry_today(inst) else (-1, 0, 1, 2)):
+            sym = symbol if k == 0 else _otm_symbol(symbol, k)
+            if not sym or sym in used:
+                continue
+            pl, err = _build_entry_one(s, brokers, mode, sym, lot, auto_lot=True)
+            if not pl:
+                tried.append(f"{sym.split()[1]}: {str(err)[:60]}")
+                continue
+            if float(pl["entry"]) < BUDGET_MIN_PREMIUM:
+                continue
+            r, wn = _ev_fit(pl, k, room, inv_open, cap_total, pw, mv)
+            if not r:
+                tried.append(f"{sym.split()[1]}: {wn}")
+                continue
+            cands.append((r, sym, strat_name, opt_side, why, inst, bool(same)))
+        if len(cands) == n0:
+            skipped.append(f"{inst}: {'; '.join(tried[:2]) or 'fit nahi hua'}")
+    good = sorted([c for c in cands if _ev_ok(c[0])], key=lambda c: -c[0]["ev"])
+    if not good:
+        if cands:
+            b = max(cands, key=lambda c: c[0]["ev"])
+            skipped.append(f"munafa andaza kam: sabse achha {b[1]} — munafa ~₹{b[0]['gain']} / risk ₹{b[0]['risk']}, jeet ~{b[0]['p']}%")
+        return None, skipped
+    r, sym, strat_name, opt_side, why, inst, second = good[0]
+    kn = {-1: "1 ITM", 0: "ATM", 1: "1 OTM", 2: "2 OTM"}.get(r["k"], "")
+    why = (f"{why} | 🎯 {len(cands)} vikalp me sabse zyada munafa: {sym} ({kn}, ₹{round(r['plan']['entry'])}) — "
+           f"munafa ~₹{r['gain']} / risk ₹{r['risk']}, jeet ~{r['p']}%")
+    if len(good) > 1:
+        why += f" (agla: {good[1][1]} ~₹{good[1][0]['ev']})"
+    if r["note"]:
+        why += f" | 🛡️ {r['note']}"
+    if second:
+        why += f" | ➕ {inst} ka pehla trade {SAME_IDX_PROFIT:g}%+ munafe me — usi disha, alag strike"
+    return (r["plan"], sym, int(r["plan"]["qty"]), strat_name, opt_side, why), skipped
 
 
 def _trend_against(direction, day_chg, tech):
@@ -3388,12 +3545,23 @@ def step_engine_locked():
             runtime["slip_log"] = now_ts
             add_log("⛔ Slippage guard: aaj LIVE auto entry band (2 baar bada slippage).", "WARN")
         return
-    first_entry = str(s.get("first_entry", "09:45"))
-    if now_ist().strftime("%H:%M") < first_entry and not s.get("allow_24x7"):
-        if now_ts - runtime.get("early_log", 0) > 600:
-            runtime["early_log"] = now_ts
-            add_log(f"🕘 {first_entry} se pehle Auto entry nahi — shuru ki uthal-puthal me pichhle trade zyada kate (Master Agent).", "INFO")
+    mtd = int(s.get("max_trades_day", 6) or 6)
+    if _auto_trades_today() >= mtd:
+        if now_ts - runtime.get("mtd_log", 0) > 1800:
+            runtime["mtd_log"] = now_ts
+            add_log(f"🔢 Aaj {mtd} Auto trade ho gaye (din ki seema) — aur nayi Auto entry nahi. Kharcha + zyada trading se bachav. "
+                    f"Khule trade ki nigrani chalu; Manual trade khula hai.", "INFO")
         return
+    first_entry = str(s.get("first_entry", "09:45"))
+    early = False
+    if now_ist().strftime("%H:%M") < first_entry and not s.get("allow_24x7"):
+        if s.get("early_entry_auto", True) and now_ist().strftime("%H:%M") >= str(s.get("early_from", EARLY_FROM)):
+            early = True     # ⚡ sirf mazboot + saaf disha wala trade, aadhe risk par (neeche jaanch)
+        else:
+            if now_ts - runtime.get("early_log", 0) > 600:
+                runtime["early_log"] = now_ts
+                add_log(f"🕘 {first_entry} se pehle Auto entry nahi — shuru ki uthal-puthal me pichhle trade zyada kate (Master Agent).", "INFO")
+            return
     last_entry = str(s.get("last_entry", "14:45"))
     if now_ist().strftime("%H:%M") >= last_entry and not s.get("allow_24x7"):
         if now_ts - runtime.get("late_log", 0) > 900:
@@ -3453,11 +3621,27 @@ def step_engine_locked():
     # 🛡️ Risk-seema + total paisa: ek trade din ki Max Loss na kha jaye, aur sab trade milakar capital se zyada na ho.
     # Sabse mazboot signal fit na ho to agla saaf signal (aksar sasta index — NIFTY / SENSEX) try karo.
     room = _risk_room(s, total_pnl, runtime.get("profit_lock"))
+    # Khule trade agar sab SL par kat jayein to jo aur jayega — wo bhi din ki Max Loss me se ghatao
+    open_risk = sum(max(0.0, float(p.get("ltp") or _entry_px(p)) - float(p.get("sl_price") or 0)) * int(p.get("qty") or 0)
+                    for p in runtime["open_positions"] if float(p.get("sl_price") or 0) > 0)
+    room = round(min(room, abs(float(s.get("daily_max_loss", 500) or 500)) + float(total_pnl) - open_risk), 2)
+    if early:
+        room = round(room * 0.5, 2)   # ⚡ jaldi entry: shuru ki uthal-puthal — risk aadha
     inv_open = sum(_entry_px(p) * int(p.get("qty") or 0) for p in runtime["open_positions"])
     cap_total = (trade_capital(s, mode)[0] or 0) if mode == "LIVE" else max(1000.0, float(s.get("daily_capital", 5000.0)))
     chosen, skipped = None, []
-    for symbol, lot, strat_name, opt_side, why in picks:
+    best_mode = bool(s.get("best_pick_auto", True))
+    if best_mode:
+        chosen, skipped = _best_pick(s, brokers, mode, picks, room, inv_open, cap_total, early)
+    for symbol, lot, strat_name, opt_side, why in ([] if best_mode else picks):
         inst = symbol.split()[0]
+        if early:
+            dk = analyst_decision(inst) if s.get("analyst_mode", True) else {"dir": "WAIT", "conf": 0}
+            if dk.get("dir") != ("BULL" if opt_side == "CE" else "BEAR") or not _early_ok(
+                    dk["dir"], int(dk.get("conf") or 0), float(runtime["tick_changes"].get(inst) or 0), (ANALYST["idx"].get(inst) or {}).get("tech")):
+                skipped.append(f"{inst}: jaldi entry ke liye kamzor (chahiye Analyst {EARLY_CONF}%+, din {EARLY_DAY_PCT}%+ usi disha, EMA saath)")
+                continue
+            why = f"{why} | ⚡ Jaldi entry ({now_ist().strftime('%H:%M')}): saaf disha, aadha risk"
         plan, err = build_entry(s, brokers, mode, symbol, lot, auto_lot=True)
         if err:
             skipped.append(f"{inst}: {err[:90]}")
@@ -3491,6 +3675,17 @@ def step_engine_locked():
         break
     if not chosen:
         runtime["last_entry_ts"] = now_ts
+        if early and skipped and all("jaldi entry" in x or "pehle se khula" in x for x in skipped):
+            if now_ts - runtime.get("early_log", 0) > 600:
+                runtime["early_log"] = now_ts
+                add_log(f"🕘 {first_entry} se pehle sirf mazboot trade — abhi koi itna saaf nahi (Analyst {EARLY_CONF}%+ aur bhav usi disha me chahiye).", "INFO")
+            return
+        if skipped and any(x.startswith("munafa andaza kam") for x in skipped):
+            if now_ts - runtime.get("ev_log", 0) > 300:
+                runtime["ev_log"] = now_ts
+                add_log(f"🎯 Abhi koi trade munafe layak nahi — {[x for x in skipped if x.startswith('munafa andaza kam')][0]}. "
+                        f"(Andazan munafa risk se bada aur jeet-haar ka hisaab plus me ho tabhi entry)", "INFO")
+            return
         if skipped and all("pehle se khula" in x for x in skipped):
             if now_ts - runtime.get("dup_log", 0) > 300:
                 runtime["dup_log"] = now_ts
@@ -4389,8 +4584,19 @@ def api_master_apply():
     d = (request.json or {}).get("apply") or {}
     if not isinstance(d, dict) or not d or any(k not in _MASTER_APPLY_OK for k in d) or d.get("mode", "PAPER") != "PAPER":
         return jsonify({"ok": False, "error": "Ye badlav Master Agent se allowed nahi."}), 400
+    for k, v in d.items():
+        if k in _NUM_RULES:
+            try:
+                if not _NUM_RULES[k][0] <= float(v) <= _NUM_RULES[k][1]:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return jsonify({"ok": False, "error": f"Galat value: {k}"}), 400
+        if k in ("last_entry", "first_entry", "early_from") and not _HM.match(str(v)):
+            return jsonify({"ok": False, "error": f"Galat samay: {k}"}), 400
     with state_lock:
         s = db_get("settings", DEFAULT_SETTINGS)
+        if "daily_max_loss" in d and float(d["daily_max_loss"]) > float(s.get("daily_max_loss", 500)):
+            return jsonify({"ok": False, "error": "Master Agent Max Loss sirf ghata sakta hai."}), 400
         s.update(d)
         db_set("settings", s)
         add_log("🧠 Master Agent ka sujhav lagu: " + ", ".join(f"{k}={v}" for k, v in d.items()), "SUCCESS")
@@ -4543,11 +4749,12 @@ _NUM_RULES = {
     "vix_spike_pct": (1, 50),
     "straddle_decay_pct": (3, 80),
     "trade_risk_pct": (10, 100),
+    "max_trades_day": (1, 30),
     "day_giveback_pct": (10, 80),
 }
 _BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode", "bt_agent_on",
               "risk_agent_on", "budget_strike", "master_auto_on", "master_auto_apply", "live_cap_auto",
-              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on", "trend_guard_on")
+              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on", "trend_guard_on", "early_entry_auto", "best_pick_auto")
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -4582,7 +4789,7 @@ def api_settings():
                 s["strategy_manual"] = s["strategy_mode"]  # MANUAL par wapas aane ke liye aapki pichhli pasand
         else:
             errors.append("strategy_mode")
-    for k in ("market_open", "market_close", "expiry_cutoff", "last_entry", "first_entry"):
+    for k in ("market_open", "market_close", "expiry_cutoff", "last_entry", "first_entry", "early_from"):
         if k in d:
             if _HM.match(str(d[k])):
                 s[k] = str(d[k])
@@ -5179,10 +5386,10 @@ LAB_SET_DEF = {"on": False, "auto_entry": True}
 # Lab ki APNI setting (shuru me asli ki copy, phir alag). Lab me badlo — asli par asar nahi; asli badlo — Lab nahi badlega.
 LAB_CFG_NUM = ("daily_capital", "daily_profit_target", "daily_max_loss", "stop_loss_pct", "target_pct", "trailing_sl_pct",
                "max_open_positions", "cool_losses", "cool_minutes", "reentry_gap_min", "range_exhaust_pct", "vix_spike_pct",
-               "trade_risk_pct", "day_giveback_pct")
+               "trade_risk_pct", "day_giveback_pct", "max_trades_day")
 LAB_CFG_BOOL = ("risk_agent_on", "analyst_mode", "pyramid_on", "smart_exit_on", "breakeven_lock", "bt_agent_on", "budget_strike", "news_guard",
-                "profit_guard_on", "static_guard", "trend_guard_on")
-LAB_CFG_HM = ("last_entry", "expiry_cutoff", "market_close", "first_entry")
+                "profit_guard_on", "static_guard", "trend_guard_on", "early_entry_auto", "best_pick_auto")
+LAB_CFG_HM = ("last_entry", "expiry_cutoff", "market_close", "first_entry", "early_from")
 LAB_ONLY_DEF = {"static_guard": True}   # 🧪 sirf Lab ka prayog: 10:30 ke baad Asia/FII/Max Pain tabhi gine jab bhav (EMA/Momentum) bhi saath ho
 LAB_CFG_KEYS = LAB_CFG_NUM + LAB_CFG_BOOL + LAB_CFG_HM + ("strategy_mode",)
 
@@ -5546,9 +5753,19 @@ def _lab_tick(g, now, dt, moving):
     if now < LAB["cool_until"]:
         _lab_log_every("cool", 600, f"🧊 Cooling-off chalu — {int((LAB['cool_until'] - now) // 60)} min baad Lab AUTO entry lega.")
         return
-    if b["hm"] < str(eff.get("first_entry", "09:45")):
-        _lab_log_every("early", 900, f"🕘 Lab ghadi {b['hm']} — {eff.get('first_entry', '09:45')} se pehle Auto entry nahi (asli niyam).")
+    n_today = sum(1 for c in LAB["closed"] if c.get("vday") == LAB["day"] and c.get("strategy") != "Manual Order" and not c.get("pyr")) + \
+        sum(1 for p in LAB["pos"] if p.get("strategy") != "Manual Order" and not p.get("pyr_parent"))
+    if n_today >= int(eff.get("max_trades_day", 6) or 6):
+        _lab_log_every("mtd", 1800, f"🔢 Is Lab din {n_today} Auto trade ho gaye (seema) — aur nahi (asli niyam).")
         return
+    lab_early = False
+    if b["hm"] < str(eff.get("first_entry", "09:45")):
+        d0 = b["dec"]
+        if eff.get("early_entry_auto", True) and b["hm"] >= str(eff.get("early_from", EARLY_FROM)) and _early_ok(d0.get("dir"), int(d0.get("conf") or 0), b["chg"], b["tech"]):
+            lab_early = True
+        else:
+            _lab_log_every("early", 900, f"🕘 Lab ghadi {b['hm']} — {eff.get('first_entry', '09:45')} se pehle sirf mazboot trade (asli niyam).")
+            return
     last_entry = str(eff.get("last_entry", "14:45"))
     if b["hm"] >= last_entry:
         _lab_log_every("late", 900, f"🕒 Lab ghadi {b['hm']} — {last_entry} ke baad nayi entry nahi (asli niyam).")
@@ -5590,7 +5807,8 @@ def _lab_tick(g, now, dt, moving):
         _lab_log_every("wait", 300, f"Trade nahi liya — {why_not}")
         return
     opt, strat, why = pick
-    if any(p["symbol"].endswith(opt) for p in LAB["pos"]):
+    lab_same = [p for p in LAB["pos"] if p["symbol"].endswith(opt)]
+    if lab_same and not (eff.get("best_pick_auto", True) and _same_ok(lab_same)):
         LAB["last_entry_ts"] = now
         _lab_log_every("dup", 300, f"🔁 NIFTY {'CALL' if opt == 'CE' else 'PUT'} pehle se khula — usi disha me dobara entry nahi (Pyramid niyam se hi lot badhega).")
         return
@@ -5612,7 +5830,41 @@ def _lab_tick(g, now, dt, moving):
                 break
     base_sym = f"NIFTY {atm + (50 * k0 if opt == 'CE' else -50 * k0)} {opt}"
     room = _lab_risk_room(eff, total)
+    lab_open_risk = sum(max(0.0, float(p["ltp"]) - float(p["sl_price"])) * int(p["qty"]) for p in LAB["pos"])
+    room = min(room, abs(float(eff.get("daily_max_loss", 500) or 500)) + total - lab_open_risk) * (0.5 if lab_early else 1.0)
     inv_open = sum(float(p["entry_price"]) * int(p["qty"]) for p in LAB["pos"])
+    if eff.get("best_pick_auto", True):
+        # 🎯 asli app jaisa: ATM / 1-2 OTM me sabse zyada andazan munafa (Lab model me ITM nahi)
+        pw = _win_prob(int(b["dec"].get("conf") or 0), "NIFTY")
+        mv = float(g) * 0.004
+        tg_pct = get_effective_risk(eff)[1]
+        used = {p["symbol"] for p in lab_same}
+        cands, tried = [], []
+        for kk in ((0, 1) if expiry_today("NIFTY") else (0, 1, 2)):
+            sym_k = f"NIFTY {atm + (50 * kk if opt == 'CE' else -50 * kk)} {opt}"
+            pl = _pl(kk)
+            if sym_k in used or pl["entry"] < BUDGET_MIN_PREMIUM:
+                continue
+            r, wn = _ev_fit(dict(pl, tgt=round(pl["entry"] * (1 + tg_pct / 100.0), 2)), kk, room, inv_open, cap, pw, mv, delta=LAB_OTM[kk][1])
+            if r:
+                cands.append((r, sym_k))
+            else:
+                tried.append(f"{sym_k.split()[1]}: {wn}")
+        good = sorted([c for c in cands if _ev_ok(c[0])], key=lambda c: -c[0]["ev"])
+        if not good:
+            LAB["last_entry_ts"] = now
+            if cands:
+                bb = max(cands, key=lambda c: c[0]["ev"])
+                _lab_log_every("ev", 300, f"🎯 Trade nahi liya — munafa andaza kam: {bb[1]} munafa ~₹{bb[0]['gain']} / risk ₹{bb[0]['risk']}, jeet ~{bb[0]['p']}% (asli niyam).")
+            else:
+                _lab_log_every("risk", 300, f"🛡️ Trade nahi liya — risk-seema: {'; '.join(tried[:3]) or 'fit nahi'} (asli niyam).", "WARN")
+            return
+        r, sym2 = good[0]
+        kn = ("ATM", "1 OTM", "2 OTM")[r["k"]]
+        why2 = (f"{why} | 🎯 {len(cands)} vikalp me sabse zyada munafa: {sym2} ({kn}, ₹{round(r['plan']['entry'])}) — munafa ~₹{r['gain']} / risk ₹{r['risk']}, jeet ~{r['p']}%"
+                + (f" | 🛡️ {r['note']}" if r["note"] else "") + (f" | ➕ pehla trade {SAME_IDX_PROFIT:g}%+ munafe me — alag strike" if lab_same else ""))
+        _lab_new_pos(opt, strat, why2, g, now, eff, k=r["k"], symbol=sym2, sl_px=r["plan"]["sl"])
+        return
 
     def _alt(k):
         kk = k0 + k
