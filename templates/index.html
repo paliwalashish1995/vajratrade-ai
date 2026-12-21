@@ -396,7 +396,8 @@
       <div class="ag-row"><div class="ag-t"><b>💼 LIVE capital (Kotak fund)</b><small>AUTO = Risk Agent bazaar dekh kar Kotak fund ka 20-50% lagaye (TREND 50%, MIXED 40%, RANGE 30%, VIX/nuksaan par kam) · MANUAL = aapki likhi rakam (0 = poora fund)</small></div><label class="sw"><input id="setLiveAuto" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>📈 Munafe me lot badhao (Pyramid)</b><small>Trade +10% munafe me, bazaar TREND aur Analyst usi disha me ho to 1 lot aur — sirf tab jab pehle lot ka pakka munafa naye lot ke poore SL se zyada ho (dono milakar nuksaan nahi). Ek trade me ek hi baar</small></div><label class="sw"><input id="setPyr" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>💰 Munafa bachao (Paltav-Exit + din ka guard)</b><small>Trade +8% dekh chuka ho aur bazaar palatne ke 2 sanket (Analyst ulta · index wapas · munafa ⅓ gira) → wahin book. Din ka munafa sabse upar se tay % wapas gaya → sab band, din band</small></div><label class="sw"><input id="setProfitGuard" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
-      <div class="ag-row"><div class="ag-t"><b>🧯 Nuksaan jaldi kaato</b><small>AUTO = index entry se 0.2%+ khilaaf chala aur (Analyst ulta YA nuksaan aadhe SL tak) → poore SL ka intezaar nahi, chhote nuksaan par bahar. Ghaate ke baad agla trade sirf bachi seema ka hissa lega — recovery ke mauke bache. MANUAL = sirf SL par</small></div><label class="sw"><input id="setLossCut" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🚀 Smart Target + 🎚️ Ummeed (munafa)</b><small>AUTO = munafe me ummeed (Analyst saath / index high ke paas / TREND) (+5% ke baad) 2-3 → 70% munafa pakka, 0-1 → 75% pakka, 0 → jo munafa hai wahin book. Target par chaal jaari → target aage. MANUAL = purana</small></div><label class="sw"><input id="setSmartTgt" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🧯 🎚️ Ummeed (nuksaan)</b><small>AUTO = lete hi galat (ummeed 0) → turant bahar; ummeed (Analyst saath / index laut raha / entry ke paas) 0-1 → din ki Max Loss ka 20%, 2 → 30%, 3 → 40% par bahar; har haal me 50% — recovery ke liye seema bache. MANUAL = sirf SL</small></div><label class="sw"><input id="setLossCut" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🎯 Sabse zyada munafe wala trade</b><small>AUTO = har saaf signal wale index ke 1 ITM / ATM / 1-2 OTM strike me jiska andazan munafa sabse zyada (risk se bada) wahi — daam sasta ho ya mehenga. Pehla trade 3%+ munafe me ho to usi index me alag strike bhi. Andazan munafa plus me na ho to trade nahi. MANUAL = purana tareeka (sabse mazboot index ka ATM, phir OTM)</small></div><label class="sw"><input id="setBestPick" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>⚡ Jaldi entry (mazboot bazaar me)</b><small>AUTO = "Jaldi entry kab se" ke samay se "Pehli Auto entry" tak sirf tab trade jab Analyst 85%+, index din me 0.3%+ usi disha me aur EMA saath — aadhe risk par. MANUAL = pehli entry se pehle kuch nahi</small></div><label class="sw"><input id="setEarly" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>📉 Trend guard (bazaar ke khilaaf nahi)</b><small>Index din me 0.4%+ gira aur EMA neeche → Analyst TEZI bole tab bhi CALL nahi (ulta PUT ke liye). 21 Dec: NIFTY −1.3% me FINNIFTY CALL "97%" liya tha</small></div><label class="sw"><input id="setTrendGuard" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
@@ -604,7 +605,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.0.6</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.1.1</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -656,6 +657,7 @@
       <div class="ag-row"><div class="ag-t"><b>🔬 Backtest Agent</b><small>Haal me haari strategy band</small></div><label class="sw"><input id="lcBt" type="checkbox" onchange="labCfgSw(this,'bt_agent_on')"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>💰 Capital ke hisaab se strike</b><small>ATM mehnga ho to 1-2 strike OTM</small></div><label class="sw"><input id="lcBud" type="checkbox" onchange="labCfgSw(this,'budget_strike')"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>💰 Munafa bachao</b><small>Paltav-Exit + din ka munafa guard (asli niyam)</small></div><label class="sw"><input id="lcPg" type="checkbox" onchange="labCfgSw(this,'profit_guard_on')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🚀 Smart Target + munafa</b><small>Target aage / chhota munafa book / waapsi par jaldi-exit nahi (asli niyam)</small></div><label class="sw"><input id="lcSt" type="checkbox" onchange="labCfgSw(this,'smart_target_on')"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🧯 Nuksaan jaldi kaato</b><small>Bazaar khilaaf → chhote nuksaan par bahar (asli niyam)</small></div><label class="sw"><input id="lcLc" type="checkbox" onchange="labCfgSw(this,'loss_cut_on')"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🎯 Sabse zyada munafe wala trade</b><small>ATM / 1-2 OTM me andazan munafa sabse zyada wala (asli niyam)</small></div><label class="sw"><input id="lcBest" type="checkbox" onchange="labCfgSw(this,'best_pick_auto')"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>⚡ Jaldi entry</b><small>Pehli entry se pehle sirf mazboot + saaf disha, aadha risk (asli niyam)</small></div><label class="sw"><input id="lcEarly" type="checkbox" onchange="labCfgSw(this,'early_entry_auto')"><span></span></label></div>
@@ -719,7 +721,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v4.0.6</span>
+        <span id="verBadge" class="badge badge-g">v4.1.1</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -742,7 +744,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v4.0.6</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v4.1.1</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -899,7 +901,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v4.0.6";
+const APP_VERSION = "v4.1.1";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "lab", "tools", "profile", "risk", "demat"];
@@ -2301,6 +2303,7 @@ async function refreshStatus() {
       $("setEarly").checked = s.early_entry_auto !== false;
       $("setBestPick").checked = s.best_pick_auto !== false;
       $("setLossCut").checked = s.loss_cut_on !== false;
+      $("setSmartTgt").checked = s.smart_target_on !== false;
       $("setSmartAuto").checked = s.strategy_mode === "AUTO";
       $("setBtAuto").checked = s.bt_agent_on !== false;
       $("setMasterAuto").checked = s.master_auto_on !== false;
@@ -2360,8 +2363,8 @@ async function setModeSecure(next) {
 }
 async function toggleMode() { await setModeSecure(currentMode === "LIVE" ? "PAPER" : "LIVE"); riskLoaded = false; refreshStatus(); }
 const TOGGLE_KEYS = { setAiRisk: "ai_dynamic_risk", setAnalyst: "analyst_mode", setRealPaper: "paper_real_price", set247: "allow_24x7", setNews: "news_guard", setBe: "breakeven_lock",
-  setRiskAgent: "risk_agent_on", setBudget: "budget_strike", setLiveAuto: "live_cap_auto", setPyr: "pyramid_on", setSmartExit: "smart_exit_on", setProfitGuard: "profit_guard_on", setDataAgent: "data_agent_on", setTrendGuard: "trend_guard_on", setEarly: "early_entry_auto", setBestPick: "best_pick_auto", setLossCut: "loss_cut_on", setMasterAuto: "master_auto_on", setMasterApply: "master_auto_apply" };
-const AG_IDS = ["setRiskAgent", "setLiveAuto", "setPyr", "setSmartExit", "setProfitGuard", "setDataAgent", "setTrendGuard", "setEarly", "setBestPick", "setLossCut", "setBudget", "setSmartAuto", "setAnalyst", "setBtAuto", "setAiRisk", "setNews", "setBe", "setMasterAuto", "setMasterApply", "setAuditor"];
+  setRiskAgent: "risk_agent_on", setBudget: "budget_strike", setLiveAuto: "live_cap_auto", setPyr: "pyramid_on", setSmartExit: "smart_exit_on", setProfitGuard: "profit_guard_on", setDataAgent: "data_agent_on", setTrendGuard: "trend_guard_on", setEarly: "early_entry_auto", setBestPick: "best_pick_auto", setLossCut: "loss_cut_on", setSmartTgt: "smart_target_on", setMasterAuto: "master_auto_on", setMasterApply: "master_auto_apply" };
+const AG_IDS = ["setRiskAgent", "setLiveAuto", "setPyr", "setSmartExit", "setProfitGuard", "setDataAgent", "setTrendGuard", "setEarly", "setBestPick", "setLossCut", "setSmartTgt", "setBudget", "setSmartAuto", "setAnalyst", "setBtAuto", "setAiRisk", "setNews", "setBe", "setMasterAuto", "setMasterApply", "setAuditor"];
 const RA_MAP = { setSl: "stop_loss_pct", setTgtPct: "target_pct", setTsl: "trailing_sl_pct", setMaxPos: "max_open_positions",
   setRangeEx: "range_exhaust_pct", setCoolN: "cool_losses", setCoolM: "cool_minutes", setGap: "reentry_gap_min",
   setLastEntry: "last_entry", setExpCut: "expiry_cutoff", setSpread: "max_spread_pct", setMaxSlip: "max_slip_pct",
@@ -2758,7 +2761,7 @@ function renderLab(d) {
   const sel = $("lcStrat");
   if (sel && !sel.options.length) sel.innerHTML = Object.keys(d.strategies || {}).map(k => `<option value="${k}">${esc((d.strategies[k] || k).split(" (")[0].split(" —")[0])}</option>`).join("");
   if (document.activeElement !== sel) sel.value = c.strategy_mode || "ANALYST";
-  [["lcRA", "risk_agent_on"], ["lcPyr", "pyramid_on"], ["lcSx", "smart_exit_on"], ["lcBe", "breakeven_lock"], ["lcBt", "bt_agent_on"], ["lcBud", "budget_strike"], ["lcPg", "profit_guard_on"], ["lcSg", "static_guard"], ["lcTg", "trend_guard_on"], ["lcEarly", "early_entry_auto"], ["lcBest", "best_pick_auto"], ["lcLc", "loss_cut_on"]].forEach(([id, k]) => { $(id).checked = c[k] !== false; });
+  [["lcRA", "risk_agent_on"], ["lcPyr", "pyramid_on"], ["lcSx", "smart_exit_on"], ["lcBe", "breakeven_lock"], ["lcBt", "bt_agent_on"], ["lcBud", "budget_strike"], ["lcPg", "profit_guard_on"], ["lcSg", "static_guard"], ["lcTg", "trend_guard_on"], ["lcEarly", "early_entry_auto"], ["lcBest", "best_pick_auto"], ["lcLc", "loss_cut_on"], ["lcSt", "smart_target_on"]].forEach(([id, k]) => { $(id).checked = c[k] !== false; });
   LAB_BOX.forEach(k => { const el = $("lc_" + k); if (!el) return; const locked = c.risk_agent_on !== false && ak.includes(k);
     el.disabled = locked; el.style.opacity = locked ? 0.55 : 1;
     if (document.activeElement !== el) el.value = locked && e[k] !== undefined && e[k] !== null ? e[k] : (c[k] ?? ""); });
