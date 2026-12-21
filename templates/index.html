@@ -128,6 +128,7 @@
   .oc-table tr.oc-itm-pe td.oc-pe { background:rgba(239,68,68,.08); }
   .oc-table tr.oc-atm td { border-top:2px solid #3b82f6; border-bottom:2px solid #3b82f6; }
   .oc-wrap { max-height:420px; overflow-y:auto; }
+  .lab-cfg input { width:100%; box-sizing:border-box; min-width:0; }
 </style>
 </head>
 <body>
@@ -253,6 +254,7 @@
         <div class="muted" data-i18n="tgt_loss">Target / Kill-Switch</div>
         <div id="tgtVal" class="pos-green" style="font-size:18px; font-weight:800; margin:4px 0;">₹5000</div>
         <div id="lossVal" class="pos-red" style="font-size:12px; font-weight:700;">Max Loss: ₹2000</div>
+        <div id="guardTxt" class="muted" style="font-size:11px; margin-top:3px;"></div>
       </div>
     </div>
 
@@ -393,6 +395,8 @@
       <div id="raBox" class="ra-box hidden">--</div>
       <div class="ag-row"><div class="ag-t"><b>💼 LIVE capital (Kotak fund)</b><small>AUTO = Risk Agent bazaar dekh kar Kotak fund ka 20-50% lagaye (TREND 50%, MIXED 40%, RANGE 30%, VIX/nuksaan par kam) · MANUAL = aapki likhi rakam (0 = poora fund)</small></div><label class="sw"><input id="setLiveAuto" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>📈 Munafe me lot badhao (Pyramid)</b><small>Trade +10% munafe me, bazaar TREND aur Analyst usi disha me ho to 1 lot aur — sirf tab jab pehle lot ka pakka munafa naye lot ke poore SL se zyada ho (dono milakar nuksaan nahi). Ek trade me ek hi baar</small></div><label class="sw"><input id="setPyr" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>💰 Munafa bachao (Paltav-Exit + din ka guard)</b><small>Trade +8% dekh chuka ho aur bazaar palatne ke 2 sanket (Analyst ulta · index wapas · munafa ⅓ gira) → wahin book. Din ka munafa sabse upar se tay % wapas gaya → sab band, din band</small></div><label class="sw"><input id="setProfitGuard" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>📊 Data Agent (apna trade data)</b><small>Pichhle 10 din: jis index par 5+ Auto trade, jeet 40% se kam aur kul ghata — us par Auto entry band. MANUAL = sirf dikhaye</small><small id="daStat" class="muted">--</small></div><label class="sw"><input id="setDataAgent" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🧠 Smart exit (jaldi bahar)</b><small>Analyst ulta ho jaye: munafe wale trade me 80% munafa pakka, nuksaan wale me SL paas. 20 min se nuksaan + bazaar TREND nahi = SL paas</small></div><label class="sw"><input id="setSmartExit" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>💰 Capital ke hisaab se strike</b><small>ATM mehnga ho to 1-2 strike OTM (₹20 se sasta lottery nahi). MANUAL = sirf ATM, capital kam to trade nahi</small></div><label class="sw"><input id="setBudget" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🧠 Smart AUTO strategy</b><small>Bazaar dekh kar strategy khud chune. MANUAL = AI Tools → Strategy Bot me aap chunein</small></div><label class="sw"><input id="setSmartAuto" type="checkbox" onchange="saveSmartAutoSw(this)"><span></span></label></div>
@@ -423,7 +427,10 @@
         <div><label>Market Open (IST)</label><input id="setOpen" type="time" class="inp"></div>
         <div><label>Market Close (IST)</label><input id="setClose" type="time" class="inp"></div>
         <div><label>Expiry din: entry band (IST)</label><input id="setExpCut" type="time" class="inp"></div>
+        <div><label>🕘 Pehli Auto entry (IST)</label><input id="setFirstEntry" type="time" class="inp"></div>
         <div><label>🕒 Aakhri Auto entry (IST)</label><input id="setLastEntry" type="time" class="inp"></div>
+        <div><label>🛡️ 1 trade ka max risk (% Max Loss)</label><input id="setTradeRisk" type="number" min="10" max="100" step="5" class="inp"></div>
+        <div><label>💰 Din ka munafa kitna % wapas = band</label><input id="setGiveback" type="number" min="10" max="80" step="5" class="inp"></div>
         <div><label>📏 Din ki chaal % (iske baad entry nahi, 0=band)</label><input id="setRangeEx" type="number" min="0" max="200" class="inp"></div>
         <div><label>⚠️ Max Slippage % (LIVE)</label><input id="setMaxSlip" type="number" step="0.5" min="0.5" max="20" class="inp"></div>
         <div><label>Max Bid-Ask Spread (%)</label><input id="setSpread" type="number" step="0.5" min="0.5" max="20" class="inp"></div>
@@ -591,7 +598,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v3.9.8</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.0.0</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -612,8 +619,8 @@
 
   <div id="tab-lab" class="wrap hidden">
     <div class="card" style="border:1px solid #7c3aed;">
-      <div class="card-title"><span>🌙 GIFT NIFTY 24×7 Paper Lab</span><span id="labOnBadge" class="badge badge-r">BAND</span></div>
-      <p class="muted" style="font-size:11px; margin:0 0 8px;">Puri tarah <b>alag</b>: apna GIFT bhav, apne trade, apna P&amp;L. Asli PAPER/LIVE, Home ke trade, Reports, Ledger, Risk Agent aur Market ka GIFT chart — kisi par koi asar nahi. Koi order Kotak ko nahi jata. Option bhav nakli hai: shuru ka bhav + 0.5 × GIFT ka badlav − samay ka ghisav (~1%/ghanta).</p>
+      <div class="card-title"><span>🌙 LAB — sirf jaanch (asli paisa/trade nahi)</span><span id="labOnBadge" class="badge badge-r">BAND</span></div>
+      <p class="muted" style="font-size:11px; margin:0 0 8px;">Lab me <b>wahi system</b> chalta hai jo asli trading me laga hai: Super Analyst, Smart AUTO, Risk Agent, No-Loss/Profit Lock, Trailing, Smart exit, Profit Run, Pyramid, Cooling-off, Max Loss. Lekin <b>setting Lab ki apni alag</b> hai (neeche), taaki Lab aur asli me uljhan na ho. Fark itna: NIFTY ki jagah GIFT NIFTY ka asli bhav, aur option bhav nakli (GIFT chaal × delta − samay ghisav). Asli PAPER/LIVE, Home, Reports, Market chart par koi asar nahi. Koi order Kotak ko nahi jata.</p>
       <div class="grid2">
         <button id="labOnBtn" class="btn btn-green" onclick="labToggleOn()">▶ Lab chalu karo</button>
         <button class="btn btn-dark" onclick="labReset()">🧹 Lab reset</button>
@@ -622,38 +629,54 @@
 
     <div class="card">
       <div class="card-title"><span>📡 GIFT NIFTY (asli chaal)</span><span id="labGiftBadge" class="badge badge-a">--</span></div>
-      <div style="display:flex; justify-content:space-between; align-items:baseline;"><b id="labGift" style="font-size:22px;">--</b><span id="labSig" class="badge badge-b">--</span></div>
-      <div id="labSigTxt" class="muted" style="font-size:11px; margin:4px 0 8px;">--</div>
+      <div style="display:flex; justify-content:space-between; align-items:baseline;"><b id="labGift" style="font-size:22px;">--</b><span id="labClock" class="badge badge-b">--</span></div>
+      <div id="labGiftTxt" class="muted" style="font-size:11px; margin:4px 0 8px;">--</div>
       <div id="labChart" style="height:220px; border-radius:10px; overflow:hidden; background:#090d16;"></div>
     </div>
 
     <div class="card">
-      <div class="card-title"><span>🤖 Lab ke Auto System</span></div>
-      <div class="ag-row"><div class="ag-t"><b>🤖 Trade lena</b><small>AUTO = Lab Agent GIFT ka signal dekh kar khud CALL/PUT le · MANUAL = sirf aap neeche button se lein. Manual button dono me khule</small></div><label class="sw"><input id="labAutoEntry" type="checkbox" onchange="labSaveSw(this,'auto_entry')"><span></span></label></div>
-      <div class="ag-row"><div class="ag-t"><b>🛡️ Risk (SL, Target, gap…)</b><small>AUTO = GIFT ki chaal (TREND/MIXED/RANGE) se khud · MANUAL = neeche aapki value. Max Loss aapki seema — Agent sirf kam kare</small></div><label class="sw"><input id="labRiskAuto" type="checkbox" onchange="labSaveSw(this,'risk_auto')"><span></span></label></div>
-      <div class="ag-row"><div class="ag-t"><b>📈 Pyramid</b><small>+10% munafa, TREND, signal saath aur pakka munafa naye lot ke SL se zyada → 1 lot aur</small></div><label class="sw"><input id="labPyr" type="checkbox" onchange="labSaveSw(this,'pyramid_on')"><span></span></label></div>
-      <div class="ag-row"><div class="ag-t"><b>🧠 Smart exit</b><small>Signal ulta: munafe me 80% pakka, nuksaan me SL paas · 20 min nuksaan + TREND nahi = SL paas</small></div><label class="sw"><input id="labSmart" type="checkbox" onchange="labSaveSw(this,'smart_exit_on')"><span></span></label></div>
-      <div id="labRiskNow" class="muted" style="font-size:11px; margin-top:6px;">--</div>
+      <div class="card-title"><span>🧠 Asli system ka faisla (GIFT par)</span><span id="labDec" class="badge badge-a">--</span></div>
+      <div id="labBrain" style="font-size:12px; line-height:1.5;">--</div>
     </div>
 
-    <div class="card">
-      <div class="card-title"><span>✍️ Lab Risk (MANUAL value)</span><span id="labRiskSrc" class="badge badge-g">AUTO</span></div>
-      <div class="grid2">
-        <div><label class="muted" style="font-size:11px;">SL %</label><input id="labSl" type="number" step="0.5" class="lab-r"></div>
-        <div><label class="muted" style="font-size:11px;">Target %</label><input id="labTgt" type="number" step="0.5" class="lab-r"></div>
-        <div><label class="muted" style="font-size:11px;">Ek saath trade</label><input id="labMax" type="number" step="1" class="lab-r"></div>
-        <div><label class="muted" style="font-size:11px;">Gap (min)</label><input id="labCool" type="number" step="1" class="lab-r"></div>
-        <div><label class="muted" style="font-size:11px;">Signal kam se kam %</label><input id="labConf" type="number" step="5" class="lab-r"></div>
-        <div><label class="muted" style="font-size:11px;">Lot</label><input id="labLots" type="number" step="1"></div>
-        <div><label class="muted" style="font-size:11px;">Max Loss ₹ (din)</label><input id="labMaxLoss" type="number" step="500"></div>
-        <div style="display:flex; align-items:flex-end;"><button class="btn btn-blue" style="width:100%;" onclick="labSaveRisk()">💾 Save</button></div>
+    <div class="card" style="border-left:4px solid #7c3aed;">
+      <div class="card-title"><span>🌙 Lab ki APNI setting</span><span id="labAgent" class="badge badge-g">--</span></div>
+      <p class="muted" style="font-size:11px; margin:0 0 6px;">Ye sirf Lab ki setting hai — yahan badlo to <b>asli PAPER/LIVE par koi asar nahi</b>, aur asli Risk tab badlo to Lab nahi badlega. Niyam (code) dono me ek hi. <span id="labCfgFrom"></span></p>
+      <div class="ag-row"><div class="ag-t"><b>🛡️ Lab Risk Agent</b><small>AUTO = Agent bazaar dekh kar SL, Target, Trail, gap, cooling, ek saath trade, aakhri entry khud tay kare (box band) · MANUAL = aapki value</small></div><label class="sw"><input id="lcRA" type="checkbox" onchange="labCfgSw(this,'risk_agent_on')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🧠 Lab Strategy</b><small>Smart AUTO = bazaar dekh kar khud chune · ya koi ek</small></div><select id="lcStrat" onchange="labCfgSave({strategy_mode:this.value})" style="max-width:150px;"></select></div>
+      <div class="ag-row"><div class="ag-t"><b>📈 Pyramid</b><small>Munafe wale trade me 1 lot aur (asli niyam)</small></div><label class="sw"><input id="lcPyr" type="checkbox" onchange="labCfgSw(this,'pyramid_on')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🧠 Smart exit</b><small>Signal ulta / ruka trade par jaldi bahar</small></div><label class="sw"><input id="lcSx" type="checkbox" onchange="labCfgSw(this,'smart_exit_on')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🔒 No-Loss + Profit Lock</b><small>+5% par No-Loss, 8/15% par munafa pakka</small></div><label class="sw"><input id="lcBe" type="checkbox" onchange="labCfgSw(this,'breakeven_lock')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🔬 Backtest Agent</b><small>Haal me haari strategy band</small></div><label class="sw"><input id="lcBt" type="checkbox" onchange="labCfgSw(this,'bt_agent_on')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>💰 Capital ke hisaab se strike</b><small>ATM mehnga ho to 1-2 strike OTM</small></div><label class="sw"><input id="lcBud" type="checkbox" onchange="labCfgSw(this,'budget_strike')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>💰 Munafa bachao</b><small>Paltav-Exit + din ka munafa guard (asli niyam)</small></div><label class="sw"><input id="lcPg" type="checkbox" onchange="labCfgSw(this,'profit_guard_on')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🧪 Static signal test (sirf Lab)</b><small>10:30 ke baad Asia / FII / Max Pain tabhi gine jab bhav (EMA/Momentum) bhi saath ho — asli me lagane se pehle yahan jaanch</small></div><label class="sw"><input id="lcSg" type="checkbox" onchange="labCfgSw(this,'static_guard')"><span></span></label></div>
+      <div class="grid2 lab-cfg" style="margin-top:8px; grid-template-columns:minmax(0,1fr) minmax(0,1fr);">
+        <div><label class="muted" style="font-size:11px;">SL %</label><input id="lc_stop_loss_pct" type="number" step="0.5"></div>
+        <div><label class="muted" style="font-size:11px;">Target %</label><input id="lc_target_pct" type="number" step="0.5"></div>
+        <div><label class="muted" style="font-size:11px;">Trailing %</label><input id="lc_trailing_sl_pct" type="number" step="0.5"></div>
+        <div><label class="muted" style="font-size:11px;">Gap (min)</label><input id="lc_reentry_gap_min" type="number" step="1"></div>
+        <div><label class="muted" style="font-size:11px;">Kitni haar par rok</label><input id="lc_cool_losses" type="number" step="1"></div>
+        <div><label class="muted" style="font-size:11px;">Rok (min)</label><input id="lc_cool_minutes" type="number" step="5"></div>
+        <div><label class="muted" style="font-size:11px;">Ek saath trade</label><input id="lc_max_open_positions" type="number" step="1"></div>
+        <div><label class="muted" style="font-size:11px;">Aakhri entry (Lab ghadi)</label><input id="lc_last_entry" type="text" placeholder="14:45"></div>
+        <div><label class="muted" style="font-size:11px;">Max Loss ₹ (Lab din)</label><input id="lc_daily_max_loss" type="number" step="100"></div>
+        <div><label class="muted" style="font-size:11px;">Profit Target ₹</label><input id="lc_daily_profit_target" type="number" step="100"></div>
+        <div><label class="muted" style="font-size:11px;">Capital ₹</label><input id="lc_daily_capital" type="number" step="500"></div>
+        <div><label class="muted" style="font-size:11px;">Pehli entry (Lab ghadi)</label><input id="lc_first_entry" type="text" placeholder="09:45"></div>
+        <div><label class="muted" style="font-size:11px;">1 trade max risk (% Max Loss)</label><input id="lc_trade_risk_pct" type="number" step="5"></div>
+        <div><label class="muted" style="font-size:11px;">Munafa % wapas = band</label><input id="lc_day_giveback_pct" type="number" step="5"></div>
+        <div style="display:flex; align-items:flex-end;"><button class="btn btn-blue" style="width:100%;" onclick="labCfgSaveBoxes()">💾 Lab save</button></div>
       </div>
-      <div id="labRiskMsg" class="muted" style="font-size:11px; margin-top:6px;"></div>
+      <div id="labEff" class="muted" style="font-size:11px; line-height:1.5; margin-top:8px;">--</div>
+      <div id="labState" class="muted" style="font-size:11px; margin-top:6px;">--</div>
+      <button class="btn btn-dark btn-sm" style="width:100%; margin-top:8px;" onclick="labCfgCopy()">📋 Asli setting Lab me copy karo (sirf asli → Lab)</button>
     </div>
 
     <div class="card">
-      <div class="card-title"><span>👆 Lab me khud trade</span><span id="labCool2" class="badge badge-b">--</span></div>
-      <div class="grid2">
+      <div class="card-title"><span>🤖 Lab me trade</span></div>
+      <div class="ag-row"><div class="ag-t"><b>🤖 Trade lena</b><small>AUTO = asli Auto engine ki tarah Lab khud trade le (ARM jaisa) · MANUAL = sirf aap neeche button se. Button dono me khule</small></div><label class="sw"><input id="labAutoEntry" type="checkbox" onchange="labSaveSw(this,'auto_entry')"><span></span></label></div>
+      <div class="grid2" style="margin-top:8px;">
         <button class="btn btn-green" onclick="labTrade('CALL')">🟢 CALL lo</button>
         <button class="btn btn-red" onclick="labTrade('PUT')">🔴 PUT lo</button>
       </div>
@@ -661,7 +684,7 @@
     </div>
 
     <div class="grid2">
-      <div class="card"><div class="muted" style="font-size:12px;">Lab — aaj</div><b id="labPnlDay" style="font-size:20px;">--</b><div id="labPnlOpen" class="muted" style="font-size:11px;">--</div></div>
+      <div class="card"><div class="muted" style="font-size:12px;">Lab — is din</div><b id="labPnlDay" style="font-size:20px;">--</b><div id="labPnlOpen" class="muted" style="font-size:11px;">--</div></div>
       <div class="card"><div class="muted" style="font-size:12px;">Lab — kul</div><b id="labPnlTot" style="font-size:20px;">--</b><div id="labWin" class="muted" style="font-size:11px;">--</div></div>
     </div>
 
@@ -684,7 +707,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v3.9.8</span>
+        <span id="verBadge" class="badge badge-g">v4.0.0</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -707,7 +730,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v3.9.8</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v4.0.0</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -864,7 +887,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v3.9.8";
+const APP_VERSION = "v4.0.0";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "lab", "tools", "profile", "risk", "demat"];
@@ -2185,6 +2208,12 @@ async function refreshStatus() {
     setText("lossVal", er.agent && er.max_loss < er.max_loss_user
       ? `Max Loss: ₹${money(er.max_loss)} 🛡️ (seema ₹${money(er.max_loss_user)})`
       : "Max Loss: ₹" + money(s.daily_max_loss));
+    const gd = d.guard || {};
+    setHtmlIfChanged("guardTxt", gd.day_lock ? `<span class="pos-red">🔐 Aaj Auto band: ${esc(gd.day_lock)}</span>`
+      : `🛡️ Agla trade max risk ₹${money(Math.max(0, gd.room || 0))}` + (gd.on && gd.day_peak >= 1000 ? ` · 💰 din ka top ₹${money(gd.day_peak)} (${gd.giveback}% wapas = band)` : ""));
+    if ($("daStat")) setHtmlIfChanged("daStat", Object.keys(gd.data_stats || {}).length ? Object.entries(gd.data_stats).map(([k, v]) =>
+      `<span class="${(gd.data_blocks || {})[k] ? "pos-red" : (v.net >= 0 ? "pos-green" : "")}">${k}: ${v.n} trade, jeet ${v.win}%, ₹${money(v.net)}${(gd.data_blocks || {})[k] ? " ⛔ band" : ""}</span>`).join(" · ")
+      : "Abhi data nahi (Auto trade hone par banega)");
     if (d.effective_risk) setText("effRiskBadge", `${d.effective_risk.agent ? "🛡️ " : ""}SL: ${d.effective_risk.sl}% | TGT: ${d.effective_risk.tgt}%`);
     renderRiskAgent(d);
     const fu = d.funds || {};
@@ -2228,6 +2257,9 @@ async function refreshStatus() {
       $("setExpCut").value = /^\d{2}:\d{2}$/.test(s.expiry_cutoff || "") ? s.expiry_cutoff : "14:00";
       $("setLastEntry").value = /^\d{2}:\d{2}$/.test(s.last_entry || "") ? s.last_entry : "14:45";
       $("setRangeEx").value = s.range_exhaust_pct ?? 85;
+      $("setFirstEntry").value = /^\d{2}:\d{2}$/.test(s.first_entry || "") ? s.first_entry : "09:45";
+      $("setTradeRisk").value = s.trade_risk_pct ?? 50;
+      $("setGiveback").value = s.day_giveback_pct ?? 40;
       $("setMaxSlip").value = s.max_slip_pct ?? 3;
       $("setSpread").value = s.max_spread_pct || 3;
       $("setCoolN").value = s.cool_losses || 2;
@@ -2249,6 +2281,8 @@ async function refreshStatus() {
       $("setLiveAuto").checked = s.live_cap_auto !== false;
       $("setPyr").checked = s.pyramid_on !== false;
       $("setSmartExit").checked = s.smart_exit_on !== false;
+      $("setProfitGuard").checked = s.profit_guard_on !== false;
+      $("setDataAgent").checked = s.data_agent_on !== false;
       $("setSmartAuto").checked = s.strategy_mode === "AUTO";
       $("setBtAuto").checked = s.bt_agent_on !== false;
       $("setMasterAuto").checked = s.master_auto_on !== false;
@@ -2289,7 +2323,7 @@ async function panicExit() {
 async function exitPos(id) { const r = await api("/api/engine/exit-pos", "POST", { id }); if (!r.ok) alert(r.data.error || "Exit fail hua — broker app me check karein!"); refreshStatus(); }
 async function resetDay() {
   if (Date.now() < suppressClickUntil) return;
-  if (!confirm("Aaj ka P&L aur trade history clear karein?")) return;
+  if (!confirm("Aaj ka P&L aur trade history clear karein? (Sirf market band hone par chalega — Target/Kill-Switch ki suraksha ke liye)")) return;
   const r = await api("/api/engine/reset", "POST");
   if (!r.ok) alert(r.data.error || "Reset nahi hua");
   refreshStatus();
@@ -2308,8 +2342,8 @@ async function setModeSecure(next) {
 }
 async function toggleMode() { await setModeSecure(currentMode === "LIVE" ? "PAPER" : "LIVE"); riskLoaded = false; refreshStatus(); }
 const TOGGLE_KEYS = { setAiRisk: "ai_dynamic_risk", setAnalyst: "analyst_mode", setRealPaper: "paper_real_price", set247: "allow_24x7", setNews: "news_guard", setBe: "breakeven_lock",
-  setRiskAgent: "risk_agent_on", setBudget: "budget_strike", setLiveAuto: "live_cap_auto", setPyr: "pyramid_on", setSmartExit: "smart_exit_on", setMasterAuto: "master_auto_on", setMasterApply: "master_auto_apply" };
-const AG_IDS = ["setRiskAgent", "setLiveAuto", "setPyr", "setSmartExit", "setBudget", "setSmartAuto", "setAnalyst", "setBtAuto", "setAiRisk", "setNews", "setBe", "setMasterAuto", "setMasterApply", "setAuditor"];
+  setRiskAgent: "risk_agent_on", setBudget: "budget_strike", setLiveAuto: "live_cap_auto", setPyr: "pyramid_on", setSmartExit: "smart_exit_on", setProfitGuard: "profit_guard_on", setDataAgent: "data_agent_on", setMasterAuto: "master_auto_on", setMasterApply: "master_auto_apply" };
+const AG_IDS = ["setRiskAgent", "setLiveAuto", "setPyr", "setSmartExit", "setProfitGuard", "setDataAgent", "setBudget", "setSmartAuto", "setAnalyst", "setBtAuto", "setAiRisk", "setNews", "setBe", "setMasterAuto", "setMasterApply", "setAuditor"];
 const RA_MAP = { setSl: "stop_loss_pct", setTgtPct: "target_pct", setTsl: "trailing_sl_pct", setMaxPos: "max_open_positions",
   setRangeEx: "range_exhaust_pct", setCoolN: "cool_losses", setCoolM: "cool_minutes", setGap: "reentry_gap_min",
   setLastEntry: "last_entry", setExpCut: "expiry_cutoff", setSpread: "max_spread_pct", setMaxSlip: "max_slip_pct",
@@ -2431,6 +2465,9 @@ async function saveRisk() {
     expiry_cutoff: $("setExpCut").value || "14:00",
     last_entry: $("setLastEntry").value || "14:45",
     range_exhaust_pct: $("setRangeEx").value === "" ? 85 : Number($("setRangeEx").value),
+    first_entry: $("setFirstEntry").value || "09:45",
+    trade_risk_pct: Number($("setTradeRisk").value) || 50,
+    day_giveback_pct: Number($("setGiveback").value) || 40,
     max_slip_pct: Number($("setMaxSlip").value) || 3,
     max_spread_pct: Number($("setSpread").value) || 3,
     cool_losses: Number($("setCoolN").value) || 2,
@@ -2644,9 +2681,10 @@ addCopyButtons();
 setupSwipeNavigation();
 initAuth();
 
-// ================= 🌙 GIFT 24×7 Paper Lab (apna alag API /api/lab — Home/PAPER/LIVE se koi lena-dena nahi)
+// ================= 🌙 GIFT 24×7 Lab — asli system ki nakal (apna alag API /api/lab — Home/PAPER/LIVE se koi lena-dena nahi)
 let labChartObj = null, labSeries = null, labData = null, labCandleAt = 0, labBusy = false;
 const LAB_TIER = { BE: "🔒 No-Loss", K50: "💰 50% pakka", K60: "💰 60% pakka", K70: "💰 70% pakka", K75: "💰 75% pakka", SX: "🧠 Smart 80%", SXL: "🧠 Jaldi exit", STALE: "🧠 Ruka trade", RUN: "🚀 Profit Run" };
+const LAB_VOTE = { pcr: "PCR", oi_chg: "OI", max_pain: "Max Pain", sr_zone: "S/R", ema: "EMA", rsi: "RSI", fii: "FII", news: "News", momentum: "Momentum", heavy: "Heavy", orb: "ORB", breadth: "A/D", sector: "Sector", mtf: "15m+1h", asia: "Asia" };
 async function loadLab() {
   if (labBusy) return; labBusy = true;
   try {
@@ -2667,51 +2705,69 @@ function drawLabChart(d) {
   }
   const IST = 19800;
   const c = (d.candles || []).map(x => ({ ...x, time: x.time + IST }));
-  if (!c.length) { el.title = "GIFT ka data jama ho raha hai"; return; }
+  if (!c.length) return;
   labSeries.setData(c);
   const t0 = c[0].time, mk = [];
-  (d.pos || []).forEach(p => { const t = Math.floor(p.open_ts / 60) * 60 + IST; if (t >= t0) mk.push({ time: t, position: p.side === "CALL" ? "belowBar" : "aboveBar", color: p.side === "CALL" ? "#10b981" : "#ef4444", shape: p.side === "CALL" ? "arrowUp" : "arrowDown", text: p.parent ? "+1" : p.side }); });
+  (d.pos || []).forEach(p => { const t = Math.floor(p.open_ts / 60) * 60 + IST; if (t >= t0) mk.push({ time: t, position: p.side === "CALL" ? "belowBar" : "aboveBar", color: p.side === "CALL" ? "#10b981" : "#ef4444", shape: p.side === "CALL" ? "arrowUp" : "arrowDown", text: p.pyr_parent ? "+1" : p.side }); });
   (d.closed || []).forEach(p => { const t = Math.floor(p.exit_ts / 60) * 60 + IST; if (t >= t0) mk.push({ time: t, position: "inBar", color: p.pnl >= 0 ? "#22c55e" : "#f97316", shape: "circle", text: (p.pnl >= 0 ? "+" : "") + Math.round(p.pnl) }); });
   mk.sort((a, b) => a.time - b.time);
   try { labSeries.setMarkers(mk); } catch (e) {}
 }
 function renderLab(d) {
-  const s = d.set || {}, g = d.gift || {}, sg = d.sig || {}, rk = d.risk || {}, pn = d.pnl || {};
+  const s = d.set || {}, g = d.gift || {}, br = d.brain || {}, e = d.eff || {}, pn = d.pnl || {}, ck = d.clock || {};
   $("labOnBadge").textContent = s.on ? "CHALU" : "BAND"; $("labOnBadge").className = "badge " + (s.on ? "badge-g" : "badge-r");
   $("labOnBtn").textContent = s.on ? "⏸ Lab band karo" : "▶ Lab chalu karo"; $("labOnBtn").className = "btn " + (s.on ? "btn-red" : "btn-green");
   $("labGift").textContent = g.ltp ? Number(g.ltp).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "--";
   const fresh = g.ltp && g.age !== null && g.age < 90;
-  $("labGiftBadge").textContent = !fresh ? "Bhav nahi (" + (g.msg || "--") + ")" : (g.moving ? "LIVE • " + g.age + "s" : "Ruka (session band?)");
+  $("labGiftBadge").textContent = !fresh ? "Bhav nahi (" + (g.msg || "--") + ")" : (g.moving ? "LIVE • " + g.age + "s" : "Ruka (session band)");
   $("labGiftBadge").className = "badge " + (!fresh ? "badge-r" : (g.moving ? "badge-g" : "badge-a"));
-  $("labSig").textContent = sg.dir === "BULL" ? "🟢 BULL " + sg.conf + "%" : sg.dir === "BEAR" ? "🔴 BEAR " + sg.conf + "%" : "⏸ WAIT";
-  $("labSig").className = "badge " + (sg.dir === "BULL" ? "badge-g" : sg.dir === "BEAR" ? "badge-r" : "badge-a");
-  $("labSigTxt").textContent = sg.note || `5 min: ${sg.m5 >= 0 ? "+" : ""}${sg.m5}% • 15 min: ${sg.m15 >= 0 ? "+" : ""}${sg.m15}% • 30 min daayra: ${sg.rng30}% • ${sg.regime}${sg.trend ? " (TREND)" : ""}`;
-  if (document.activeElement && document.activeElement.closest && document.activeElement.closest("#tab-lab .grid2 input")) {} else {
-    $("labAutoEntry").checked = !!s.auto_entry; $("labRiskAuto").checked = !!s.risk_auto; $("labPyr").checked = !!s.pyramid_on; $("labSmart").checked = !!s.smart_exit_on;
-    $("labSl").value = s.sl_pct; $("labTgt").value = s.target_pct; $("labMax").value = s.max_open; $("labCool").value = s.cool_min;
-    $("labConf").value = s.min_conf; $("labLots").value = s.lots; $("labMaxLoss").value = s.max_loss;
-  }
-  document.querySelectorAll("#tab-lab .lab-r").forEach(i => { i.disabled = !!s.risk_auto; i.style.opacity = s.risk_auto ? 0.5 : 1; });
-  $("labRiskSrc").textContent = s.risk_auto ? "AUTO (box band)" : "MANUAL"; $("labRiskSrc").className = "badge " + (s.risk_auto ? "badge-g" : "badge-a");
-  $("labRiskNow").innerHTML = `<b>Abhi chal raha (${rk.src}${rk.regime ? " • " + rk.regime : ""}):</b> SL ${rk.sl_pct}% • Target ${rk.target_pct}% • Ek saath ${rk.max_open} • Gap ${rk.cool_min} min • Signal ≥${rk.min_conf}% • Max Loss ₹${rk.max_loss}` +
-    (d.halt ? ' <span class="pos-red">• 🛑 Aaj Max Loss poori — AUTO band</span>' : "") + (!s.on ? ' <span class="pos-red">• Lab BAND — AUTO trade nahi lega</span>' : "");
-  $("labCool2").textContent = d.cool_left > 0 ? "Gap: " + Math.ceil(d.cool_left / 60) + " min" : "Taiyar";
-  const col = v => (v >= 0 ? "pos-green" : "pos-red");
+  $("labClock").textContent = ck.live && ck.hm ? "🕘 Lab ghadi " + ck.hm : "🕘 Session band";
+  $("labGiftTxt").textContent = `NIFTY barabar: ${g.spot ? money(g.spot) : "--"} (GIFT − farq ${g.basis !== null && g.basis !== undefined ? money(g.basis) : "--"}) • GIFT session shuru = Lab ghadi 9:15, har 6h15m par naya Lab din`;
+  const dir = br.dir || "--";
+  $("labDec").textContent = dir === "BULL" ? "🟢 BULL " + br.conf + "%" : dir === "BEAR" ? "🔴 BEAR " + br.conf + "%" : "⏸ " + dir;
+  $("labDec").className = "badge " + (dir === "BULL" ? "badge-g" : dir === "BEAR" ? "badge-r" : "badge-a");
+  const v = br.votes || {}, t = br.tech || {};
+  const chips = Object.keys(v).map(k => `<span class="badge ${v[k] > 0 ? "badge-g" : v[k] < 0 ? "badge-r" : "badge-b"}" style="margin:2px 2px 0 0; display:inline-block;">${LAB_VOTE[k] || k} ${v[k] > 0 ? "▲" : v[k] < 0 ? "▼" : "•"}</span>`).join("");
+  $("labBrain").innerHTML = `<b>Super Analyst:</b> ${esc(br.why || "--")}<br>${chips || '<span class="muted">signal jama ho rahe</span>'}<br>` +
+    `<b>Smart AUTO:</b> bazaar <b>${esc(br.regime || "--")}</b> → ${esc(br.strategy || "--")} <span class="muted">(${esc(br.swhy || "")})</span><br>` +
+    `<span class="muted">EMA9 ${t.ema9 || "--"} / EMA21 ${t.ema21 || "--"} • RSI ${t.rsi ?? "--"} • ORB ${t.orl ? t.orl + "–" + t.orh : "--"} • din ${br.chg !== undefined && br.chg !== null ? (br.chg >= 0 ? "+" : "") + br.chg + "%" : "--"}</span>` +
+    `<br><span class="muted" style="font-size:10px;">Raat me OI/PCR/Max Pain pichhle market band ka; Heavyweights, A/D, Sector GIFT par nahi milte — inke vote chhode.</span>`;
+  const c = d.cfg || {}, ak = d.agent_keys || [];
+  $("labAgent").textContent = c.risk_agent_on !== false ? "🛡️ Agent AUTO" : "✍️ MANUAL"; $("labAgent").className = "badge " + (c.risk_agent_on !== false ? "badge-g" : "badge-a");
+  setText("labCfgFrom", d.cfg_copied ? "(Asli se copy: " + d.cfg_copied + ")" : "");
+  const sel = $("lcStrat");
+  if (sel && !sel.options.length) sel.innerHTML = Object.keys(d.strategies || {}).map(k => `<option value="${k}">${esc((d.strategies[k] || k).split(" (")[0].split(" —")[0])}</option>`).join("");
+  if (document.activeElement !== sel) sel.value = c.strategy_mode || "ANALYST";
+  [["lcRA", "risk_agent_on"], ["lcPyr", "pyramid_on"], ["lcSx", "smart_exit_on"], ["lcBe", "breakeven_lock"], ["lcBt", "bt_agent_on"], ["lcBud", "budget_strike"], ["lcPg", "profit_guard_on"], ["lcSg", "static_guard"]].forEach(([id, k]) => { $(id).checked = c[k] !== false; });
+  LAB_BOX.forEach(k => { const el = $("lc_" + k); if (!el) return; const locked = c.risk_agent_on !== false && ak.includes(k);
+    el.disabled = locked; el.style.opacity = locked ? 0.55 : 1;
+    if (document.activeElement !== el) el.value = locked && e[k] !== undefined && e[k] !== null ? e[k] : (c[k] ?? ""); });
+  $("labEff").innerHTML = `<b>Abhi Lab me chal raha${d.agent ? " (Agent ke baad)" : ""}:</b> ${esc(e.strategy_mode || "ANALYST")} • SL ${e.stop_loss_pct}% • Target ${e.target_pct}% • Trail ${e.trailing_sl_pct}% • Gap ${e.reentry_gap_min} min • ${e.cool_losses} haar → ${e.cool_minutes} min rok • Ek saath ${e.max_open_positions} • Aakhri entry ${e.last_entry} • Max Loss ${inr(e.daily_max_loss)} • Target ${inr(e.daily_profit_target)}` +
+    (br.rwhy && br.rwhy.length ? `<br>Kyon: ${esc(br.rwhy.join("; "))}` : "");
+  const st = [];
+  if (!s.on) st.push("Lab BAND — AUTO trade nahi");
+  else if (!s.auto_entry) st.push("Trade MANUAL — Lab khud trade nahi lega");
+  if (d.halt) st.push("🛑 Is Lab din ka Max Loss / Target poora — AUTO band");
+  if (d.cool_left > 0) st.push("🧊 Cooling-off " + Math.ceil(d.cool_left / 60) + " min");
+  if (d.gap_left > 0) st.push("⏳ Gap " + Math.ceil(d.gap_left / 60) + " min");
+  $("labState").innerHTML = st.length ? st.map(x => `<span class="pos-red">${x}</span>`).join(" • ") : "✅ Lab AUTO taiyar";
+  $("labAutoEntry").checked = !!s.auto_entry;
+  const col = x => (x >= 0 ? "pos-green" : "pos-red");
   $("labPnlDay").textContent = inr(pn.day); $("labPnlDay").className = col(pn.day);
   $("labPnlOpen").textContent = "Khule trade: " + inr(pn.open);
   $("labPnlTot").textContent = inr(pn.total); $("labPnlTot").className = col(pn.total);
   $("labWin").textContent = `Jeet ${pn.wins} • Haar ${pn.losses}${pn.rate !== null ? " • " + pn.rate + "%" : ""}`;
   const pos = d.pos || [];
   $("labOpenN").textContent = pos.length;
-  setHtmlIfChanged("labOpen", pos.length ? pos.map(p => `<div class="row-item" style="cursor:default;"><div style="font-size:12px;">
-      <b>${esc(p.sym)}</b> x${p.qty} <span class="badge ${p.side === "CALL" ? "badge-g" : "badge-r"}">${p.side}</span> <span class="badge badge-b">${p.src === "AUTO" ? "🤖 AUTO" : "👆 MANUAL"}</span>${p.parent ? ' <span class="badge badge-a">📈 +1 lot</span>' : ""}${p.tier && LAB_TIER[p.tier] ? ` <span class="badge badge-a">${LAB_TIER[p.tier]}</span>` : ""}<br>
-      Entry ₹${money(p.entry)} | LTP ₹${money(p.ltp)} | ${p.open_time}<br>SL ₹${money(p.sl)} | Tgt ₹${money(p.target)}<br><span class="muted">${esc(p.why)}</span></div>
-      <div style="text-align:right;"><b class="${col(p.pnl)}">${inr(p.pnl)}</b><br><span class="${col(p.pnl_pct)}" style="font-size:11px;">${p.pnl_pct >= 0 ? "+" : ""}${p.pnl_pct}%</span><br>
-      <button class="btn btn-red btn-sm" style="margin-top:4px;" onclick="labExit('${esc(p.id)}')">Exit</button></div></div>`).join("") : "Koi trade khula nahi.");
+  setHtmlIfChanged("labOpen", pos.length ? pos.map(p => { const pct = (p.ltp - p.entry_price) / p.entry_price * 100; return `<div class="row-item" style="cursor:default;"><div style="font-size:12px;">
+      <b>${esc(p.symbol)}</b> x${p.qty} <span class="badge ${p.side === "CALL" ? "badge-g" : "badge-r"}">${p.side}</span> <span class="badge badge-b">${p.strategy === "Manual Order" ? "👆 MANUAL" : "🤖 " + esc(p.strategy)}</span>${p.pyr_parent ? ' <span class="badge badge-a">📈 +1 lot</span>' : ""}${p.lock_tier && LAB_TIER[p.lock_tier] ? ` <span class="badge badge-a">${LAB_TIER[p.lock_tier]}</span>` : ""}<br>
+      Entry ₹${money(p.entry_price)} | LTP ₹${money(p.ltp)} | ${p.entry_time} (Lab ${esc(p.vhm || "--")})<br>SL ₹${money(p.sl_price)} | Tgt ₹${money(p.target_price)}<br><span class="muted">${esc(p.why)}</span></div>
+      <div style="text-align:right;"><b class="${col(p.pnl)}">${inr(p.pnl)}</b><br><span class="${col(pct)}" style="font-size:11px;">${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%</span><br>
+      <button class="btn btn-red btn-sm" style="margin-top:4px;" onclick="labExit('${esc(p.id)}')">Exit</button></div></div>`; }).join("") : "Koi trade khula nahi.");
   const cl = d.closed || [];
   $("labClosedN").textContent = cl.length;
-  setHtmlIfChanged("labClosed", cl.length ? cl.map(p => `<div class="row-item" style="cursor:default;"><div style="font-size:12px;"><b>${esc(p.sym)}</b> x${p.qty} <span class="badge ${p.side === "CALL" ? "badge-g" : "badge-r"}">${p.side}</span> ${p.src === "AUTO" ? "🤖" : "👆"}${p.pyr ? " 📈" : ""}<br>
-      ₹${money(p.entry)} → ₹${money(p.exit)} • ${p.open_time}–${p.exit_time}<br><span class="muted">${esc(p.reason)} • kharcha ₹${money(p.charges)}</span></div>
+  setHtmlIfChanged("labClosed", cl.length ? cl.map(p => `<div class="row-item" style="cursor:default;"><div style="font-size:12px;"><b>${esc(p.sym)}</b> x${p.qty} <span class="badge ${p.side === "CALL" ? "badge-g" : "badge-r"}">${p.side}</span> ${p.strategy === "Manual Order" ? "👆" : "🤖"}${p.pyr ? " 📈" : ""}<br>
+      ₹${money(p.entry)} → ₹${money(p.exit)} • ${p.open_time}–${p.exit_time} <span class="muted">(Lab ${esc(p.vhm || "--")})</span><br><span class="muted">${esc(p.reason)} • kharcha ₹${money(p.charges)}</span></div>
       <b class="${col(p.pnl)}">${inr(p.pnl)}</b></div>`).join("") : "Abhi koi nahi.");
   setHtmlIfChanged("labLog", (d.logs || []).map(l => `<div class="${l.l === "SUCCESS" ? "pos-green" : (l.l === "ERROR" || l.l === "WARN") ? "pos-red" : ""}">[${l.t}] ${esc(l.m)}</div>`).join("") || "--");
 }
@@ -2723,16 +2779,18 @@ async function labPost(url, body) {
 }
 function labToggleOn() { if (labData) labPost("/api/lab/settings", { on: !labData.set.on }).then(ok => ok && showToast(labData.set.on ? "🌙 Lab chalu" : "Lab band")); }
 async function labSaveSw(el, key) { const ok = await labPost("/api/lab/settings", { [key]: el.checked }); if (!ok) el.checked = !el.checked; else showToast("✅ Save: " + (el.checked ? "AUTO" : "MANUAL")); }
-async function labSaveRisk() {
-  const b = { lots: $("labLots").value, max_loss: $("labMaxLoss").value };
-  if (labData && !labData.set.risk_auto) Object.assign(b, { sl_pct: $("labSl").value, target_pct: $("labTgt").value, max_open: $("labMax").value, cool_min: $("labCool").value, min_conf: $("labConf").value });
-  const ok = await labPost("/api/lab/settings", b);
-  setText("labRiskMsg", ok ? "✅ Save ho gaya" : "❌ Save nahi hua");
+const LAB_BOX = ["stop_loss_pct", "target_pct", "trailing_sl_pct", "reentry_gap_min", "cool_losses", "cool_minutes", "max_open_positions", "last_entry", "daily_max_loss", "daily_profit_target", "daily_capital", "first_entry", "trade_risk_pct", "day_giveback_pct"];
+async function labCfgSave(body) { const ok = await labPost("/api/lab/cfg", body); if (ok) showToast("🌙 Lab setting save (asli par asar nahi)"); return ok; }
+async function labCfgSw(el, key) { const ok = await labCfgSave({ [key]: el.checked }); if (!ok) el.checked = !el.checked; }
+function labCfgSaveBoxes() {
+  const b = {}, ak = (labData && labData.agent_keys) || [], ra = labData && labData.cfg && labData.cfg.risk_agent_on !== false;
+  LAB_BOX.forEach(k => { const el = $("lc_" + k); if (el && !(ra && ak.includes(k)) && el.value !== "") b[k] = el.value; });
+  labCfgSave(b);
 }
+function labCfgCopy() { if (window.confirm("Asli app ki abhi ki setting Lab me copy karein? Lab ki purani setting badal jayegi. (Asli par koi asar nahi)")) labCfgSave({ copy_real: true }); }
 function labTrade(side) { labPost("/api/lab/trade", { side }).then(ok => ok && showToast("🌙 Lab " + side + " liya")); }
-function labExit(id) { if (id === "ALL" && !confirmLab()) return; labPost("/api/lab/exit", { id }); }
-function confirmLab() { return (labData && (labData.pos || []).length) ? true : (showToast("Lab me koi trade khula nahi"), false); }
-function labReset() { if (window.confirm("Lab ke sab trade aur P&L saaf karein? (Setting waisi rahegi. Asli app par koi asar nahi)")) labPost("/api/lab/reset"); }
+function labExit(id) { if (id === "ALL" && !(labData && (labData.pos || []).length)) { showToast("Lab me koi trade khula nahi"); return; } labPost("/api/lab/exit", { id }); }
+function labReset() { if (window.confirm("Lab ke sab trade aur P&L saaf karein? (GIFT data aur setting waisi rahegi. Asli app par koi asar nahi)")) labPost("/api/lab/reset"); }
 setInterval(() => { if (appVisible && !document.hidden && activeTab === "lab") loadLab(); }, 5000);
 </script>
 </body>
