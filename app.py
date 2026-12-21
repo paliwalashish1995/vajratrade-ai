@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.1.4"
+APP_VERSION = "v4.1.5"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -273,7 +273,9 @@ DEFAULT_SETTINGS = {
     "last_entry": "14:45",
     "first_entry": "09:45",       # 🕘 isse pehle Auto entry nahi (shuru ki uthal-puthal)
     "max_trades_day": 6,
-    "max_lots_auto": 5,           # 🎯 ek Auto trade me max kitne lot (capital + risk-seema me jitne fit, jisme munafa sabse zyada)          # 🔢 din me max kitne Auto trade (kharcha + zyada trading rokna; Pyramid / Manual alag)
+    "max_lots_auto": 5,
+    "day_loss_cap_on": True,      # 🛡️ AUTO = din ki Max Loss capital ke "day_loss_cap_pct"% se zyada nahi (aapki likhi seema upar ki had)
+    "day_loss_cap_pct": 8.0,      # 🛡️ capital ka kitna % = din ka sabse bada nuksaan           # 🎯 ek Auto trade me max kitne lot (capital + risk-seema me jitne fit, jisme munafa sabse zyada)          # 🔢 din me max kitne Auto trade (kharcha + zyada trading rokna; Pyramid / Manual alag)
     "early_entry_auto": True,     # ⚡ jaldi-entry samay se pehli entry tak sirf mazboot + saaf disha wala trade (aadhe risk par)
     "early_from": "09:16",        # ⚡ jaldi entry kab se (9:15 ka pehla minute: option ka bhav/spread sabse kachcha)
     "smart_target_on": True,      # 🚀 target par chaal jaari → target aage (70% pakka); chaal khatam → book. Palatne ke sanket → chhota munafa bhi book. Laut raha bazaar → jaldi-exit ruke
@@ -996,9 +998,10 @@ def _risk_agent_calc(s, regime, hm=None, realized=None, ledger=None):
             capv = min(capv, lc) if capv and lc else (lc or capv)
     except Exception:
         capv = float(s.get("daily_capital", 0) or 0)
-    if capv > 0 and vals["daily_max_loss"] > capv * DAY_LOSS_CAP_PCT / 100.0:
-        vals["daily_max_loss"] = max(100, round(capv * DAY_LOSS_CAP_PCT / 100.0))
-        why.append(f"capital ₹{int(capv)} ka {DAY_LOSS_CAP_PCT:g}% = din ki Max Loss ₹{vals['daily_max_loss']}")
+    dlp = float(s.get("day_loss_cap_pct", DAY_LOSS_CAP_PCT) or DAY_LOSS_CAP_PCT)
+    if s.get("day_loss_cap_on", True) and capv > 0 and vals["daily_max_loss"] > capv * dlp / 100.0:
+        vals["daily_max_loss"] = max(100, round(capv * dlp / 100.0))
+        why.append(f"capital ₹{int(capv)} ka {dlp:g}% = din ki Max Loss ₹{vals['daily_max_loss']}")
     user_pt = abs(float(s.get("daily_profit_target", 1500) or 1500))
     if hm >= "14:00":
         pt_f *= 0.8  # din ke aakhri ghante me jo mila use bachana
@@ -4959,11 +4962,12 @@ _NUM_RULES = {
     "trade_risk_pct": (10, 100),
     "max_trades_day": (1, 30),
     "max_lots_auto": (1, 20),
+    "day_loss_cap_pct": (1, 25),
     "day_giveback_pct": (10, 80),
 }
 _BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode", "bt_agent_on",
               "risk_agent_on", "budget_strike", "master_auto_on", "master_auto_apply", "live_cap_auto",
-              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on", "smart_target_on")
+              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on", "smart_target_on", "day_loss_cap_on")
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -5595,9 +5599,9 @@ LAB_SET_DEF = {"on": False, "auto_entry": True}
 # Lab ki APNI setting (shuru me asli ki copy, phir alag). Lab me badlo — asli par asar nahi; asli badlo — Lab nahi badlega.
 LAB_CFG_NUM = ("daily_capital", "daily_profit_target", "daily_max_loss", "stop_loss_pct", "target_pct", "trailing_sl_pct",
                "max_open_positions", "cool_losses", "cool_minutes", "reentry_gap_min", "range_exhaust_pct", "vix_spike_pct",
-               "trade_risk_pct", "day_giveback_pct", "max_trades_day", "max_lots_auto")
+               "trade_risk_pct", "day_giveback_pct", "max_trades_day", "max_lots_auto", "day_loss_cap_pct")
 LAB_CFG_BOOL = ("risk_agent_on", "analyst_mode", "pyramid_on", "smart_exit_on", "breakeven_lock", "bt_agent_on", "budget_strike", "news_guard",
-                "profit_guard_on", "static_guard", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on", "smart_target_on")
+                "profit_guard_on", "static_guard", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on", "smart_target_on", "day_loss_cap_on")
 LAB_CFG_HM = ("last_entry", "expiry_cutoff", "market_close", "first_entry", "early_from")
 LAB_ONLY_DEF = {"static_guard": True}   # 🧪 sirf Lab ka prayog: 10:30 ke baad Asia/FII/Max Pain tabhi gine jab bhav (EMA/Momentum) bhi saath ho
 LAB_CFG_KEYS = LAB_CFG_NUM + LAB_CFG_BOOL + LAB_CFG_HM + ("strategy_mode",)
