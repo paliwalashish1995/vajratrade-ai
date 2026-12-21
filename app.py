@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.0.0"
+APP_VERSION = "v4.0.1"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -276,6 +276,7 @@ DEFAULT_SETTINGS = {
     "profit_guard_on": True,      # 💰 Munafa bachao: Paltav-Exit + din ka munafa guard
     "day_giveback_pct": 40.0,     # din ke sabse ooche munafe ka kitna % wapas jaane par sab band
     "data_agent_on": True,        # 📊 Data Agent: apne trade data se ghaate wale index roko
+    "trend_guard_on": True,       # 📉 Trend ke khilaaf trade nahi (girte din CALL / chadhte din PUT nahi)
     "range_exhaust_pct": 85,
     "max_slip_pct": 3.0,
     "strategies": {
@@ -2096,6 +2097,14 @@ def pick_analyst_trades(s):
             dec = analyst_decision(sym)
             if dec["dir"] == "WAIT":
                 continue
+            if s.get("trend_guard_on", True):
+                tg = _trend_against(dec["dir"], float(runtime["tick_changes"].get(sym) or 0), (ANALYST["idx"].get(sym) or {}).get("tech"))
+                if tg:
+                    if time.time() - runtime.get("tg_log_" + sym, 0) > 900:
+                        runtime["tg_log_" + sym] = time.time()
+                        add_log(f"📉 Trend guard: {sym} {tg} — Analyst {'TEZI' if dec['dir'] == 'BULL' else 'MANDI'} {dec['conf']}% hote hue bhi "
+                                f"{'CALL' if dec['dir'] == 'BULL' else 'PUT'} nahi (bazaar ke khilaaf daav).", "INFO")
+                    continue
             if strategy == "ANALYST_EMA" and s.get("bt_agent_on", True) and bt_today_off(sym, "ANALYST_EMA"):
                 continue
             if strategy == "ANALYST_EMA":
@@ -3154,6 +3163,22 @@ def _risk_room(s, total_pnl, profit_lock=None):
 
 
 RISK_MIN_SL = 3.0   # risk-seema ke liye SL isse tight nahi (option ki choti halchal me hi kat jayega)
+RISK_SLIP_PCT = 1.0  # SL ke neeche bikne ka andaza (21 Dec: SL 266.2, bika 263.9)
+RISK_CHARGES = 50.0  # ek trade ka andazan kharcha (STT, exchange, GST, stamp)
+TREND_DAY_PCT = 0.4  # index din me itna % gira/chadha + EMA usi taraf = saaf trend
+
+
+def _trend_against(direction, day_chg, tech):
+    """📉 Analyst ki disha din ke saaf trend ke khilaaf? (girte din CALL / chadhte din PUT) — wajah ya None."""
+    t = tech or {}
+    if not (t.get("ema9") and t.get("ema21")):
+        return None
+    ema_dn, ema_up = t["ema9"] < t["ema21"], t["ema9"] > t["ema21"]
+    if direction == "BULL" and day_chg <= -TREND_DAY_PCT and ema_dn:
+        return f"din {round(day_chg, 2)}% gira + EMA neeche"
+    if direction == "BEAR" and day_chg >= TREND_DAY_PCT and ema_up:
+        return f"din +{round(day_chg, 2)}% chadha + EMA upar"
+    return None
 
 
 def _fit_plan(s, symbol, plan, room, inv_open, cap_total, alt_builder):
@@ -3177,10 +3202,10 @@ def _fit_plan(s, symbol, plan, room, inv_open, cap_total, alt_builder):
         if inv_open + inv > cap_total:
             tried.append(f"{sym.split()[1]}: paisa ₹{round(inv_open + inv)} > capital ₹{round(cap_total)}")
             continue
-        risk = (entry - float(pl["sl"])) * q
+        risk = (entry - float(pl["sl"]) + entry * RISK_SLIP_PCT / 100.0) * q + RISK_CHARGES   # slippage + kharcha bhi
         if risk <= room:
             return pl, sym, (note + " · risk-seema ke andar" if note else "")
-        need = room / inv * 100 if inv else 0
+        need = ((room - RISK_CHARGES) / inv * 100 - RISK_SLIP_PCT) if inv else 0
         tried.append(f"{sym.split()[1]}: SL risk ₹{round(risk)} > jagah ₹{round(room)}")
         if need >= RISK_MIN_SL and (best is None or need > best[0] + 0.01):
             best = (need, sym, dict(pl, sl=round(entry * (1 - need / 100.0), 2)), note)
@@ -3466,6 +3491,11 @@ def step_engine_locked():
         break
     if not chosen:
         runtime["last_entry_ts"] = now_ts
+        if skipped and all("pehle se khula" in x for x in skipped):
+            if now_ts - runtime.get("dup_log", 0) > 300:
+                runtime["dup_log"] = now_ts
+                add_log(f"🔁 {skipped[0].split(':')[0]} me usi disha ka trade pehle se khula — dobara entry nahi (dugna risk). Munafe me ho to 📈 Pyramid niyam se hi lot badhega.", "INFO")
+            return
         if now_ts - runtime.get("risk_log", 0) > 300:
             runtime["risk_log"] = now_ts
             add_log(f"🛡️ Koi trade fit nahi hua — {' | '.join(skipped[:3])}. (1 trade ka SL nuksaan ≤ Max Loss ka "
@@ -4517,7 +4547,7 @@ _NUM_RULES = {
 }
 _BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode", "bt_agent_on",
               "risk_agent_on", "budget_strike", "master_auto_on", "master_auto_apply", "live_cap_auto",
-              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on")
+              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on", "trend_guard_on")
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -5151,7 +5181,7 @@ LAB_CFG_NUM = ("daily_capital", "daily_profit_target", "daily_max_loss", "stop_l
                "max_open_positions", "cool_losses", "cool_minutes", "reentry_gap_min", "range_exhaust_pct", "vix_spike_pct",
                "trade_risk_pct", "day_giveback_pct")
 LAB_CFG_BOOL = ("risk_agent_on", "analyst_mode", "pyramid_on", "smart_exit_on", "breakeven_lock", "bt_agent_on", "budget_strike", "news_guard",
-                "profit_guard_on", "static_guard")
+                "profit_guard_on", "static_guard", "trend_guard_on")
 LAB_CFG_HM = ("last_entry", "expiry_cutoff", "market_close", "first_entry")
 LAB_ONLY_DEF = {"static_guard": True}   # 🧪 sirf Lab ka prayog: 10:30 ke baad Asia/FII/Max Pain tabhi gine jab bhav (EMA/Momentum) bhi saath ho
 LAB_CFG_KEYS = LAB_CFG_NUM + LAB_CFG_BOOL + LAB_CFG_HM + ("strategy_mode",)
@@ -5362,6 +5392,10 @@ def _lab_pick(b):
         dec = b["dec"]
         if dec["dir"] == "WAIT":
             return None, f"Super Analyst: WAIT ({dec.get('why', '')})"
+        if eff.get("trend_guard_on", True):
+            tg = _trend_against(dec["dir"], b["chg"], b["tech"])
+            if tg:
+                return None, f"📉 Trend guard: GIFT {tg} — Analyst {dec['dir']} {dec.get('conf', 0)}% ke bawajood trade nahi"
         if strategy == "ANALYST_EMA":
             if eff.get("bt_agent_on", True) and bt_today_off("NIFTY", "ANALYST_EMA"):
                 return None, "Backtest Agent: Analyst+EMA aaj band"
