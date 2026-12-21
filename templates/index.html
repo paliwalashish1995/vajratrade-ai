@@ -397,7 +397,7 @@
       <div class="ag-row"><div class="ag-t"><b>📈 Munafe me lot badhao (Pyramid)</b><small>Trade +10% munafe me, bazaar TREND aur Analyst usi disha me ho to 1 lot aur — sirf tab jab pehle lot ka pakka munafa naye lot ke poore SL se zyada ho (dono milakar nuksaan nahi). Ek trade me ek hi baar</small></div><label class="sw"><input id="setPyr" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>💰 Munafa bachao (Paltav-Exit + din ka guard)</b><small>Trade +8% dekh chuka ho aur bazaar palatne ke 2 sanket (Analyst ulta · index wapas · munafa ⅓ gira) → wahin book. Din ka munafa sabse upar se tay % wapas gaya → sab band, din band</small></div><label class="sw"><input id="setProfitGuard" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🚀 Smart Target + 🎚️ Ummeed (munafa)</b><small>AUTO = munafe me ummeed (Analyst saath / index high ke paas / TREND) (+5% ke baad) 2-3 → 70% munafa pakka, 0-1 → 75% pakka, 0 → jo munafa hai wahin book. Target par chaal jaari → target aage. MANUAL = purana</small></div><label class="sw"><input id="setSmartTgt" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
-      <div class="ag-row"><div class="ag-t"><b>🧯 🎚️ Ummeed (nuksaan)</b><small>AUTO = lete hi galat (ummeed 0) → turant bahar; ummeed (Analyst saath / index laut raha / entry ke paas) 0-1 → din ki Max Loss ka 20%, 2 → 30%, 3 → 40% par bahar; har haal me 50% — recovery ke liye seema bache. MANUAL = sirf SL</small></div><label class="sw"><input id="setLossCut" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🧯 🎚️ Ummeed (nuksaan)</b><small>AUTO = lete hi galat (ummeed 0) → turant bahar; ummeed (Analyst saath / index laut raha / entry ke paas) 1 → din ki Max Loss ka 20%, 2 → 35%, 3 → 50% par bahar (50% se aage kabhi nahi). Din ki Max Loss bhi Risk Agent bazaar + capital (8% se zyada nahi) ke hisaab se — recovery ke liye seema bache. MANUAL = sirf SL</small></div><label class="sw"><input id="setLossCut" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🎯 Sabse zyada munafe wala trade</b><small>AUTO = har saaf signal wale index ke 1 ITM / ATM / 1-2 OTM strike me jiska andazan munafa sabse zyada (risk se bada) wahi — daam sasta ho ya mehenga. Pehla trade 3%+ munafe me ho to usi index me alag strike bhi. Andazan munafa plus me na ho to trade nahi. MANUAL = purana tareeka (sabse mazboot index ka ATM, phir OTM)</small></div><label class="sw"><input id="setBestPick" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>⚡ Jaldi entry (mazboot bazaar me)</b><small>AUTO = "Jaldi entry kab se" ke samay se "Pehli Auto entry" tak sirf tab trade jab Analyst 85%+, index din me 0.3%+ usi disha me aur EMA saath — aadhe risk par. MANUAL = pehli entry se pehle kuch nahi</small></div><label class="sw"><input id="setEarly" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>📉 Trend guard (bazaar ke khilaaf nahi)</b><small>Index din me 0.4%+ gira aur EMA neeche → Analyst TEZI bole tab bhi CALL nahi (ulta PUT ke liye). 21 Dec: NIFTY −1.3% me FINNIFTY CALL "97%" liya tha</small></div><label class="sw"><input id="setTrendGuard" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
@@ -436,6 +436,7 @@
         <div><label>⚡ Jaldi entry kab se (mazboot trade)</label><input id="setEarlyFrom" type="time" class="inp"></div>
         <div><label>🕒 Aakhri Auto entry (IST)</label><input id="setLastEntry" type="time" class="inp"></div>
         <div><label>🔢 Din me max Auto trade</label><input id="setMaxDay" type="number" min="1" max="30" class="inp"></div>
+        <div><label>🎯 Ek trade me max lot (AUTO)</label><input id="setMaxLots" type="number" min="1" max="20" class="inp"></div>
         <div><label>🛡️ 1 trade ka max risk (% Max Loss)</label><input id="setTradeRisk" type="number" min="10" max="100" step="5" class="inp"></div>
         <div><label>💰 Din ka munafa kitna % wapas = band</label><input id="setGiveback" type="number" min="10" max="80" step="5" class="inp"></div>
         <div><label>📏 Din ki chaal % (iske baad entry nahi, 0=band)</label><input id="setRangeEx" type="number" min="0" max="200" class="inp"></div>
@@ -605,7 +606,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.1.1</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.1.4</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -677,6 +678,7 @@
         <div><label class="muted" style="font-size:11px;">Capital ₹</label><input id="lc_daily_capital" type="number" step="500"></div>
         <div><label class="muted" style="font-size:11px;">Pehli entry (Lab ghadi)</label><input id="lc_first_entry" type="text" placeholder="09:45"></div>
         <div><label class="muted" style="font-size:11px;">Jaldi entry kab se</label><input id="lc_early_from" type="text" placeholder="09:16"></div>
+        <div><label class="muted" style="font-size:11px;">Ek trade me max lot</label><input id="lc_max_lots_auto" type="number" step="1"></div>
         <div><label class="muted" style="font-size:11px;">Din me max Auto trade</label><input id="lc_max_trades_day" type="number" step="1"></div>
         <div><label class="muted" style="font-size:11px;">1 trade max risk (% Max Loss)</label><input id="lc_trade_risk_pct" type="number" step="5"></div>
         <div><label class="muted" style="font-size:11px;">Munafa % wapas = band</label><input id="lc_day_giveback_pct" type="number" step="5"></div>
@@ -721,7 +723,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v4.1.1</span>
+        <span id="verBadge" class="badge badge-g">v4.1.4</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -744,7 +746,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v4.1.1</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v4.1.4</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -901,7 +903,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v4.1.1";
+const APP_VERSION = "v4.1.4";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "lab", "tools", "profile", "risk", "demat"];
@@ -2275,6 +2277,7 @@ async function refreshStatus() {
       $("setEarlyFrom").value = /^\d{2}:\d{2}$/.test(s.early_from || "") ? s.early_from : "09:16";
       $("setTradeRisk").value = s.trade_risk_pct ?? 50;
       $("setMaxDay").value = s.max_trades_day ?? 6;
+      $("setMaxLots").value = s.max_lots_auto ?? 5;
       $("setGiveback").value = s.day_giveback_pct ?? 40;
       $("setMaxSlip").value = s.max_slip_pct ?? 3;
       $("setSpread").value = s.max_spread_pct || 3;
@@ -2490,6 +2493,7 @@ async function saveRisk() {
     early_from: $("setEarlyFrom").value || "09:16",
     trade_risk_pct: Number($("setTradeRisk").value) || 50,
     max_trades_day: Number($("setMaxDay").value) || 6,
+    max_lots_auto: Number($("setMaxLots").value) || 5,
     day_giveback_pct: Number($("setGiveback").value) || 40,
     max_slip_pct: Number($("setMaxSlip").value) || 3,
     max_spread_pct: Number($("setSpread").value) || 3,
@@ -2802,7 +2806,7 @@ async function labPost(url, body) {
 }
 function labToggleOn() { if (labData) labPost("/api/lab/settings", { on: !labData.set.on }).then(ok => ok && showToast(labData.set.on ? "🌙 Lab chalu" : "Lab band")); }
 async function labSaveSw(el, key) { const ok = await labPost("/api/lab/settings", { [key]: el.checked }); if (!ok) el.checked = !el.checked; else showToast("✅ Save: " + (el.checked ? "AUTO" : "MANUAL")); }
-const LAB_BOX = ["stop_loss_pct", "target_pct", "trailing_sl_pct", "reentry_gap_min", "cool_losses", "cool_minutes", "max_open_positions", "last_entry", "daily_max_loss", "daily_profit_target", "daily_capital", "first_entry", "early_from", "trade_risk_pct", "day_giveback_pct", "max_trades_day"];
+const LAB_BOX = ["stop_loss_pct", "target_pct", "trailing_sl_pct", "reentry_gap_min", "cool_losses", "cool_minutes", "max_open_positions", "last_entry", "daily_max_loss", "daily_profit_target", "daily_capital", "first_entry", "early_from", "trade_risk_pct", "day_giveback_pct", "max_trades_day", "max_lots_auto"];
 async function labCfgSave(body) { const ok = await labPost("/api/lab/cfg", body); if (ok) showToast("🌙 Lab setting save (asli par asar nahi)"); return ok; }
 async function labCfgSw(el, key) { const ok = await labCfgSave({ [key]: el.checked }); if (!ok) el.checked = !el.checked; }
 function labCfgSaveBoxes() {
