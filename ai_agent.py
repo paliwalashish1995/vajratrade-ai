@@ -219,14 +219,20 @@ class VajraMultiRoleAgent:
             if names and not cached:
                 _GEMINI_MODELS.update(names=list(names), at=time.time())
             last = "Gemini se jawab nahi mila"
-            for name in names[:3]:
+            for name in names[:4]:
                 gen = {"maxOutputTokens": max_tokens or (4096 if (structured or schema) else 8192), "temperature": 0.4, "topP": 0.9}
                 if structured or schema:
                     # JSON form me jawab: model "WAIT... look..." jaisi soch output me nahi likh pata
                     gen.update(responseMimeType="application/json", responseSchema=schema or _BUG_SCHEMA)
-                r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/{name}:generateContent",
-                                  headers=hdr, json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen},
-                                  timeout=75)
+                for attempt in range(2):
+                    # 503 (Gemini server bhara) / 429 (jaldi-jaldi) / 500 — thoda ruk kar ek baar dobara, phir agla model
+                    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/{name}:generateContent",
+                                      headers=hdr, json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen},
+                                      timeout=75)
+                    if r.status_code in (429, 500, 503) and attempt == 0:
+                        time.sleep(4)
+                        continue
+                    break
                 if r.status_code == 400 and (structured or schema):
                     # Kuch purane model JSON schema nahi samajhte — saade text me dobara poochho
                     gen.pop("responseMimeType", None)
@@ -255,7 +261,9 @@ class VajraMultiRoleAgent:
                         txt += "\n\n⚠️ Gemini ka jawab lambai ki seema par kat gaya (adhoora). Dobara Run App Audit karein."
                     if txt:
                         return f"Gemini ({name.replace('models/', '')})", txt
-                last = f"Gemini HTTP {r.status_code} ({name.replace('models/', '')})"
+                last = f"Gemini HTTP {r.status_code} ({name.replace('models/', '')})" + (
+                    " — Gemini ka server abhi bhara hai, 1-2 min baad dobara dabayein" if r.status_code == 503 else
+                    " — bahut jaldi-jaldi maanga, 1 min baad" if r.status_code == 429 else "")
             return None, last
         except Exception as e:
             return None, f"Gemini error: {str(e)[:60]}"
@@ -431,12 +439,40 @@ class VajraMultiRoleAgent:
 
     # ------------------------------------------------------------ CODE BUILDER (sujhav -> badlav)
     @staticmethod
-    def build_patch(task: str, file_path: str, code: str) -> dict:
+    @staticmethod
+    def pick_files(task: str, files: dict) -> dict:
+        """🛠️ Kaam ke liye kaun-kaun si file badalni padegi — AI tay kare (ek ya zyada). files = {path: kaam ka varnan}.
+        AI na mile to shabd dekh kar (UI → index.html, logic → app.py, Kotak → broker_engine.py, dono ho to dono)."""
+        t = task.lower()
+        kw = {
+            "templates/index.html": ("button", "tab", "screen", "card", "dikh", "rang", "color", "ui", "page", "design", "box", "dabba", "switch", "font", "bada", "chhota"),
+            "app.py": ("niyam", "rule", "trade", "sl", "target", "loss", "profit", "agent", "engine", "setting", "entry", "exit", "lot", "strike", "api"),
+            "broker_engine.py": ("kotak", "broker", "order", "fund", "demat", "login"),
+            "ai_agent.py": ("gemini", "ai ", "prompt", "audit", "code builder"),
+        }
+        guess = sorted([f for f, ws in kw.items() if f in files and any(w in t for w in ws)], key=list(files).index) or ["app.py"]
+        lst = "\n".join(f"- {f}: {d}" for f, d in files.items())
+        prompt = ("Owner of a Flask trading app asks for a change (Hinglish). Decide which files must change. Files:\n" + lst +
+                  f"\n\nTask: {task}\n\nReturn JSON: files (only from the list, 1-3, most important first; UI-only change = only templates/index.html; "
+                  "new setting/switch shown on screen = app.py AND templates/index.html), why (Hinglish, 1 line). Do not think aloud.")
+        schema = {"type": "OBJECT", "properties": {"files": {"type": "ARRAY", "items": {"type": "STRING"}}, "why": {"type": "STRING"}}, "required": ["files"]}
+        label, txt = VajraMultiRoleAgent._gemini(prompt, schema=schema, max_tokens=1024)
+        data = VajraMultiRoleAgent._parse_json(txt) if label else None
+        got = [f for f in ((data or {}).get("files") or []) if f in files]
+        if got:
+            order = list(files)
+            return {"files": sorted(dict.fromkeys(got[:3]), key=order.index), "why": str((data or {}).get("why", ""))[:200], "by": "AI"}
+        return {"files": guess[:3], "why": "AI ne file nahi batayi — shabd dekh kar chuna", "by": "shabd"}
+
+    @staticmethod
+    def build_patch(task: str, file_path: str, code: str, others=None) -> dict:
         """AI se poori file nahi likhwate (lambi file me AI galti/katna karta hai). AI sirf chhote
         'dhoondo -> badlo' tukde deta hai; server unhe asli file par lagakar POORI file banata aur jaanchta hai."""
+        multi = ("This change spans several files: " + ", ".join(others) + f". In THIS file ({file_path}) make only the part that belongs here; "
+                 "keep names (setting keys, element ids, API routes) consistent across files.\n") if others else ""
         prompt = (
             "You are a careful senior engineer editing ONE file of a Flask auto-trading app (Indian index options, Kotak Neo, PAPER/LIVE). "
-            f"File: {file_path}. Task (Hinglish, from the owner): {task}\n\n"
+            f"File: {file_path}. Task (Hinglish, from the owner): {task}\n{multi}\n"
             "Return minimal edits as JSON. Each edit: 'find' = an EXACT substring copied from the file (5-25 lines, must occur exactly once), "
             "'replace' = the new text for that part (keep indentation/style). Keep all existing features and safety guards working. "
             "Never add API keys/secrets, never weaken PIN/LIVE checks, never auto-enable LIVE. Prefer small, safe changes. "
