@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.1.1"
+APP_VERSION = "v4.1.4"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -272,7 +272,8 @@ DEFAULT_SETTINGS = {
     "expiry_cutoff": "14:00",
     "last_entry": "14:45",
     "first_entry": "09:45",       # 🕘 isse pehle Auto entry nahi (shuru ki uthal-puthal)
-    "max_trades_day": 6,          # 🔢 din me max kitne Auto trade (kharcha + zyada trading rokna; Pyramid / Manual alag)
+    "max_trades_day": 6,
+    "max_lots_auto": 5,           # 🎯 ek Auto trade me max kitne lot (capital + risk-seema me jitne fit, jisme munafa sabse zyada)          # 🔢 din me max kitne Auto trade (kharcha + zyada trading rokna; Pyramid / Manual alag)
     "early_entry_auto": True,     # ⚡ jaldi-entry samay se pehli entry tak sirf mazboot + saaf disha wala trade (aadhe risk par)
     "early_from": "09:16",        # ⚡ jaldi entry kab se (9:15 ka pehla minute: option ka bhav/spread sabse kachcha)
     "smart_target_on": True,      # 🚀 target par chaal jaari → target aage (70% pakka); chaal khatam → book. Palatne ke sanket → chhota munafa bhi book. Laut raha bazaar → jaldi-exit ruke
@@ -987,6 +988,17 @@ def _risk_agent_calc(s, regime, hm=None, realized=None, ledger=None):
     user_ml = abs(float(s.get("daily_max_loss", 500) or 500))
     ml_f = _clamp(ml_f, 0.5, 1.0)  # kabhi aapki seema se zyada nahi, kabhi aadhe se kam nahi
     vals["daily_max_loss"] = round(user_ml * ml_f)
+    # 🛡️ capital ke hisaab se: din ka nuksaan capital ke DAY_LOSS_CAP_PCT% se zyada nahi (8k capital par ₹2000 = 25% bahut zyada)
+    try:
+        capv = float(s.get("daily_capital", 0) or 0)
+        if s.get("mode") == "LIVE":
+            lc = (trade_capital(s, "LIVE")[0] or 0)
+            capv = min(capv, lc) if capv and lc else (lc or capv)
+    except Exception:
+        capv = float(s.get("daily_capital", 0) or 0)
+    if capv > 0 and vals["daily_max_loss"] > capv * DAY_LOSS_CAP_PCT / 100.0:
+        vals["daily_max_loss"] = max(100, round(capv * DAY_LOSS_CAP_PCT / 100.0))
+        why.append(f"capital ₹{int(capv)} ka {DAY_LOSS_CAP_PCT:g}% = din ki Max Loss ₹{vals['daily_max_loss']}")
     user_pt = abs(float(s.get("daily_profit_target", 1500) or 1500))
     if hm >= "14:00":
         pt_f *= 0.8  # din ke aakhri ghante me jo mila use bachana
@@ -2794,7 +2806,8 @@ ST_BOUNCE = 0.02          # 🪃 index apne sabse bure star se itna % laut aaya 
 UM_MIN_PEAK = 5.0         # 🎚️ munafa itna % dekh chuka ho tab "ummeed" niyam (chhoti halchal par nahi)
 UM_MIN_BOOK = 1.5         # 🎚️ ummeed khatam → abhi ka munafa itna % ho to wahin book (kharcha nikal kar plus)
 UM_KEEP = {0: 0.75, 1: 0.75, 2: 0.7, 3: 0.7}   # 🎚️ munafe me ummeed (0-3 sanket) → itna munafa pakka (kam se kam 70%)
-UM_LOSS_CAP = {0: 0.2, 1: 0.2, 2: 0.3, 3: 0.4}  # 🎚️ nuksaan me ummeed → din ki Max Loss ka itna % par kato
+UM_LOSS_CAP = {0: 0.2, 1: 0.2, 2: 0.35, 3: 0.5}  # 🎚️ nuksaan me ummeed → din ki Max Loss ka itna % par kato (0 = turant, upar alag)
+DAY_LOSS_CAP_PCT = 8.0    # 🛡️ din ki Max Loss capital ke itne % se zyada nahi (Risk Agent; aapki likhi seema upar ki had)
 UM_LOSS_MAX = 0.5         # 🎚️ har haal me ek trade Max Loss ke 50% par kat jaye (recovery ki seema bache)
 UM_NEAR_ENTRY = 0.03      # 🎚️ index entry se itna % ke andar = abhi saaf khilaaf nahi
 UM_FAST_AGE = 20          # 🎚️ "lete hi galat" — entry ke itne second baad se
@@ -3354,9 +3367,9 @@ def _early_ok(direction, conf, day_chg, tech):
     return False
 
 
-EV_DELTA = {-1: 0.6, 0: 0.5, 1: 0.4, 2: 0.3, 3: 0.22, 4: 0.15}   # 1 ITM / ATM / 1-4 OTM — andazan delta (index 1 point → option kitna)
+EV_DELTA = {-2: 0.7, -1: 0.6, 0: 0.5, 1: 0.4, 2: 0.3, 3: 0.22, 4: 0.15}   # 1 ITM / ATM / 1-4 OTM — andazan delta (index 1 point → option kitna)
 EV_FAR = (3, 4)      # 💡 chhoti seema/capital: paas ke strike fit na hon to 3-4 OTM sasta option bhi tolo (expiry din nahi)
-EV_KN = {-1: "1 ITM", 0: "ATM", 1: "1 OTM", 2: "2 OTM", 3: "3 OTM", 4: "4 OTM"}
+EV_KN = {-2: "2 ITM", -1: "1 ITM", 0: "ATM", 1: "1 OTM", 2: "2 OTM", 3: "3 OTM", 4: "4 OTM"}
 EV_MIN_RR = 1.0      # andazan munafa kam se kam risk ke barabar
 SAME_IDX_PROFIT = 3.0  # usi index me doosra strike tabhi jab pehla trade itne % munafe me ho
 
@@ -3399,7 +3412,7 @@ def _ev_fit(pl, k, room, inv_open, cap_total, p, move, delta=None):
         sl = round(entry * (1 - need / 100.0), 2)
         risk = (entry - sl + entry * RISK_SLIP_PCT / 100.0) * q + RISK_CHARGES
         if sl0 > 0:
-            pp = p * (0.7 + 0.3 * min(1.0, need / sl0))   # tight SL = jaldi katne ka zyada khatra
+            pp = p * (0.3 + 0.7 * min(1.0, need / sl0))   # tight SL = bazaar ki aam halchal me katne ka khatra (doori ke anupaat me)
         note = f"SL {round(need, 1)}% (risk-seema ₹{round(room)})"
     d = delta if delta is not None else EV_DELTA.get(k, 0.4)
     tgt = float(pl.get("tgt") or entry * 1.2)
@@ -3410,6 +3423,46 @@ def _ev_fit(pl, k, room, inv_open, cap_total, p, move, delta=None):
 
 def _ev_ok(r):
     return r["ev"] > 0 and r["gain"] >= EV_MIN_RR * r["risk"]
+
+
+KELLY_FULL = 0.35   # bazaar ka "bharosa" (Kelly hissa) itna ya zyada = risk-seema poori istemal
+KELLY_MIN = 0.25    # bharosa kam ho tab bhi seema ka kam se kam itna hissa (1 lot to fit ho)
+
+
+def _conviction(r):
+    """Bazaar ke hisaab se kitna daav: Kelly = jeet% − haar% / (munafa÷risk). Lautata 0..1 (risk-seema ka hissa)."""
+    p = r["p"] / 100.0
+    rr = r["gain"] / r["risk"] if r["risk"] > 0 else 0
+    if rr <= 0:
+        return 0.0, 0.0
+    f = p - (1 - p) / rr
+    return max(0.0, min(1.0, max(KELLY_MIN, f / KELLY_FULL))) if f > 0 else 0.0, f
+
+
+def _best_lots(pl, k, room, inv_open, cap_total, pw, mv, max_lots, delta=None, fund=None):
+    """🎯 Ek strike par 1..max_lots lot tolo (capital, fund, risk-seema me) — jitne lot me andazan munafa (EV) sabse zyada.
+    Lautata (sabse achha r, wajah). Koi bhi lot munafe layak na ho to 1 lot wala r (sirf report ke liye)."""
+    lot = int(pl["qty"])
+    best, first, why = None, None, None
+    for n in range(1, max(1, int(max_lots)) + 1):
+        q = lot * n
+        if fund is not None and float(pl["entry"]) * q * 1.02 > fund:
+            why = why or f"Kotak fund ₹{round(fund)} me {n} lot nahi"
+            break
+        r, wn = _ev_fit(dict(pl, qty=q), k, room, inv_open, cap_total, pw, mv, delta)
+        if not r:
+            why = why or wn
+            break   # zyada lot aur bhi bahar
+        r["lots"] = n
+        first = first or r
+        # 🎯 bazaar ki halat: bharosa kam → risk-seema ka chhota hissa (kam lot); 1 lot hamesha jaanch me
+        cv, kf = _conviction(r)
+        r["conv"], r["kelly"] = round(cv * 100), round(kf * 100)
+        if n > 1 and r["risk"] > room * cv:
+            continue
+        if _ev_ok(r) and (best is None or r["ev"] > best["ev"]):
+            best = r
+    return (best or first), why
 
 
 def _same_ok(same, ltp_key="ltp", entry_key="entry_price"):
@@ -3440,10 +3493,9 @@ def _best_pick(s, brokers, mode, picks, room, inv_open, cap_total, early):
         pw = _win_prob(conf, inst)
         mv = _exp_move(inst, runtime["ticks"].get(inst))
         tried, n0 = [], len(cands)
-        ks = [-1, 0, 1] if expiry_today(inst) else [-1, 0, 1, 2]
-        for k in ks + ([] if expiry_today(inst) else list(EV_FAR)):
-            if k in EV_FAR and len(cands) > n0:
-                break   # paas ka strike fit ho gaya — door ka sasta option nahi chahiye
+        fund = FUNDS.get("net") if (mode == "LIVE" and FUNDS.get("net") is not None and time.time() - FUNDS.get("at", 0) < 900) else None
+        # 2 ITM se 4 OTM tak har strike × 1..max lot — fix nahi; jisme sabse zyada faayda (expiry din door/ITM nahi)
+        for k in ((-1, 0, 1) if expiry_today(inst) else (-2, -1, 0, 1, 2, 3, 4)):
             sym = symbol if k == 0 else _otm_symbol(symbol, k)
             if not sym or sym in used:
                 continue
@@ -3453,7 +3505,7 @@ def _best_pick(s, brokers, mode, picks, room, inv_open, cap_total, early):
                 continue
             if float(pl["entry"]) < BUDGET_MIN_PREMIUM:
                 continue
-            r, wn = _ev_fit(pl, k, room, inv_open, cap_total, pw, mv)
+            r, wn = _best_lots(pl, k, room, inv_open, cap_total, pw, mv, int(s.get("max_lots_auto", 5) or 5), fund=fund)
             if not r:
                 tried.append(f"{sym.split()[1]}: {wn}")
                 continue
@@ -3468,14 +3520,13 @@ def _best_pick(s, brokers, mode, picks, room, inv_open, cap_total, early):
         return None, skipped
     r, sym, strat_name, opt_side, why, inst, second = good[0]
     kn = EV_KN.get(r["k"], "")
-    why = (f"{why} | 🎯 {len(cands)} vikalp me sabse zyada munafa: {sym} ({kn}, ₹{round(r['plan']['entry'])}) — "
+    why = (f"{why} | 🎯 {len(cands)} strike × lot tole — sabse zyada munafa: {sym} ({kn}, ₹{round(r['plan']['entry'])}) × {r.get('lots', 1)} lot (qty {r['plan']['qty']}; "
+           f"bazaar ka bharosa → risk-seema ka {r.get('conv', 100)}%) — "
            f"munafa ~₹{r['gain']} / risk ₹{r['risk']}, jeet ~{r['p']}%")
     if len(good) > 1:
-        why += f" (agla: {good[1][1]} ~₹{good[1][0]['ev']})"
+        why += f" (agla: {good[1][1]} × {good[1][0].get('lots', 1)} lot ~₹{good[1][0]['ev']})"
     if r["note"]:
         why += f" | 🛡️ {r['note']}"
-    if r["k"] in EV_FAR:
-        why += " | 💡 chhoti seema/capital — paas ke strike fit nahi the, sasta door ka strike (munafa-risk hisaab plus me)"
     if second:
         why += f" | ➕ {inst} ka pehla trade {SAME_IDX_PROFIT:g}%+ munafe me — usi disha, alag strike"
     return (r["plan"], sym, int(r["plan"]["qty"]), strat_name, opt_side, why), skipped
@@ -4907,6 +4958,7 @@ _NUM_RULES = {
     "straddle_decay_pct": (3, 80),
     "trade_risk_pct": (10, 100),
     "max_trades_day": (1, 30),
+    "max_lots_auto": (1, 20),
     "day_giveback_pct": (10, 80),
 }
 _BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode", "bt_agent_on",
@@ -5543,7 +5595,7 @@ LAB_SET_DEF = {"on": False, "auto_entry": True}
 # Lab ki APNI setting (shuru me asli ki copy, phir alag). Lab me badlo — asli par asar nahi; asli badlo — Lab nahi badlega.
 LAB_CFG_NUM = ("daily_capital", "daily_profit_target", "daily_max_loss", "stop_loss_pct", "target_pct", "trailing_sl_pct",
                "max_open_positions", "cool_losses", "cool_minutes", "reentry_gap_min", "range_exhaust_pct", "vix_spike_pct",
-               "trade_risk_pct", "day_giveback_pct", "max_trades_day")
+               "trade_risk_pct", "day_giveback_pct", "max_trades_day", "max_lots_auto")
 LAB_CFG_BOOL = ("risk_agent_on", "analyst_mode", "pyramid_on", "smart_exit_on", "breakeven_lock", "bt_agent_on", "budget_strike", "news_guard",
                 "profit_guard_on", "static_guard", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on", "smart_target_on")
 LAB_CFG_HM = ("last_entry", "expiry_cutoff", "market_close", "first_entry", "early_from")
@@ -5776,14 +5828,14 @@ def _lab_prem(g, k=0):
     return round(g * 0.004 * LAB_OTM[k][0], 2)
 
 
-def _lab_new_pos(opt, strat, why, g, now, eff, parent=None, px=None, sl_px=None, tgt_px=None, k=0, symbol=None, delta=None):
+def _lab_new_pos(opt, strat, why, g, now, eff, parent=None, px=None, sl_px=None, tgt_px=None, k=0, symbol=None, delta=None, qty=None):
     atm = int(round((g - float(LAB["basis"] or 0)) / 50.0) * 50) + (50 * k if opt == "CE" else -50 * k)
     prem = round(px if px else _lab_prem(g, k), 2)
     sl_pct, tgt_pct, _t = get_effective_risk(eff)
     p = {"id": f"LAB{int(now * 1000)}{'P' if parent else ''}", "mode": "PAPER", "symbol": symbol or f"NIFTY {atm} {opt}",
          "delta": delta or LAB_OTM[k][1],
          "side": "CALL" if opt == "CE" else "PUT", "strategy": strat, "why": why[:220], "product": "MIS", "hold": "INTRADAY",
-         "qty": LOT_MAP["NIFTY"], "entry_price": prem, "ltp": prem, "high_ltp": prem, "prem0": prem, "g0": g, "th": 0.0,
+         "qty": int(qty or LOT_MAP["NIFTY"]), "entry_price": prem, "ltp": prem, "high_ltp": prem, "prem0": prem, "g0": g, "th": 0.0,
          "sl_price": sl_px if sl_px else round(prem * (1 - sl_pct / 100.0), 2), "target_price": tgt_px if tgt_px else round(prem * (1 + tgt_pct / 100.0), 2),
          "pnl": 0.0, "entry_time": now_ist().strftime("%H:%M:%S"), "open_ts": now, "vday": LAB["day"], "vhm": LAB["brain"].get("hm", "--")}
     if parent:
@@ -6000,13 +6052,12 @@ def _lab_tick(g, now, dt, moving):
         used = {p["symbol"] for p in lab_same}
         cands, tried = [], []
         for kk in ((0, 1) if expiry_today("NIFTY") else (0, 1, 2) + EV_FAR):
-            if kk in EV_FAR and cands:
-                break
             sym_k = f"NIFTY {atm + (50 * kk if opt == 'CE' else -50 * kk)} {opt}"
             pl = _pl(kk)
             if sym_k in used or pl["entry"] < BUDGET_MIN_PREMIUM:
                 continue
-            r, wn = _ev_fit(dict(pl, tgt=round(pl["entry"] * (1 + tg_pct / 100.0), 2)), kk, room, inv_open, cap, pw, mv, delta=LAB_OTM[kk][1])
+            r, wn = _best_lots(dict(pl, tgt=round(pl["entry"] * (1 + tg_pct / 100.0), 2)), kk, room, inv_open, cap, pw, mv,
+                               int(eff.get("max_lots_auto", 5) or 5), delta=LAB_OTM[kk][1])
             if r:
                 cands.append((r, sym_k))
             else:
@@ -6022,9 +6073,9 @@ def _lab_tick(g, now, dt, moving):
             return
         r, sym2 = good[0]
         kn = EV_KN.get(r["k"], "")
-        why2 = (f"{why} | 🎯 {len(cands)} vikalp me sabse zyada munafa: {sym2} ({kn}, ₹{round(r['plan']['entry'])}) — munafa ~₹{r['gain']} / risk ₹{r['risk']}, jeet ~{r['p']}%"
+        why2 = (f"{why} | 🎯 {len(cands)} strike tole — sabse zyada munafa: {sym2} ({kn}, ₹{round(r['plan']['entry'])}) × {r.get('lots', 1)} lot — munafa ~₹{r['gain']} / risk ₹{r['risk']}, jeet ~{r['p']}%"
                 + (f" | 🛡️ {r['note']}" if r["note"] else "") + (f" | ➕ pehla trade {SAME_IDX_PROFIT:g}%+ munafe me — alag strike" if lab_same else ""))
-        _lab_new_pos(opt, strat, why2, g, now, eff, k=r["k"], symbol=sym2, sl_px=r["plan"]["sl"])
+        _lab_new_pos(opt, strat, why2, g, now, eff, k=r["k"], symbol=sym2, sl_px=r["plan"]["sl"], qty=int(r["plan"]["qty"]))
         return
 
     def _alt(k):
