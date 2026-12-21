@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.1.5"
+APP_VERSION = "v4.1.6"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -5436,6 +5436,10 @@ def api_agent_autocommit():
 _CODE_DRAFTS = {}   # id -> {file, code, at, summary}
 _BUILD_FILES = {"app.py": "app.py", "templates/index.html": os.path.join("templates", "index.html"),
                 "broker_engine.py": "broker_engine.py", "ai_agent.py": "ai_agent.py"}
+_BUILD_DESC = {"app.py": "server, trading engine, niyam (SL/target/entry/exit), agents, settings, API routes",
+               "templates/index.html": "poori screen (UI): buttons, tabs, cards, switches, settings form, JS",
+               "broker_engine.py": "Kotak Neo se order, bhav, fund, login",
+               "ai_agent.py": "Gemini AI: audit, sujhav, Code Builder, GitHub commit"}
 
 
 def _read_live_file(fp):
@@ -5454,49 +5458,70 @@ def api_agent_build():
     fp = str(d.get("file", "auto")).strip()
     if len(task) < 8:
         return jsonify({"ok": False, "msg": "Sujhav/kaam thoda saaf likhein."}), 400
+    pick = None
     if fp == "auto":
-        ui_words = ("button", "tab", "screen", "card", "dikh", "rang", "color", "ui", "page", "design")
-        fp = "templates/index.html" if any(w in task.lower() for w in ui_words) else "app.py"
-    if fp not in _BUILD_FILES:
+        pick = VajraMultiRoleAgent.pick_files(task, _BUILD_DESC) if hasattr(VajraMultiRoleAgent, "pick_files") else {"files": ["app.py"], "why": "", "by": "-"}
+        fps = [f for f in pick["files"] if f in _BUILD_FILES] or ["app.py"]
+    elif fp in _BUILD_FILES:
+        fps = [fp]
+    else:
         return jsonify({"ok": False, "msg": "File galat."}), 400
-    try:
-        old = _read_live_file(fp)
-    except Exception:
-        return jsonify({"ok": False, "msg": "Server par file nahi padh paya."}), 500
-    res = VajraMultiRoleAgent.build_patch(task, fp, old) if hasattr(VajraMultiRoleAgent, "build_patch") else \
-        {"ok": False, "msg": "ai_agent.py purana hai — naya ai_agent.py lagayein."}
-    if not res.get("ok"):
-        return jsonify(res)
-    new, applied, problems = old, 0, []
-    for i, e in enumerate((res.get("edits") or [])[:25], 1):
-        f, r = str(e.get("find", "")), str(e.get("replace", ""))
-        c = new.count(f) if f else 0
-        if c != 1:
-            problems.append(f"Badlav {i}: purana hissa {'nahi mila' if c == 0 else f'{c} jagah mila'}")
-            continue
-        new = new.replace(f, r, 1)
-        applied += 1
-    out = {"ok": True, "file": fp, "label": res.get("label"), "summary": res.get("summary", ""),
-           "benefits": res.get("benefits") or [], "risks": res.get("risks") or [], "test_steps": res.get("test_steps") or [],
-           "applied": applied, "problems": problems}
-    if not applied:
-        out.update(ok=False, msg="AI ka koi badlav file par lag nahi saka. " + "; ".join(problems[:3]))
-        return jsonify(out)
-    err = _precheck_code(fp, new)
-    if err:
-        out.update(ok=False, msg="Bana code jaanch me fail: " + err + " — commit nahi hoga. Dobara try karein ya Claude ko bhejein.")
-        return jsonify(out)
+    if not hasattr(VajraMultiRoleAgent, "build_patch"):
+        return jsonify({"ok": False, "msg": "ai_agent.py purana hai — naya ai_agent.py lagayein."})
     import difflib
-    diff = list(difflib.unified_diff(old.splitlines(), new.splitlines(), "purana", "naya", n=1, lineterm=""))
-    did = secrets.token_hex(6)
-    _CODE_DRAFTS[did] = {"file": fp, "code": new, "at": time.time(), "summary": out["summary"][:90]}
-    for k in sorted(_CODE_DRAFTS, key=lambda k: _CODE_DRAFTS[k]["at"])[:-3]:
+    results, gid = [], secrets.token_hex(6)
+    for f in fps:
+        out = {"ok": False, "file": f}
+        try:
+            old = _read_live_file(f)
+        except Exception:
+            out["msg"] = "Server par file nahi padh paya."
+            results.append(out)
+            continue
+        res = VajraMultiRoleAgent.build_patch(task, f, old, others=fps if len(fps) > 1 else None)
+        if not res.get("ok"):
+            out["msg"] = res.get("msg") or "AI se jawab nahi mila"
+            results.append(out)
+            continue
+        new, applied, problems = old, 0, []
+        for i, e in enumerate((res.get("edits") or [])[:25], 1):
+            fd, rp = str(e.get("find", "")), str(e.get("replace", ""))
+            c = new.count(fd) if fd else 0
+            if c != 1:
+                problems.append(f"Badlav {i}: purana hissa {'nahi mila' if c == 0 else f'{c} jagah mila'}")
+                continue
+            new = new.replace(fd, rp, 1)
+            applied += 1
+        out.update(label=res.get("label"), summary=res.get("summary", ""), benefits=res.get("benefits") or [], risks=res.get("risks") or [],
+                   test_steps=res.get("test_steps") or [], applied=applied, problems=problems)
+        if not applied:
+            out["msg"] = "AI ka koi badlav file par lag nahi saka. " + "; ".join(problems[:3])
+            results.append(out)
+            continue
+        err = _precheck_code(f, new)
+        if err:
+            out["msg"] = "Bana code jaanch me fail: " + err + " — commit nahi hoga."
+            results.append(out)
+            continue
+        diff = list(difflib.unified_diff(old.splitlines(), new.splitlines(), "purana", "naya", n=1, lineterm=""))
+        did = secrets.token_hex(6)
+        _CODE_DRAFTS[did] = {"file": f, "code": new, "at": time.time(), "summary": out["summary"][:90], "gid": gid}
+        out.update(ok=True, draft_id=did, size=len(new), diff="\n".join(diff[:160]), diff_lines=len(diff))
+        results.append(out)
+    for k in sorted(_CODE_DRAFTS, key=lambda k: _CODE_DRAFTS[k]["at"])[:-8]:
         _CODE_DRAFTS.pop(k, None)
-    out.update(draft_id=did, size=len(new), diff="\n".join(diff[:160]), diff_lines=len(diff),
-               note="Poori file ban gayi aur syntax jaanch pass. Padh kar PIN se Commit karein; pehle PAPER me test.")
+    good = [r for r in results if r.get("ok")]
+    top = dict(results[0]) if results else {}
+    top.update(ok=bool(good) and len(good) == len(results), files=results, group_id=gid if good else None,
+               picked=(pick or {}).get("why", ""), picked_by=(pick or {}).get("by", "aap"),
+               note="Har file poori bani aur syntax jaanch pass. Download karke dekhein / PIN se Commit karein; pehle PAPER me test.")
+    if good and len(good) < len(results):
+        top["msg"] = "Kuch file ka badlav nahi bana (neeche wajah) — adhoora badlav commit na karein, dobara try karein."
+    elif not good:
+        top["msg"] = top.get("msg") or "Code nahi bana."
     with state_lock:
-        add_log(f"🛠️ Code Builder: {fp} ka naya draft bana ({applied} badlav) — commit ka intezaar.", "INFO")
-    return jsonify(out)
+        add_log(f"🛠️ Code Builder: {', '.join(r['file'] for r in good) or '-'} ka draft bana ({len(good)}/{len(results)} file) — commit ka intezaar.", "INFO")
+    return jsonify(top)
 
 
 @app.route("/api/agent/build-file/<did>", methods=["GET"])
@@ -5533,7 +5558,9 @@ def dl_draft(tok):
     if not hit or hit[1] < time.time() or hit[0] not in _CODE_DRAFTS:
         return "Link purana/galat hai — app me dobara banayein.", 404
     dr = _CODE_DRAFTS[hit[0]]
-    name = dr["file"].replace("templates/", "").replace(".", "_") + "_naya.txt"
+    order = list(_BUILD_FILES)
+    num = (order.index(dr["file"]) + 1) if dr["file"] in order else 9
+    name = f"{num}_" + dr["file"].replace("templates/", "").replace(".", "_") + "_naya.txt"   # 1_app_py pehle commit, phir 2_index_html
     resp = make_response(dr["code"])
     resp.headers["Content-Type"] = "text/plain; charset=utf-8"
     resp.headers["Content-Disposition"] = f'attachment; filename="{name}"'
@@ -5562,6 +5589,38 @@ def api_agent_build_commit():
     with state_lock:
         add_log(f"🛠️ Code Builder COMMIT {dr['file']}: {'OK' if res.get('ok') else 'FAIL'}", "SUCCESS" if res.get("ok") else "ERROR")
     return jsonify(res)
+
+
+@app.route("/api/agent/build-commit-all", methods=["POST"])
+@auth_required
+def api_agent_build_commit_all():
+    """🛠️ Ek kaam ki saari file ek saath commit (pehle sab jaanch; ek bhi fail to koi nahi). app.py pehle, phir baaki."""
+    if rate_limited("autocommit", 5, 600):
+        return jsonify({"ok": False, "msg": "10 minute me max 5 commit."}), 429
+    d = request.json or {}
+    gid = str(d.get("group_id", ""))
+    drs = [v for v in _CODE_DRAFTS.values() if v.get("gid") == gid and time.time() - v["at"] <= 3600]
+    if not gid or not drs:
+        return jsonify({"ok": False, "msg": "Draft nahi mila/1 ghante se purana — dobara banayein."}), 404
+    if not verify_pin(str(d.get("pin", "")), db_get("auth", {}).get("pinHash", "")):
+        return jsonify({"ok": False, "msg": "Commit ke liye sahi App PIN daalein."}), 401
+    blk = _commit_block_reason()
+    if blk:
+        return jsonify({"ok": False, "msg": "Commit roka: " + blk}), 409
+    for dr in drs:
+        err = _precheck_code(dr["file"], dr["code"])
+        if err:
+            return jsonify({"ok": False, "msg": f"Commit roka ({dr['file']}): {err} — koi file commit nahi hui."}), 400
+    order = list(_BUILD_FILES)
+    done = []
+    for dr in sorted(drs, key=lambda v: order.index(v["file"]) if v["file"] in order else 9):
+        res = VajraMultiRoleAgent.auto_commit_to_github(dr["file"], dr["code"], "AI Code Builder: " + dr["summary"])
+        with state_lock:
+            add_log(f"🛠️ Code Builder COMMIT {dr['file']}: {'OK' if res.get('ok') else 'FAIL'}", "SUCCESS" if res.get("ok") else "ERROR")
+        if not res.get("ok"):
+            return jsonify({"ok": False, "msg": f"{', '.join(done) + ' commit ho gayi; ' if done else ''}{dr['file']} commit fail: {res.get('msg', '')}"})
+        done.append(dr["file"])
+    return jsonify({"ok": True, "msg": f"✅ {len(done)} file commit: {', '.join(done)}. ~3 min me naya version chalu — app band karke kholiye."})
 
 
 @app.route("/api/brokers/test", methods=["POST"])
