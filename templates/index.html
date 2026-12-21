@@ -40,6 +40,8 @@
   .pos-green { color:var(--green); }
   .pos-red { color:var(--red); }
   .muted { color:var(--muted); font-size:12px; }
+  .rsz-h { height:20px; margin-top:3px; border-radius:6px; background:#1e293b; display:flex; align-items:center; justify-content:center; font-size:11px; color:#94a3b8; touch-action:none; cursor:ns-resize; user-select:none; -webkit-user-select:none; }
+  .rsz-h:active { background:#334155; color:#e2e8f0; }
   .log-box { background:#060a12; border:1px solid var(--border); border-radius:10px; padding:10px; max-height:190px; overflow-y:auto; font-family:monospace; font-size:11px; line-height:1.5; }
   .nav { position:fixed; bottom:0; left:0; right:0; background:#0b1120; border-top:1px solid var(--border); display:grid; grid-template-columns:repeat(6,1fr); padding:6px 2px 10px; z-index:50; }
   .nav button { background:none; border:none; color:var(--muted); font-size:10px; white-space:nowrap; font-weight:600; display:flex; flex-direction:column; align-items:center; gap:3px; cursor:pointer; padding:4px 0; }
@@ -521,9 +523,9 @@
     </div>
     <div class="card">
       <div class="card-title"><span>🛠️ Code Builder (sujhav → poori file)</span><span id="cbBadge" class="badge badge-b">AI</span></div>
-      <p class="muted" style="font-size:12px;">Sujhav likhein (ya Master Agent / Feature Advisor se "🛠️ Code banao" dabayein). AI chhote badlav banata hai, server unhe <b>chalu file me jod kar poori nayi file</b> banata aur syntax jaanchta hai. Fayde, khatre, test ke tareeke ke saath. Commit sirf aapke PIN se.</p>
+      <p class="muted" style="font-size:12px;">Sujhav likhein (ya Master Agent / Feature Advisor se "🛠️ Code banao" dabayein). <b>Auto</b> me AI khud tay karta hai ki kin-kin file me badlav chahiye. Har file ke chhote badlav <b>chalu file me jod kar poori nayi file</b> banti hai, syntax jaanch hoti hai, aur har file ka <b>⬇️ download</b> milta hai (1_app_py…, 2_index_html… naam se). Commit sirf aapke PIN se — sab file ek saath.</p>
       <label>Kaunsi file</label>
-      <select id="cbFile"><option value="auto">Auto (AI tay kare)</option><option value="app.py">app.py (engine/logic)</option><option value="templates/index.html">index.html (screen)</option><option value="broker_engine.py">broker_engine.py (Kotak)</option><option value="ai_agent.py">ai_agent.py (AI)</option></select>
+      <select id="cbFile"><option value="auto">Auto — AI khud tay kare (ek ya zyada file)</option><option value="app.py">app.py (engine/logic)</option><option value="templates/index.html">index.html (screen)</option><option value="broker_engine.py">broker_engine.py (Kotak)</option><option value="ai_agent.py">ai_agent.py (AI)</option></select>
       <label style="margin-top:6px;">Kya badalna/jodna hai</label>
       <textarea id="cbTask" class="inp" rows="3" maxlength="1500" placeholder="Jaise: Expiry wale din target 10% kar do"></textarea>
       <button class="btn btn-blue btn-sm" style="width:100%; margin-top:8px;" onclick="runCodeBuild()">🛠️ Code banao</button>
@@ -608,7 +610,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.1.5</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.1.6</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -727,7 +729,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v4.1.5</span>
+        <span id="verBadge" class="badge badge-g">v4.1.6</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -750,7 +752,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v4.1.5</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v4.1.6</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -907,7 +909,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v4.1.5";
+const APP_VERSION = "v4.1.6";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "lab", "tools", "profile", "risk", "demat"];
@@ -1249,55 +1251,92 @@ function codeFromIdea(txt) { $("cbTask").value = String(txt || "").slice(0, 1500
 async function runCodeBuild() {
   const task = ($("cbTask").value || "").trim();
   if (task.length < 8) { alert("Sujhav thoda saaf likhein."); return; }
-  $("cbOut").textContent = "⏳ AI chalu file padh kar badlav bana raha hai (30-90 second)...";
-  const r = await api("/api/agent/build", "POST", { task, file: $("cbFile").value }, 150000);
+  $("cbOut").textContent = "⏳ AI tay kar raha hai kin file me badlav chahiye, phir har file padh kar badlav bana raha hai (1-3 minute)...";
+  const r = await api("/api/agent/build", "POST", { task, file: $("cbFile").value }, 300000);
   const d = r.data || {};
   const list = (t, a) => a && a.length ? `<div class="grp-title">${t}</div>` + a.map(x => `<div style="font-size:12px;">• ${esc(x)}</div>`).join("") : "";
-  let h = `<div><b>${esc(d.file || "")}</b> ${d.label ? `<span class="muted">(${esc(d.label)})</span>` : ""}</div><p>${esc(d.summary || "")}</p>`;
-  h += list("✅ Fayde", d.benefits) + list("⚠️ Khatre", d.risks) + list("🧪 PAPER me kaise jaanchein", d.test_steps);
-  if (d.problems && d.problems.length) h += `<div class="muted" style="font-size:11px;">Chhode gaye badlav: ${esc(d.problems.join("; "))}</div>`;
-  if (r.ok && d.ok) {
-    cbDraft = d.draft_id;
-    h += `<div class="grp-title">📝 Badlav (${d.applied} jagah, ${d.diff_lines} line diff)</div><pre style="max-height:260px; overflow:auto; font-size:11px; background:#0b1120; padding:8px; border-radius:8px; white-space:pre-wrap;">${esc(d.diff || "")}</pre>
-      <button class="btn btn-blue btn-sm" style="width:100%; margin-top:8px;" onclick="cbDownload()">⬇️ Poori file download (.txt — Claude ko bhejne ke liye)</button>
-      <div id="cbDl" class="sub-panel hidden" style="margin-top:6px;"></div>
-      <div class="grid2" style="margin-top:8px;"><button class="btn btn-dark btn-sm" onclick="cbCopy()">📋 Poori file copy</button><button class="btn btn-green btn-sm" onclick="cbCommit()">🚀 PIN se Commit</button></div>
-      <p class="muted" style="font-size:11px;">${esc(d.note || "")}</p>`;
-    setText("cbBadge", "Draft taiyar");
-  } else {
-    h += `<div class="warn-strip">${esc(d.msg || "Code nahi bana")}</div>`;
-    setText("cbBadge", "AI");
-  }
+  const F = d.files || (d.file ? [d] : []);
+  cbGroup = d.group_id || null;
+  let h = "";
+  if (F.length > 1 || d.picked) h += `<div class="muted" style="font-size:12px;">📂 ${F.length} file chuni (${esc(d.picked_by || "")}): <b>${esc(F.map(f => f.file).join(", "))}</b>${d.picked ? " — " + esc(d.picked) : ""}</div>`;
+  F.forEach((f, i) => {
+    h += `<div class="sub-panel" style="margin-top:8px;"><div><b>${i + 1}. ${esc(f.file || "")}</b> ${f.label ? `<span class="muted">(${esc(f.label)})</span>` : ""} ${f.ok ? "✅" : "❌"}</div><p>${esc(f.summary || "")}</p>`;
+    h += list("✅ Fayde", f.benefits) + list("⚠️ Khatre", f.risks) + list("🧪 PAPER me kaise jaanchein", f.test_steps);
+    if (f.problems && f.problems.length) h += `<div class="muted" style="font-size:11px;">Chhode gaye badlav: ${esc(f.problems.join("; "))}</div>`;
+    if (f.ok) {
+      h += `<div class="grp-title">📝 Badlav (${f.applied} jagah, ${f.diff_lines} line diff)</div><pre class="cb-diff" id="cbDiff${i}" style="max-height:260px; overflow:auto; font-size:11px; background:#0b1120; padding:8px; border-radius:8px; white-space:pre-wrap;">${esc(f.diff || "")}</pre>
+        <div class="grid2" style="margin-top:6px;"><button class="btn btn-blue btn-sm" onclick="cbDownload('${esc(f.draft_id)}', ${i})">⬇️ Download</button><button class="btn btn-dark btn-sm" onclick="cbCopy('${esc(f.draft_id)}')">📋 Copy</button></div>
+        <div id="cbDl${i}" class="sub-panel hidden" style="margin-top:6px;"></div>`;
+    } else h += `<div class="warn-strip">${esc(f.msg || "Is file ka badlav nahi bana")}</div>`;
+    h += `</div>`;
+  });
+  if (d.msg) h += `<div class="warn-strip" style="margin-top:8px;">${esc(d.msg)}</div>`;
+  if (r.ok && d.ok && cbGroup) {
+    h += `<button class="btn btn-green btn-sm" style="width:100%; margin-top:10px;" onclick="cbCommitAll()">🚀 ${F.length > 1 ? "Saari " + F.length + " file" : "File"} PIN se Commit</button>
+      <p class="muted" style="font-size:11px;">${esc(d.note || "")} Ya download karke 📁 Code Update (Auto-Commit) se khud commit karein — pehle 1_, phir 2_.</p>`;
+    setText("cbBadge", F.length > 1 ? F.length + " file taiyar" : "Draft taiyar");
+  } else setText("cbBadge", "AI");
   $("cbOut").innerHTML = h;
+  document.querySelectorAll("#cbOut pre.cb-diff").forEach(makeRsz);
 }
-async function cbCopy() {
-  if (!cbDraft) return;
-  const r = await api("/api/agent/build-file/" + cbDraft);
+let cbGroup = null;
+async function cbCopy(did) {
+  did = did || cbDraft; if (!did) return;
+  const r = await api("/api/agent/build-file/" + did);
   if (r.ok && r.data.ok) copyText(r.data.code, "Poori file copy ho gayi"); else alert((r.data && r.data.msg) || "Draft nahi mila");
 }
-async function cbDownload() {
-  if (!cbDraft) return;
-  const r = await api("/api/agent/build-link/" + cbDraft, "POST", {});
+async function cbDownload(did, i) {
+  did = did || cbDraft; if (!did) return;
+  const r = await api("/api/agent/build-link/" + did, "POST", {});
   if (!(r.ok && r.data.ok)) { alert((r.data && r.data.msg) || "Link nahi bana"); return; }
   const url = r.data.url;
   if (!inApk()) {
     const a = document.createElement("a"); a.href = url; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
   }
-  const box = $("cbDl");
+  const box = $("cbDl" + (i ?? ""));
+  if (!box) return;
   box.classList.remove("hidden");
-  box.innerHTML = `<b>⬇️ Download link (30 min chalega)</b><br><small class="muted">App ke andar file save nahi hoti — link copy karke <b>Chrome</b> me paste karein. File <b>Downloads</b> folder me aa jayegi, wahi Claude ko bhejein (poori, bina kate).</small>
+  box.innerHTML = `<b>⬇️ Download link (30 min chalega)</b><br><small class="muted">${inApk() ? "App ke andar file save nahi hoti — link copy karke <b>Chrome</b> me paste karein. " : ""}File <b>Downloads</b> folder me aa jayegi (1_…/2_… naam se). Phir 📁 Code Update me commit karein ya Claude ko bhejein.</small>
     <div style="word-break:break-all; font-size:11px; margin:6px 0;">${esc(url)}</div>
-    <button id="cbDlCopy" class="btn btn-green btn-sm" style="width:100%;">📋 Link copy karein</button>`;
-  $("cbDlCopy").onclick = () => copyText(url, "Link copy ho gaya — Chrome me paste karein");
+    <button class="btn btn-green btn-sm" style="width:100%;" onclick="copyText('${esc(url)}', 'Link copy ho gaya — Chrome me paste karein')">📋 Link copy karein</button>`;
 }
-async function cbCommit() {
-  if (!cbDraft) return;
-  const pin = await askPin("🔐 Code Commit", "Commit ke liye App PIN daalein (server restart hoga).");
+async function cbCommitAll() {
+  if (!cbGroup) return;
+  const pin = await askPin("🔐 Code Commit", "Saari file commit ke liye App PIN daalein (server restart hoga).");
   if (!pin) return;
-  const r = await api("/api/agent/build-commit", "POST", { draft_id: cbDraft, pin });
-  alert((r.data && (r.data.msg || (r.data.ok ? "✅ Commit ho gaya — 3 min baad Clear cache" : ""))) || "Commit nahi hua");
-  if (r.ok && r.data.ok) { cbDraft = null; setText("cbBadge", "Commit ✅"); }
+  const r = await api("/api/agent/build-commit-all", "POST", { group_id: cbGroup, pin }, 120000);
+  alert((r.data && r.data.msg) || "Commit nahi hua");
+  if (r.ok && r.data.ok) { cbGroup = null; setText("cbBadge", "Commit ✅"); }
 }
+async function cbCommit() { return cbCommitAll(); }
+
+// ⇕ Dabba bada/chhota: neeche ki patti ungli se khinchein (size yaad rehta hai); 2 baar tap = poora khula / wapas
+function makeRsz(el) {
+  if (!el || el.dataset.rsz) return;
+  el.dataset.rsz = "1";
+  const bar = document.createElement("div");
+  bar.className = "rsz-h"; bar.textContent = "⇕ khinch kar bada / chhota (2 tap = poora)";
+  el.after(bar);
+  const key = el.id ? "rsz_" + el.id : null;
+  try { const v = key && localStorage.getItem(key); if (v) { el.style.maxHeight = v; el.style.height = v; } } catch (_) {}
+  let y0 = 0, h0 = 0, last = 0;
+  const set = px => { el.style.maxHeight = px + "px"; el.style.height = px + "px"; };
+  const mv = e => { set(Math.max(80, Math.min(window.innerHeight * 0.92, h0 + (e.clientY - y0)))); e.preventDefault(); };
+  const up = () => { document.removeEventListener("pointermove", mv); document.removeEventListener("pointerup", up);
+    try { if (key) localStorage.setItem(key, el.style.height); } catch (_) {} };
+  bar.addEventListener("pointerdown", e => {
+    const now = Date.now();
+    if (now - last < 350) {   // 2 baar tap
+      const big = el.getBoundingClientRect().height < window.innerHeight * 0.6;
+      if (big) set(Math.round(window.innerHeight * 0.8)); else { el.style.maxHeight = ""; el.style.height = ""; }
+      try { if (key) localStorage.setItem(key, el.style.height); } catch (_) {}
+      last = 0; e.preventDefault(); return;
+    }
+    last = now; y0 = e.clientY; h0 = el.getBoundingClientRect().height;
+    document.addEventListener("pointermove", mv, { passive: false }); document.addEventListener("pointerup", up); e.preventDefault();
+  });
+}
+document.querySelectorAll(".log-box, .oc-wrap").forEach(makeRsz);
 
 // ---------------- Master Agent ----------------
 let mrLast = null;
