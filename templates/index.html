@@ -396,6 +396,7 @@
       <div class="ag-row"><div class="ag-t"><b>💼 LIVE capital (Kotak fund)</b><small>AUTO = Risk Agent bazaar dekh kar Kotak fund ka 20-50% lagaye (TREND 50%, MIXED 40%, RANGE 30%, VIX/nuksaan par kam) · MANUAL = aapki likhi rakam (0 = poora fund)</small></div><label class="sw"><input id="setLiveAuto" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>📈 Munafe me lot badhao (Pyramid)</b><small>Trade +10% munafe me, bazaar TREND aur Analyst usi disha me ho to 1 lot aur — sirf tab jab pehle lot ka pakka munafa naye lot ke poore SL se zyada ho (dono milakar nuksaan nahi). Ek trade me ek hi baar</small></div><label class="sw"><input id="setPyr" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>💰 Munafa bachao (Paltav-Exit + din ka guard)</b><small>Trade +8% dekh chuka ho aur bazaar palatne ke 2 sanket (Analyst ulta · index wapas · munafa ⅓ gira) → wahin book. Din ka munafa sabse upar se tay % wapas gaya → sab band, din band</small></div><label class="sw"><input id="setProfitGuard" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🛡️ Din ki Max Loss = capital ka %</b><small>AUTO = Risk Agent din ki Max Loss bazaar ke hisaab se rakhe, par capital ke neeche likhe % (shuruaat 8%) se zyada kabhi nahi; aapki "Max Loss Kill-Switch" seema upar ki had. MANUAL = capital % ki rok nahi</small></div><label class="sw"><input id="setDayCap" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🚀 Smart Target + 🎚️ Ummeed (munafa)</b><small>AUTO = munafe me ummeed (Analyst saath / index high ke paas / TREND) (+5% ke baad) 2-3 → 70% munafa pakka, 0-1 → 75% pakka, 0 → jo munafa hai wahin book. Target par chaal jaari → target aage. MANUAL = purana</small></div><label class="sw"><input id="setSmartTgt" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🧯 🎚️ Ummeed (nuksaan)</b><small>AUTO = lete hi galat (ummeed 0) → turant bahar; ummeed (Analyst saath / index laut raha / entry ke paas) 1 → din ki Max Loss ka 20%, 2 → 35%, 3 → 50% par bahar (50% se aage kabhi nahi). Din ki Max Loss bhi Risk Agent bazaar + capital (8% se zyada nahi) ke hisaab se — recovery ke liye seema bache. MANUAL = sirf SL</small></div><label class="sw"><input id="setLossCut" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🎯 Sabse zyada munafe wala trade</b><small>AUTO = har saaf signal wale index ke 1 ITM / ATM / 1-2 OTM strike me jiska andazan munafa sabse zyada (risk se bada) wahi — daam sasta ho ya mehenga. Pehla trade 3%+ munafe me ho to usi index me alag strike bhi. Andazan munafa plus me na ho to trade nahi. MANUAL = purana tareeka (sabse mazboot index ka ATM, phir OTM)</small></div><label class="sw"><input id="setBestPick" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
@@ -437,6 +438,7 @@
         <div><label>🕒 Aakhri Auto entry (IST)</label><input id="setLastEntry" type="time" class="inp"></div>
         <div><label>🔢 Din me max Auto trade</label><input id="setMaxDay" type="number" min="1" max="30" class="inp"></div>
         <div><label>🎯 Ek trade me max lot (AUTO)</label><input id="setMaxLots" type="number" min="1" max="20" class="inp"></div>
+        <div><label>🛡️ Din ki Max Loss = capital ka % (AUTO)</label><input id="setDayCapPct" type="number" min="1" max="25" step="0.5" class="inp"></div>
         <div><label>🛡️ 1 trade ka max risk (% Max Loss)</label><input id="setTradeRisk" type="number" min="10" max="100" step="5" class="inp"></div>
         <div><label>💰 Din ka munafa kitna % wapas = band</label><input id="setGiveback" type="number" min="10" max="80" step="5" class="inp"></div>
         <div><label>📏 Din ki chaal % (iske baad entry nahi, 0=band)</label><input id="setRangeEx" type="number" min="0" max="200" class="inp"></div>
@@ -606,7 +608,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.1.4</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.1.5</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -658,6 +660,7 @@
       <div class="ag-row"><div class="ag-t"><b>🔬 Backtest Agent</b><small>Haal me haari strategy band</small></div><label class="sw"><input id="lcBt" type="checkbox" onchange="labCfgSw(this,'bt_agent_on')"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>💰 Capital ke hisaab se strike</b><small>ATM mehnga ho to 1-2 strike OTM</small></div><label class="sw"><input id="lcBud" type="checkbox" onchange="labCfgSw(this,'budget_strike')"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>💰 Munafa bachao</b><small>Paltav-Exit + din ka munafa guard (asli niyam)</small></div><label class="sw"><input id="lcPg" type="checkbox" onchange="labCfgSw(this,'profit_guard_on')"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>🛡️ Din ki Max Loss = capital ka %</b><small>Lab capital ka % se zyada nahi (asli niyam)</small></div><label class="sw"><input id="lcDc" type="checkbox" onchange="labCfgSw(this,'day_loss_cap_on')"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🚀 Smart Target + munafa</b><small>Target aage / chhota munafa book / waapsi par jaldi-exit nahi (asli niyam)</small></div><label class="sw"><input id="lcSt" type="checkbox" onchange="labCfgSw(this,'smart_target_on')"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🧯 Nuksaan jaldi kaato</b><small>Bazaar khilaaf → chhote nuksaan par bahar (asli niyam)</small></div><label class="sw"><input id="lcLc" type="checkbox" onchange="labCfgSw(this,'loss_cut_on')"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🎯 Sabse zyada munafe wala trade</b><small>ATM / 1-2 OTM me andazan munafa sabse zyada wala (asli niyam)</small></div><label class="sw"><input id="lcBest" type="checkbox" onchange="labCfgSw(this,'best_pick_auto')"><span></span></label></div>
@@ -679,6 +682,7 @@
         <div><label class="muted" style="font-size:11px;">Pehli entry (Lab ghadi)</label><input id="lc_first_entry" type="text" placeholder="09:45"></div>
         <div><label class="muted" style="font-size:11px;">Jaldi entry kab se</label><input id="lc_early_from" type="text" placeholder="09:16"></div>
         <div><label class="muted" style="font-size:11px;">Ek trade me max lot</label><input id="lc_max_lots_auto" type="number" step="1"></div>
+        <div><label class="muted" style="font-size:11px;">Din Max Loss = capital %</label><input id="lc_day_loss_cap_pct" type="number" step="0.5"></div>
         <div><label class="muted" style="font-size:11px;">Din me max Auto trade</label><input id="lc_max_trades_day" type="number" step="1"></div>
         <div><label class="muted" style="font-size:11px;">1 trade max risk (% Max Loss)</label><input id="lc_trade_risk_pct" type="number" step="5"></div>
         <div><label class="muted" style="font-size:11px;">Munafa % wapas = band</label><input id="lc_day_giveback_pct" type="number" step="5"></div>
@@ -723,7 +727,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v4.1.4</span>
+        <span id="verBadge" class="badge badge-g">v4.1.5</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -746,7 +750,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v4.1.4</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v4.1.5</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -903,7 +907,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v4.1.4";
+const APP_VERSION = "v4.1.5";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "lab", "tools", "profile", "risk", "demat"];
@@ -2278,6 +2282,8 @@ async function refreshStatus() {
       $("setTradeRisk").value = s.trade_risk_pct ?? 50;
       $("setMaxDay").value = s.max_trades_day ?? 6;
       $("setMaxLots").value = s.max_lots_auto ?? 5;
+      $("setDayCapPct").value = s.day_loss_cap_pct ?? 8;
+      $("setDayCap").checked = s.day_loss_cap_on !== false;
       $("setGiveback").value = s.day_giveback_pct ?? 40;
       $("setMaxSlip").value = s.max_slip_pct ?? 3;
       $("setSpread").value = s.max_spread_pct || 3;
@@ -2366,8 +2372,8 @@ async function setModeSecure(next) {
 }
 async function toggleMode() { await setModeSecure(currentMode === "LIVE" ? "PAPER" : "LIVE"); riskLoaded = false; refreshStatus(); }
 const TOGGLE_KEYS = { setAiRisk: "ai_dynamic_risk", setAnalyst: "analyst_mode", setRealPaper: "paper_real_price", set247: "allow_24x7", setNews: "news_guard", setBe: "breakeven_lock",
-  setRiskAgent: "risk_agent_on", setBudget: "budget_strike", setLiveAuto: "live_cap_auto", setPyr: "pyramid_on", setSmartExit: "smart_exit_on", setProfitGuard: "profit_guard_on", setDataAgent: "data_agent_on", setTrendGuard: "trend_guard_on", setEarly: "early_entry_auto", setBestPick: "best_pick_auto", setLossCut: "loss_cut_on", setSmartTgt: "smart_target_on", setMasterAuto: "master_auto_on", setMasterApply: "master_auto_apply" };
-const AG_IDS = ["setRiskAgent", "setLiveAuto", "setPyr", "setSmartExit", "setProfitGuard", "setDataAgent", "setTrendGuard", "setEarly", "setBestPick", "setLossCut", "setSmartTgt", "setBudget", "setSmartAuto", "setAnalyst", "setBtAuto", "setAiRisk", "setNews", "setBe", "setMasterAuto", "setMasterApply", "setAuditor"];
+  setRiskAgent: "risk_agent_on", setBudget: "budget_strike", setLiveAuto: "live_cap_auto", setPyr: "pyramid_on", setSmartExit: "smart_exit_on", setProfitGuard: "profit_guard_on", setDataAgent: "data_agent_on", setTrendGuard: "trend_guard_on", setEarly: "early_entry_auto", setBestPick: "best_pick_auto", setLossCut: "loss_cut_on", setSmartTgt: "smart_target_on", setDayCap: "day_loss_cap_on", setMasterAuto: "master_auto_on", setMasterApply: "master_auto_apply" };
+const AG_IDS = ["setRiskAgent", "setLiveAuto", "setPyr", "setSmartExit", "setProfitGuard", "setDataAgent", "setTrendGuard", "setEarly", "setBestPick", "setLossCut", "setSmartTgt", "setDayCap", "setBudget", "setSmartAuto", "setAnalyst", "setBtAuto", "setAiRisk", "setNews", "setBe", "setMasterAuto", "setMasterApply", "setAuditor"];
 const RA_MAP = { setSl: "stop_loss_pct", setTgtPct: "target_pct", setTsl: "trailing_sl_pct", setMaxPos: "max_open_positions",
   setRangeEx: "range_exhaust_pct", setCoolN: "cool_losses", setCoolM: "cool_minutes", setGap: "reentry_gap_min",
   setLastEntry: "last_entry", setExpCut: "expiry_cutoff", setSpread: "max_spread_pct", setMaxSlip: "max_slip_pct",
@@ -2494,6 +2500,7 @@ async function saveRisk() {
     trade_risk_pct: Number($("setTradeRisk").value) || 50,
     max_trades_day: Number($("setMaxDay").value) || 6,
     max_lots_auto: Number($("setMaxLots").value) || 5,
+    day_loss_cap_pct: Number($("setDayCapPct").value) || 8,
     day_giveback_pct: Number($("setGiveback").value) || 40,
     max_slip_pct: Number($("setMaxSlip").value) || 3,
     max_spread_pct: Number($("setSpread").value) || 3,
@@ -2765,7 +2772,7 @@ function renderLab(d) {
   const sel = $("lcStrat");
   if (sel && !sel.options.length) sel.innerHTML = Object.keys(d.strategies || {}).map(k => `<option value="${k}">${esc((d.strategies[k] || k).split(" (")[0].split(" —")[0])}</option>`).join("");
   if (document.activeElement !== sel) sel.value = c.strategy_mode || "ANALYST";
-  [["lcRA", "risk_agent_on"], ["lcPyr", "pyramid_on"], ["lcSx", "smart_exit_on"], ["lcBe", "breakeven_lock"], ["lcBt", "bt_agent_on"], ["lcBud", "budget_strike"], ["lcPg", "profit_guard_on"], ["lcSg", "static_guard"], ["lcTg", "trend_guard_on"], ["lcEarly", "early_entry_auto"], ["lcBest", "best_pick_auto"], ["lcLc", "loss_cut_on"], ["lcSt", "smart_target_on"]].forEach(([id, k]) => { $(id).checked = c[k] !== false; });
+  [["lcRA", "risk_agent_on"], ["lcPyr", "pyramid_on"], ["lcSx", "smart_exit_on"], ["lcBe", "breakeven_lock"], ["lcBt", "bt_agent_on"], ["lcBud", "budget_strike"], ["lcPg", "profit_guard_on"], ["lcSg", "static_guard"], ["lcTg", "trend_guard_on"], ["lcEarly", "early_entry_auto"], ["lcBest", "best_pick_auto"], ["lcLc", "loss_cut_on"], ["lcSt", "smart_target_on"], ["lcDc", "day_loss_cap_on"]].forEach(([id, k]) => { $(id).checked = c[k] !== false; });
   LAB_BOX.forEach(k => { const el = $("lc_" + k); if (!el) return; const locked = c.risk_agent_on !== false && ak.includes(k);
     el.disabled = locked; el.style.opacity = locked ? 0.55 : 1;
     if (document.activeElement !== el) el.value = locked && e[k] !== undefined && e[k] !== null ? e[k] : (c[k] ?? ""); });
@@ -2806,7 +2813,7 @@ async function labPost(url, body) {
 }
 function labToggleOn() { if (labData) labPost("/api/lab/settings", { on: !labData.set.on }).then(ok => ok && showToast(labData.set.on ? "🌙 Lab chalu" : "Lab band")); }
 async function labSaveSw(el, key) { const ok = await labPost("/api/lab/settings", { [key]: el.checked }); if (!ok) el.checked = !el.checked; else showToast("✅ Save: " + (el.checked ? "AUTO" : "MANUAL")); }
-const LAB_BOX = ["stop_loss_pct", "target_pct", "trailing_sl_pct", "reentry_gap_min", "cool_losses", "cool_minutes", "max_open_positions", "last_entry", "daily_max_loss", "daily_profit_target", "daily_capital", "first_entry", "early_from", "trade_risk_pct", "day_giveback_pct", "max_trades_day", "max_lots_auto"];
+const LAB_BOX = ["stop_loss_pct", "target_pct", "trailing_sl_pct", "reentry_gap_min", "cool_losses", "cool_minutes", "max_open_positions", "last_entry", "daily_max_loss", "daily_profit_target", "daily_capital", "first_entry", "early_from", "trade_risk_pct", "day_giveback_pct", "max_trades_day", "max_lots_auto", "day_loss_cap_pct"];
 async function labCfgSave(body) { const ok = await labPost("/api/lab/cfg", body); if (ok) showToast("🌙 Lab setting save (asli par asar nahi)"); return ok; }
 async function labCfgSw(el, key) { const ok = await labCfgSave({ [key]: el.checked }); if (!ok) el.checked = !el.checked; }
 function labCfgSaveBoxes() {
