@@ -71,7 +71,7 @@
   .agent-dim { opacity:.55; }
   .agent-dim input:disabled, input.inp:disabled { cursor:not-allowed; }
   .ra-box { background:rgba(16,185,129,.08); border:1px solid rgba(16,185,129,.3); border-radius:10px; padding:8px 10px; font-size:12px; margin:6px 0 2px; line-height:1.45; }
-  .ai-box { background:#0b1324; border:1px solid #1e3a8a; border-radius:10px; padding:10px; font-size:12px; line-height:1.5; white-space:pre-wrap; margin-top:8px; }
+  .ai-box { background:#0b1324; border:1px solid #1e3a8a; border-radius:10px; padding:10px; font-size:12px; line-height:1.5; white-space:pre-wrap; margin-top:8px; max-height:420px; overflow-y:auto; }
   .pcr-bar-wrap { height:10px; background:#ef4444; border-radius:999px; overflow:hidden; margin:8px 0; display:flex; }
   .pcr-bar-bull { background:#10b981; height:100%; transition:width .4s ease; }
   .btn, .pill, .nav button, .btn-refresh { transition:transform .12s ease, opacity .15s ease; }
@@ -398,6 +398,7 @@
       <div class="ag-row"><div class="ag-t"><b>💼 LIVE capital (Kotak fund)</b><small>AUTO = Risk Agent bazaar dekh kar Kotak fund ka 20-50% lagaye (TREND 50%, MIXED 40%, RANGE 30%, VIX/nuksaan par kam) · MANUAL = aapki likhi rakam (0 = poora fund)</small></div><label class="sw"><input id="setLiveAuto" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>📈 Munafe me lot badhao (Pyramid)</b><small>Trade +10% munafe me, bazaar TREND aur Analyst usi disha me ho to 1 lot aur — sirf tab jab pehle lot ka pakka munafa naye lot ke poore SL se zyada ho (dono milakar nuksaan nahi). Ek trade me ek hi baar</small></div><label class="sw"><input id="setPyr" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>💰 Munafa bachao (Paltav-Exit + din ka guard)</b><small>Trade +8% dekh chuka ho aur bazaar palatne ke 2 sanket (Analyst ulta · index wapas · munafa ⅓ gira) → wahin book. Din ka munafa sabse upar se tay % wapas gaya → sab band, din band</small></div><label class="sw"><input id="setProfitGuard" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>📨 Telegram par trade alert</b><small>ON = har entry / exit (strike, lot, bhav, SL, target, kyon, P&L) aapke Telegram par. Wahi bot jo OTP bhejta hai (Render par TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID). Lab ke trade nahi jaate</small></div><label class="sw"><input id="setTg" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🛡️ Din ki Max Loss = capital ka %</b><small>AUTO = Risk Agent din ki Max Loss bazaar ke hisaab se rakhe, par capital ke neeche likhe % (shuruaat 8%) se zyada kabhi nahi; aapki "Max Loss Kill-Switch" seema upar ki had. MANUAL = capital % ki rok nahi</small></div><label class="sw"><input id="setDayCap" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🚀 Smart Target + 🎚️ Ummeed (munafa)</b><small>AUTO = munafe me ummeed (Analyst saath / index high ke paas / TREND) (+5% ke baad) 2-3 → 70% munafa pakka, 0-1 → 75% pakka, 0 → jo munafa hai wahin book. Target par chaal jaari → target aage. MANUAL = purana</small></div><label class="sw"><input id="setSmartTgt" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🧯 🎚️ Ummeed (nuksaan)</b><small>AUTO = lete hi galat (ummeed 0) → turant bahar; ummeed (Analyst saath / index laut raha / entry ke paas) 1 → din ki Max Loss ka 20%, 2 → 35%, 3 → 50% par bahar (50% se aage kabhi nahi). Din ki Max Loss bhi Risk Agent bazaar + capital (8% se zyada nahi) ke hisaab se — recovery ke liye seema bache. MANUAL = sirf SL</small></div><label class="sw"><input id="setLossCut" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
@@ -610,7 +611,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.1.6</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.1.8</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -729,7 +730,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v4.1.6</span>
+        <span id="verBadge" class="badge badge-g">v4.1.8</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -752,7 +753,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v4.1.6</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v4.1.8</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -909,7 +910,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v4.1.6";
+const APP_VERSION = "v4.1.8";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "lab", "tools", "profile", "risk", "demat"];
@@ -1317,6 +1318,8 @@ function makeRsz(el) {
   const bar = document.createElement("div");
   bar.className = "rsz-h"; bar.textContent = "⇕ khinch kar bada / chhota (2 tap = poora)";
   el.after(bar);
+  const vis = () => bar.classList.toggle("hidden", el.classList.contains("hidden"));   // dabba chhupa to patti bhi
+  vis(); new MutationObserver(vis).observe(el, { attributes: true, attributeFilter: ["class"] });
   const key = el.id ? "rsz_" + el.id : null;
   try { const v = key && localStorage.getItem(key); if (v) { el.style.maxHeight = v; el.style.height = v; } } catch (_) {}
   let y0 = 0, h0 = 0, last = 0;
@@ -1336,7 +1339,7 @@ function makeRsz(el) {
     document.addEventListener("pointermove", mv, { passive: false }); document.addEventListener("pointerup", up); e.preventDefault();
   });
 }
-document.querySelectorAll(".log-box, .oc-wrap").forEach(makeRsz);
+document.querySelectorAll(".log-box, .oc-wrap, .ai-box, #aiChecks").forEach(makeRsz);
 
 // ---------------- Master Agent ----------------
 let mrLast = null;
@@ -1760,15 +1763,26 @@ async function refreshAnalyst() {
   } finally { anInFlight = false; }
 }
 setInterval(() => { if (appVisible && !document.hidden && activeTab === "chart") refreshAnalyst(); }, 30000);
+// 📜 Pichhla achha AI jawab phone me yaad — naya jawab fail ho (Gemini/net) to purana neeche dikhe, kho na jaye
+function aiKeep(kind, text, ok) {
+  const k = "ai_last_" + kind;
+  let prev = null;
+  try { prev = JSON.parse(localStorage.getItem(k) || "null"); } catch (_) {}
+  if (ok) { try { localStorage.setItem(k, JSON.stringify({ t: new Date().toLocaleString("en-IN"), text })); } catch (_) {} return ""; }
+  return prev && prev.text ? `\n\n────────────\n📜 Pichhla AI jawab (${prev.t}):\n${prev.text}` : "";
+}
+function aiFailed(d) { return !d || !d.report || /AI nahi mila|nahi mila:|error/i.test(String(d.report).slice(0, 160)); }
 async function runMarketView() {
   const box = $("anAi"); box.classList.remove("hidden"); box.textContent = "🤖 AI asli OI/PCR data padh raha hai (10-40 sec)...";
   const r = await api("/api/agent/market-view", "POST", {}, 90000);
-  box.textContent = (r.data && (r.data.report || r.data.error)) || "Market view nahi mila.";
+  const d = r.data || {}, txt = d.report || d.error || "Market view nahi mila.";
+  box.textContent = txt + aiKeep("mv", txt, !aiFailed(d));
 }
 async function runFeatureAdvisor() {
   const box = $("anAi"); box.classList.remove("hidden"); box.textContent = "💡 Feature Advisor naye fetcher dhoondh raha hai (10-40 sec)...";
   const r = await api("/api/agent/feature-advisor", "POST", {}, 90000);
-  box.textContent = (r.data && (r.data.report || r.data.error)) || "Sujhav nahi mile.";
+  const d = r.data || {}, txt = d.report || d.error || "Sujhav nahi mile.";
+  box.textContent = txt + aiKeep("fa", txt, !aiFailed(d));
   const ideas = (r.data && r.data.ideas) || [];
   if (ideas.length) {
     const wrap = document.createElement("div");
@@ -2323,6 +2337,7 @@ async function refreshStatus() {
       $("setMaxLots").value = s.max_lots_auto ?? 5;
       $("setDayCapPct").value = s.day_loss_cap_pct ?? 8;
       $("setDayCap").checked = s.day_loss_cap_on !== false;
+      $("setTg").checked = s.tg_alerts_on !== false;
       $("setGiveback").value = s.day_giveback_pct ?? 40;
       $("setMaxSlip").value = s.max_slip_pct ?? 3;
       $("setSpread").value = s.max_spread_pct || 3;
@@ -2411,7 +2426,7 @@ async function setModeSecure(next) {
 }
 async function toggleMode() { await setModeSecure(currentMode === "LIVE" ? "PAPER" : "LIVE"); riskLoaded = false; refreshStatus(); }
 const TOGGLE_KEYS = { setAiRisk: "ai_dynamic_risk", setAnalyst: "analyst_mode", setRealPaper: "paper_real_price", set247: "allow_24x7", setNews: "news_guard", setBe: "breakeven_lock",
-  setRiskAgent: "risk_agent_on", setBudget: "budget_strike", setLiveAuto: "live_cap_auto", setPyr: "pyramid_on", setSmartExit: "smart_exit_on", setProfitGuard: "profit_guard_on", setDataAgent: "data_agent_on", setTrendGuard: "trend_guard_on", setEarly: "early_entry_auto", setBestPick: "best_pick_auto", setLossCut: "loss_cut_on", setSmartTgt: "smart_target_on", setDayCap: "day_loss_cap_on", setMasterAuto: "master_auto_on", setMasterApply: "master_auto_apply" };
+  setRiskAgent: "risk_agent_on", setBudget: "budget_strike", setLiveAuto: "live_cap_auto", setPyr: "pyramid_on", setSmartExit: "smart_exit_on", setProfitGuard: "profit_guard_on", setDataAgent: "data_agent_on", setTrendGuard: "trend_guard_on", setEarly: "early_entry_auto", setBestPick: "best_pick_auto", setLossCut: "loss_cut_on", setSmartTgt: "smart_target_on", setDayCap: "day_loss_cap_on", setTg: "tg_alerts_on", setMasterAuto: "master_auto_on", setMasterApply: "master_auto_apply" };
 const AG_IDS = ["setRiskAgent", "setLiveAuto", "setPyr", "setSmartExit", "setProfitGuard", "setDataAgent", "setTrendGuard", "setEarly", "setBestPick", "setLossCut", "setSmartTgt", "setDayCap", "setBudget", "setSmartAuto", "setAnalyst", "setBtAuto", "setAiRisk", "setNews", "setBe", "setMasterAuto", "setMasterApply", "setAuditor"];
 const RA_MAP = { setSl: "stop_loss_pct", setTgtPct: "target_pct", setTsl: "trailing_sl_pct", setMaxPos: "max_open_positions",
   setRangeEx: "range_exhaust_pct", setCoolN: "cool_losses", setCoolM: "cool_minutes", setGap: "reentry_gap_min",
