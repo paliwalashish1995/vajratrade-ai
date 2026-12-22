@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.1.8"
+APP_VERSION = "v4.1.9"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -2703,6 +2703,42 @@ def _ledger_add(p):
 
 
 _TG_SENT = []   # 📨 Telegram: 1 minute me max 20 sandesh
+TG_GUARD = {"ok": None, "why": "abhi jaancha nahi", "at": 0.0, "bot": ""}
+_TG_SECRET_RE = re.compile(r"\d{6,12}:[A-Za-z0-9_-]{25,}|(?i:(pin|password|passwd|api[_ -]?key|secret|token|mpin|totp)\s*[:=]\s*\S+)")
+
+
+def tg_guard_check():
+    """🛡️ Telegram Guard: (1) token asli/chalu? (getMe) (2) Chat ID aapki PRIVATE chat hai? (group/channel me trade dikhte — mana)
+    Gadbad ho to alert apne aap band (ok=False) + log. App Telegram se kuch PADHTA nahi — sirf bhejta hai."""
+    tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(), os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not tok or not chat:
+        TG_GUARD.update(ok=None, why="Render par TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID set nahi", at=time.time())
+        return TG_GUARD
+    ok, why, bot = False, "", ""
+    try:
+        r = requests.get(f"https://api.telegram.org/bot{tok}/getMe", timeout=8)
+        if r.status_code != 200 or not (r.json() or {}).get("ok"):
+            why = "token galat / band (BotFather me /revoke hua?) — naya token Render me daalein"
+        else:
+            bot = "@" + str(((r.json() or {}).get("result") or {}).get("username", ""))
+            c = requests.get(f"https://api.telegram.org/bot{tok}/getChat", params={"chat_id": chat}, timeout=8)
+            cj = (c.json() or {}) if c.status_code == 200 else {}
+            typ = str((cj.get("result") or {}).get("type", ""))
+            if not cj.get("ok"):
+                why = "Chat ID galat ya bot ko START nahi kiya — apne bot par START dabakar 'hi' bhejein"
+            elif typ != "private":
+                why = f"Chat ID ek {typ} hai (private nahi) — wahan doosre log trade dekh lete; sirf apni chat ka ID daalein"
+            else:
+                ok, why = True, f"{bot} theek, sirf aapki private chat"
+    except Exception as e:
+        why = f"Telegram tak pahunch nahi ({type(e).__name__}) — baad me phir jaanch"
+        ok = None   # net ki dikkat = band nahi karte, agli baar phir jaanch
+    prev = TG_GUARD.get("ok")
+    TG_GUARD.update(ok=ok, why=why, at=time.time(), bot=bot)
+    if ok is False and prev is not False:
+        with state_lock:
+            add_log(f"🛡️ Telegram Guard: alert band kiye — {why}", "WARN")
+    return TG_GUARD
 
 
 def tg_alert(text):
@@ -2722,7 +2758,12 @@ def tg_alert(text):
 
         def _go():
             try:
-                requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", json={"chat_id": chat, "text": str(text)[:900]}, timeout=8)
+                if time.time() - TG_GUARD["at"] > 6 * 3600 or TG_GUARD["ok"] is None:
+                    tg_guard_check()   # har 6 ghante (aur shuru me) pehredaar jaanch
+                if TG_GUARD["ok"] is False:
+                    return
+                msg = _TG_SECRET_RE.sub("[chhupaya]", str(text))[:900]   # galti se bhi koi token/PIN na jaye
+                requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", json={"chat_id": chat, "text": msg}, timeout=8)
             except Exception:
                 pass
         threading.Thread(target=_go, daemon=True).start()
@@ -4438,7 +4479,8 @@ def api_status():
             "guard": {"day_lock": _day_locked(), "day_peak": round(float(runtime.get("day_peak") or 0), 2),
                       "giveback": float(s.get("day_giveback_pct", 40)), "on": bool(s.get("profit_guard_on", True)),
                       "room": _risk_room(es, round(runtime["realized_pnl"] + runtime["unrealized_pnl"], 2), runtime.get("profit_lock")),
-                      "data_blocks": _DATA_AGENT["blocks"] if s.get("data_agent_on", True) else {}, "data_stats": _DATA_AGENT["stats"]},
+                      "data_blocks": _DATA_AGENT["blocks"] if s.get("data_agent_on", True) else {}, "data_stats": _DATA_AGENT["stats"],
+                      "tg": {"ok": TG_GUARD["ok"], "why": TG_GUARD["why"]}},
             "risk_agent": {"on": bool(s.get("risk_agent_on", True)), "active": bool(es.get("_risk_agent")), "regime": RISK_AGENT["regime"],
                            "why": RISK_AGENT["why"], "vals": RISK_AGENT["vals"],
                            "age": int(time.time() - RISK_AGENT["at"]) if RISK_AGENT["at"] else None},
@@ -5631,6 +5673,23 @@ def api_agent_build_commit():
     with state_lock:
         add_log(f"🛠️ Code Builder COMMIT {dr['file']}: {'OK' if res.get('ok') else 'FAIL'}", "SUCCESS" if res.get("ok") else "ERROR")
     return jsonify(res)
+
+
+@app.route("/api/tg/check", methods=["POST"])
+@auth_required
+def api_tg_check():
+    """📨 Telegram Guard abhi jaancho + theek ho to ek 'jud gaya' sandesh."""
+    if rate_limited("tg_check", 5, 300):
+        return jsonify({"ok": False, "msg": "5 min me max 5 baar."}), 429
+    g = dict(tg_guard_check())
+    if g.get("ok"):
+        tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(), os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+        try:
+            requests.post(f"https://api.telegram.org/bot{tok}/sendMessage",
+                          json={"chat_id": chat, "text": f"✅ VajraTrade {APP_VERSION} jud gaya — trade alert yahin aayenge."}, timeout=8)
+        except Exception:
+            pass
+    return jsonify({"ok": bool(g.get("ok")), "msg": g.get("why", "")})
 
 
 @app.route("/api/agent/build-commit-all", methods=["POST"])
