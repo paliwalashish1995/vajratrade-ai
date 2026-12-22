@@ -398,7 +398,7 @@
       <div class="ag-row"><div class="ag-t"><b>💼 LIVE capital (Kotak fund)</b><small>AUTO = Risk Agent bazaar dekh kar Kotak fund ka 20-50% lagaye (TREND 50%, MIXED 40%, RANGE 30%, VIX/nuksaan par kam) · MANUAL = aapki likhi rakam (0 = poora fund)</small></div><label class="sw"><input id="setLiveAuto" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>📈 Munafe me lot badhao (Pyramid)</b><small>Trade +10% munafe me, bazaar TREND aur Analyst usi disha me ho to 1 lot aur — sirf tab jab pehle lot ka pakka munafa naye lot ke poore SL se zyada ho (dono milakar nuksaan nahi). Ek trade me ek hi baar</small></div><label class="sw"><input id="setPyr" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>💰 Munafa bachao (Paltav-Exit + din ka guard)</b><small>Trade +8% dekh chuka ho aur bazaar palatne ke 2 sanket (Analyst ulta · index wapas · munafa ⅓ gira) → wahin book. Din ka munafa sabse upar se tay % wapas gaya → sab band, din band</small></div><label class="sw"><input id="setProfitGuard" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
-      <div class="ag-row"><div class="ag-t"><b>📨 Telegram par trade alert</b><small>ON = har entry / exit (strike, lot, bhav, SL, target, kyon, P&L) aapke Telegram par. Wahi bot jo OTP bhejta hai (Render par TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID). Lab ke trade nahi jaate</small></div><label class="sw"><input id="setTg" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>📨 Telegram par trade alert</b><small>ON = har entry / exit (strike, lot, bhav, SL, target, kyon, P&L) aapke Telegram par. Wahi bot jo OTP bhejta hai (Render par TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID). Lab ke trade nahi jaate. 🛡️ Guard har 6 ghante jaanchta hai: token chalu + sirf aapki private chat — gadbad ho to alert khud band<br><span id="tgStat" class="muted">--</span> <button class="btn btn-dark btn-sm" style="padding:2px 8px; margin-top:4px;" onclick="tgCheck()">🔍 Abhi jaancho</button></small></div><label class="sw"><input id="setTg" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🛡️ Din ki Max Loss = capital ka %</b><small>AUTO = Risk Agent din ki Max Loss bazaar ke hisaab se rakhe, par capital ke neeche likhe % (shuruaat 8%) se zyada kabhi nahi; aapki "Max Loss Kill-Switch" seema upar ki had. MANUAL = capital % ki rok nahi</small></div><label class="sw"><input id="setDayCap" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🚀 Smart Target + 🎚️ Ummeed (munafa)</b><small>AUTO = munafe me ummeed (Analyst saath / index high ke paas / TREND) (+5% ke baad) 2-3 → 70% munafa pakka, 0-1 → 75% pakka, 0 → jo munafa hai wahin book. Target par chaal jaari → target aage. MANUAL = purana</small></div><label class="sw"><input id="setSmartTgt" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🧯 🎚️ Ummeed (nuksaan)</b><small>AUTO = lete hi galat (ummeed 0) → turant bahar; ummeed (Analyst saath / index laut raha / entry ke paas) 1 → din ki Max Loss ka 20%, 2 → 35%, 3 → 50% par bahar (50% se aage kabhi nahi). Din ki Max Loss bhi Risk Agent bazaar + capital (8% se zyada nahi) ke hisaab se — recovery ke liye seema bache. MANUAL = sirf SL</small></div><label class="sw"><input id="setLossCut" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
@@ -611,7 +611,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.1.8</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.2.0</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -730,7 +730,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v4.1.8</span>
+        <span id="verBadge" class="badge badge-g">v4.2.0</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -753,7 +753,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v4.1.8</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v4.2.0</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -910,7 +910,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v4.1.8";
+const APP_VERSION = "v4.2.0";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "lab", "tools", "profile", "risk", "demat"];
@@ -1310,6 +1310,17 @@ async function cbCommitAll() {
   if (r.ok && r.data.ok) { cbGroup = null; setText("cbBadge", "Commit ✅"); }
 }
 async function cbCommit() { return cbCommitAll(); }
+function tgShow(g) {
+  const el = $("tgStat"); if (!el) return;
+  el.textContent = !g ? "Guard: abhi jaancha nahi" : (g.ok === true ? "🛡️ ✅ " : g.ok === false ? "🛡️ ❌ band: " : "🛡️ ⏳ ") + (g.why || "");
+}
+async function tgCheck() {
+  const el = $("tgStat"); if (el) el.textContent = "⏳ jaanch rahe hain...";
+  const r = await api("/api/tg/check", "POST", {}, 30000);
+  const d = r.data || {};
+  tgShow({ ok: d.ok ? true : (/set nahi|pahunch/.test(d.msg || "") ? null : false), why: d.msg || "jawab nahi" });
+  if (d.ok) alert("✅ Telegram jud gaya — bot par 'jud gaya' sandesh dekhiye.");
+}
 
 // ⇕ Dabba bada/chhota: neeche ki patti ungli se khinchein (size yaad rehta hai); 2 baar tap = poora khula / wapas
 function makeRsz(el) {
@@ -2282,6 +2293,7 @@ async function refreshStatus() {
       ? `Max Loss: ₹${money(er.max_loss)} 🛡️ (seema ₹${money(er.max_loss_user)})`
       : "Max Loss: ₹" + money(s.daily_max_loss));
     const gd = d.guard || {};
+    if (gd.tg) { window.__tgGuard = gd.tg; tgShow(gd.tg); }
     setHtmlIfChanged("guardTxt", gd.day_lock ? `<span class="pos-red">🔐 Aaj Auto band: ${esc(gd.day_lock)}</span>`
       : `🛡️ Agla trade max risk ₹${money(Math.max(0, gd.room || 0))}` + (gd.on && gd.day_peak >= 1000 ? ` · 💰 din ka top ₹${money(gd.day_peak)} (${gd.giveback}% wapas = band)` : ""));
     if ($("daStat")) setHtmlIfChanged("daStat", Object.keys(gd.data_stats || {}).length ? Object.entries(gd.data_stats).map(([k, v]) =>
@@ -2338,6 +2350,7 @@ async function refreshStatus() {
       $("setDayCapPct").value = s.day_loss_cap_pct ?? 8;
       $("setDayCap").checked = s.day_loss_cap_on !== false;
       $("setTg").checked = s.tg_alerts_on !== false;
+      tgShow(window.__tgGuard || null);
       $("setGiveback").value = s.day_giveback_pct ?? 40;
       $("setMaxSlip").value = s.max_slip_pct ?? 3;
       $("setSpread").value = s.max_spread_pct || 3;
