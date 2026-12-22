@@ -224,15 +224,26 @@ class VajraMultiRoleAgent:
                 if structured or schema:
                     # JSON form me jawab: model "WAIT... look..." jaisi soch output me nahi likh pata
                     gen.update(responseMimeType="application/json", responseSchema=schema or _BUG_SCHEMA)
+                r = None
                 for attempt in range(2):
-                    # 503 (Gemini server bhara) / 429 (jaldi-jaldi) / 500 — thoda ruk kar ek baar dobara, phir agla model
-                    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/{name}:generateContent",
-                                      headers=hdr, json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen},
-                                      timeout=75)
+                    # 503 (Gemini server bhara) / 429 (jaldi-jaldi) / 500 / connection toota — thoda ruk kar ek baar dobara, phir agla model
+                    try:
+                        r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/{name}:generateContent",
+                                          headers=hdr, json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen},
+                                          timeout=75)
+                    except requests.RequestException as ce:
+                        r = None
+                        last = f"Gemini se connection nahi bana ({type(ce).__name__}) — internet/Google server, 1-2 min baad dobara"
+                        if attempt == 0:
+                            time.sleep(3)
+                            continue
+                        break
                     if r.status_code in (429, 500, 503) and attempt == 0:
                         time.sleep(4)
                         continue
                     break
+                if r is None:
+                    continue
                 if r.status_code == 400 and (structured or schema):
                     # Kuch purane model JSON schema nahi samajhte — saade text me dobara poochho
                     gen.pop("responseMimeType", None)
