@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.1.6"
+APP_VERSION = "v4.1.8"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -274,6 +274,7 @@ DEFAULT_SETTINGS = {
     "first_entry": "09:45",       # 🕘 isse pehle Auto entry nahi (shuru ki uthal-puthal)
     "max_trades_day": 6,
     "max_lots_auto": 5,
+    "tg_alerts_on": True,         # 📨 har trade ki entry/exit Telegram par (Render par TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID chahiye)
     "day_loss_cap_on": True,      # 🛡️ AUTO = din ki Max Loss capital ke "day_loss_cap_pct"% se zyada nahi (aapki likhi seema upar ki had)
     "day_loss_cap_pct": 8.0,      # 🛡️ capital ka kitna % = din ka sabse bada nuksaan           # 🎯 ek Auto trade me max kitne lot (capital + risk-seema me jitne fit, jisme munafa sabse zyada)          # 🔢 din me max kitne Auto trade (kharcha + zyada trading rokna; Pyramid / Manual alag)
     "early_entry_auto": True,     # ⚡ jaldi-entry samay se pehli entry tak sirf mazboot + saaf disha wala trade (aadhe risk par)
@@ -949,10 +950,10 @@ def _risk_agent_calc(s, regime, hm=None, realized=None, ledger=None):
     late_cap = False
     if hm >= "14:00":
         late_cap = True
-        why.append("2 baje ke baad — chhota target (theta)")
+        why.append("2 baje ke baad — pehla target 12% (theta)" + ("; tezi rahi to 🚀 Smart Target aage badhayega" if s.get("smart_target_on", True) else ""))
     elif hm >= "12:00" and any(expiry_today(x) for x in ANALYST_IDX):
         late_cap = True
-        why.append("expiry din — chhota target")
+        why.append("expiry din — pehla target 12% (bhav tez pighalta)" + ("; tezi rahi to 🚀 Smart Target aage badhayega, chhat nahi" if s.get("smart_target_on", True) else ""))
     led = (db_get("trade_ledger", None) or []) if ledger is None else ledger
     days = sorted({r.get("d") for r in led if r.get("d")})[-5:]
     rows = [r for r in led if r.get("d") in days]
@@ -2701,6 +2702,41 @@ def _ledger_add(p):
         print(f"Ledger error: {e}")
 
 
+_TG_SENT = []   # 📨 Telegram: 1 minute me max 20 sandesh
+
+
+def tg_alert(text):
+    """📨 Owner ke Telegram par chhota sandesh (alag thread — engine nahi rukta). Koi PIN/key/Demat detail nahi bhejte."""
+    try:
+        s = db_get("settings", DEFAULT_SETTINGS)
+        if not s.get("tg_alerts_on", True):
+            return
+        tok, chat = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(), os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+        if not tok or not chat:
+            return
+        now = time.time()
+        _TG_SENT[:] = [t for t in _TG_SENT if now - t < 60]
+        if len(_TG_SENT) >= 20:
+            return
+        _TG_SENT.append(now)
+
+        def _go():
+            try:
+                requests.post(f"https://api.telegram.org/bot{tok}/sendMessage", json={"chat_id": chat, "text": str(text)[:900]}, timeout=8)
+            except Exception:
+                pass
+        threading.Thread(target=_go, daemon=True).start()
+    except Exception:
+        pass
+
+
+def _tg_entry(p, kind="ENTRY"):
+    w = str(p.get("why", "")).split(" | ")
+    tg_alert(f"{'🟢' if p.get('side') == 'CALL' else '🔴'} {kind} {p.get('mode', '')} — {p.get('symbol')} × {p.get('qty')} @ ₹{p.get('entry_price')}\n"
+             f"SL ₹{p.get('sl_price')} | Target ₹{p.get('target_price')}\n"
+             f"Kyon: {' | '.join(x for x in w[:2])[:300]}")
+
+
 def _close_position(p, mode, brokers, reason, closed):
     if mode == "LIVE" and p.get("contract"):
         info = live_contract(p["symbol"])
@@ -2756,6 +2792,9 @@ def _close_position_inner(p, mode, brokers, reason, closed):
     closed.insert(0, p)
     _ledger_add(p)
     _cooling_update(p)
+    pn = float(p.get("pnl") or 0)
+    tg_alert(f"{'✅' if pn >= 0 else '❌'} EXIT {p.get('mode', '')} — {p.get('symbol')} × {p.get('qty')} @ ₹{p.get('exit_price')} (entry ₹{p.get('entry_price')})\n"
+             f"P&L ₹{round(pn, 2)} | Wajah: {reason}\nAaj ka kul (band trade): ₹{runtime.get('realized_pnl')}")
     return True
 
 
@@ -3315,6 +3354,7 @@ def _try_pyramid_locked(s, brokers, mode, now_ts):
             _live_after_entry_locked(runtime["open_positions"][-1], plan["entry"])
         persist_engine_state_locked()
         add_log(f"{'LIVE' if mode == 'LIVE' else 'PAPER'} {why}", "SUCCESS")
+        _tg_entry(runtime["open_positions"][-1], "PYRAMID")
         return True
     return False
 
@@ -3940,6 +3980,7 @@ def step_engine_locked():
     persist_engine_state_locked()
     px = "asli bhav" if plan["price_mode"] == "REAL" else "NAKLI daam"
     add_log(f"{'LIVE' if mode == 'LIVE' else 'PAPER'} BUY {'CALL' if opt_side == 'CE' else 'PUT'} [{acc_tag}] {symbol} x{lot} @ Rs.{plan['entry']} ({px}) | Kyon: {why}", "INFO")
+    _tg_entry(runtime["open_positions"][-1])
 
 
 def cloud_trading_loop():
@@ -4513,6 +4554,7 @@ def api_manual_order():
             _live_after_entry_locked(runtime["open_positions"][0], plan["entry"])
         persist_engine_state_locked()
         add_log(f"MANUAL BUY {'CALL' if opt_type == 'CE' else 'PUT'} [{acc_tag}] {symbol} x{qty} @ Rs.{plan['entry']} | {'OVERNIGHT' if product == 'NRML' else 'INTRADAY'} | SL: Rs.{plan['sl']}", "SUCCESS")
+        _tg_entry(runtime["open_positions"][-1], "MANUAL")
         return jsonify({"status": "OK", "symbol": symbol, "entry": plan["entry"]})
 
 
@@ -4967,7 +5009,7 @@ _NUM_RULES = {
 }
 _BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode", "bt_agent_on",
               "risk_agent_on", "budget_strike", "master_auto_on", "master_auto_apply", "live_cap_auto",
-              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on", "smart_target_on", "day_loss_cap_on")
+              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on", "smart_target_on", "day_loss_cap_on", "tg_alerts_on")
 
 
 @app.route("/api/settings", methods=["POST"])
