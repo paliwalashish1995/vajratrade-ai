@@ -37,7 +37,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.1.9"
+APP_VERSION = "v4.2.0"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -47,7 +47,40 @@ app = Flask(__name__)
 
 fs_db = None
 _mem_cache = {}
-_db_lock = threading.Lock()
+
+
+class _TimedLock:
+    """Saadharan Lock jaisa hi — bas yaad rakhta hai kisne kab pakda. 🔒 Watchdog isse batata hai ki kaunsi line 20s+ atki
+    (22 Dec: v4.1.9 server 1 ghanta atka raha, log me ek line nahi thi — ab aisa chhupa nahi rahega)."""
+
+    def __init__(self, name):
+        self._l, self.name, self.owner, self.since, self.dumped = threading.Lock(), name, None, 0.0, False
+
+    def acquire(self, blocking=True, timeout=-1):
+        ok = self._l.acquire(blocking, timeout)
+        if ok:
+            self.owner, self.since, self.dumped = threading.get_ident(), time.time(), False
+        return ok
+
+    def release(self):
+        self.owner = None
+        self._l.release()
+
+    def locked(self):
+        return self._l.locked()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *a):
+        self.release()
+
+
+_db_lock = _TimedLock("db")
+FS_TIMEOUT = 8          # Firebase ka har kaam max itne second (pehle koi seema nahi thi — atak jaye to poora app atakta)
+_FS_PENDING = {}        # key -> raw: Firebase me likhna baaki (peeche wala writer likhta hai; engine intezaar nahi karta)
+_FS_EVT = threading.Event()
 _otp_store = {"code": None, "expires": 0, "attempts": 0, "last_sent": 0}
 
 _fb_key_raw = os.environ.get("FIREBASE_KEY", "").strip()
@@ -81,17 +114,22 @@ def db_get(key, default):
                 return json.loads(_mem_cache[key])
             except Exception:
                 return default
-        if fs_db is not None:
-            try:
-                doc = fs_db.collection("vajratrade_store").document(key).get()
-                if doc.exists:
-                    raw = doc.to_dict().get("v")
-                    if raw is not None:
-                        _mem_cache[key] = raw
-                        return json.loads(raw)
-                return default
-            except Exception as e:
-                print(f"Firestore read error ({key}): {e}")
+    if fs_db is not None:
+        # 🔓 Firebase lock ke BAHAR aur samay-seema ke saath — Firebase atke to bhi baaki app nahi atakta
+        try:
+            doc = fs_db.collection("vajratrade_store").document(key).get(timeout=FS_TIMEOUT)
+            raw = doc.to_dict().get("v") if doc.exists else None
+            with _db_lock:
+                if key in _mem_cache:          # beech me kisi ne naya likh diya — wahi sahi
+                    raw = _mem_cache[key]
+                elif raw is not None:
+                    _mem_cache[key] = raw
+            if raw is not None:
+                return json.loads(raw)
+            return default
+        except Exception as e:
+            print(f"Firestore read error ({key}): {e}", flush=True)
+    with _db_lock:
         conn = sqlite3.connect(DB_PATH, timeout=5)
         row = conn.execute("SELECT v FROM kv_store WHERE k = ?", (key,)).fetchone()
         conn.close()
@@ -109,14 +147,49 @@ def db_set(key, value):
     with _db_lock:
         _mem_cache[key] = raw
         if fs_db is not None:
-            try:
-                fs_db.collection("vajratrade_store").document(key).set({"v": raw})
-            except Exception as e:
-                print(f"Firestore write error ({key}): {e}")
+            _FS_PENDING[key] = raw      # Firebase me peeche se likha jayega (engine/request intezaar nahi karte)
         conn = sqlite3.connect(DB_PATH, timeout=5)
         conn.execute("REPLACE INTO kv_store (k, v) VALUES (?, ?)", (key, raw))
         conn.commit()
         conn.close()
+    if fs_db is not None:
+        _FS_EVT.set()
+
+
+def _fs_flush(max_wait=None):
+    """Baaki Firebase writes likho (har ek samay-seema ke saath). Fail ho to wapas line me — agli baar phir."""
+    t0 = time.time()
+    while True:
+        with _db_lock:
+            if not _FS_PENDING:
+                return True
+            key = next(iter(_FS_PENDING))
+            raw = _FS_PENDING.pop(key)
+        try:
+            fs_db.collection("vajratrade_store").document(key).set({"v": raw}, timeout=FS_TIMEOUT)
+        except Exception as e:
+            print(f"Firestore write error ({key}): {e}", flush=True)
+            with _db_lock:
+                _FS_PENDING.setdefault(key, raw)   # naya value aa chuka ho to wahi rahe
+            return False
+        if max_wait is not None and time.time() - t0 > max_wait:
+            return False
+
+
+def fs_writer_loop():
+    """🗄️ Firebase writer: lock pakde bina, ek-ek karke likhta hai. Fail par 5s baad phir."""
+    while True:
+        _FS_EVT.wait(5)
+        _FS_EVT.clear()
+        if fs_db is not None and _FS_PENDING:
+            if not _fs_flush():
+                time.sleep(5)
+
+
+if fs_db is not None:
+    threading.Thread(target=fs_writer_loop, daemon=True, name="vt-fswriter").start()
+    import atexit
+    atexit.register(lambda: _fs_flush(max_wait=8))   # band hote waqt baaki data likh do (deploy/restart)
 
 
 init_db()
@@ -326,7 +399,7 @@ if _brk_enc != _brk:
 
 saved_engine = db_get("engine_state", {})
 
-state_lock = threading.Lock()
+state_lock = _TimedLock("engine")
 runtime = {
     "profit_lock": None,   # 🚀 Profit Run: target ke baad bacha hua pakka munafa (None = run chalu nahi)
     "profit_peak": 0.0,
@@ -4096,6 +4169,32 @@ def _kotak_broker_for_feed():
     return None
 
 
+LOCK_WATCH = {"last": "", "at": ""}
+
+
+def lock_watchdog_loop():
+    """🔒 Lock pehredaar: engine/data lock 20s+ pakda rahe to us thread ki poori line-dar-line jagah Render log me (print) +
+    app log me. Agli baar atkav ho to turant pata chale kaunsa kaam atka."""
+    import sys
+    import traceback
+    while True:
+        time.sleep(5)
+        for lk in (state_lock, _db_lock):
+            try:
+                own, since = lk.owner, lk.since
+                if own and not lk.dumped and time.time() - since > 20:
+                    lk.dumped = True
+                    fr = sys._current_frames().get(own)
+                    st = "".join(traceback.format_stack(fr)[-8:]) if fr else "(stack nahi mila)"
+                    msg = f"🔒 LOCK ATKA: '{lk.name}' lock {int(time.time() - since)}s se pakda hai. Jagah:\n{st}"
+                    print(msg, flush=True)
+                    LOCK_WATCH.update(last=msg[:1500], at=now_ist().strftime("%H:%M:%S"))
+                    runtime["logs"].insert(0, {"time": now_ist().strftime("%H:%M:%S"), "level": "ERROR",
+                                               "msg": f"🔒 '{lk.name}' lock {int(time.time() - since)}s se atka — Render log me jagah likhi hai"})
+            except Exception:
+                pass
+
+
 def ensure_background_threads():
     global ENGINE_OWNER
     pid = os.getpid()
@@ -4114,7 +4213,8 @@ def ensure_background_threads():
         for name, fn, args in (("scrip", scrip_master_loop, ()), ("feed", real_market_data_loop, (FEED_GEN["n"],)),
                                ("watchdog", feed_watchdog_loop, ()), ("engine", cloud_trading_loop, ()),
                                ("analyst", analyst_loop, ()), ("liveidx", live_index_loop, ()), ("alerts", alert_loop, ()), ("smart", smart_loop, ()),
-                               ("risk", risk_loop, ()), ("liveguard", live_guard_loop, ()), ("giftlab", gift_lab_loop, ())):
+                               ("risk", risk_loop, ()), ("liveguard", live_guard_loop, ()), ("giftlab", gift_lab_loop, ()),
+                               ("lockwatch", lock_watchdog_loop, ())):
             t = threading.Thread(target=fn, args=args, daemon=True, name=f"vt-{name}")
             t.start()
             _BG["threads"][name] = t
@@ -4240,13 +4340,18 @@ def index():
 
 @app.route("/ping", methods=["GET"])
 def ping():
-    with state_lock:
-        try:
-            if ENGINE_OWNER and runtime["auto_armed"] and (time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2):
-                step_engine_locked()
-        except Exception:
-            pass
-        return jsonify({"status": "ALIVE", "ist": now_ist().strftime("%H:%M:%S"), "version": APP_VERSION})
+    # /ping kabhi nahi atakta: engine busy ho to 2s baad bhi jawab (pehle lock ka intezaar me poora server atak jaata)
+    if not state_lock.acquire(timeout=2):
+        return jsonify({"status": "BUSY", "ist": now_ist().strftime("%H:%M:%S"), "version": APP_VERSION,
+                        "lock_s": int(time.time() - state_lock.since) if state_lock.owner else 0})
+    try:
+        if ENGINE_OWNER and runtime["auto_armed"] and (time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2):
+            step_engine_locked()
+    except Exception:
+        pass
+    finally:
+        state_lock.release()
+    return jsonify({"status": "ALIVE", "ist": now_ist().strftime("%H:%M:%S"), "version": APP_VERSION})
 
 
 @app.route("/api/market/refresh", methods=["POST"])
@@ -4431,7 +4536,11 @@ def api_logout():
 @auth_required
 @fast_api_response(ttl_seconds=1.0)
 def api_status():
-    with state_lock:
+    # Engine 8s+ busy/atka ho to saaf jawab (pehle request hamesha ke liye atak jaati)
+    if not state_lock.acquire(timeout=8):
+        return jsonify({"error": "Engine abhi busy hai — 10 second baad phir", "busy": True,
+                        "lock_s": int(time.time() - state_lock.since) if state_lock.owner else 0}), 503
+    try:
         if ENGINE_OWNER and time.time() - runtime.get("last_tick_ts", 0.0) >= 1.2:
             try:
                 step_engine_locked()
@@ -4512,6 +4621,8 @@ def api_status():
                       "age": int(time.time() - SMART["at"]) if SMART["at"] else None, "bt": SMART["bt"]},
             "live_idx_msg": LIVE_IDX["msg"],
         })
+    finally:
+        state_lock.release()
 
 
 @app.route("/api/manual/order", methods=["POST"])
