@@ -8,7 +8,6 @@ import hmac
 import inspect
 import json
 import os
-import random
 import re
 import secrets
 import sqlite3
@@ -37,7 +36,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.4.0"
+APP_VERSION = "v4.4.4"
 APP_START_TS = time.time()
 IST = timezone(timedelta(hours=5, minutes=30))
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -308,8 +307,6 @@ def public_broker(b):
 # ---------------------------------------------------------------- DEFAULTS
 DEFAULT_SETTINGS = {
     "mode": "PAPER",
-    "allow_24x7": False,
-    "paper_real_price": True,
     "analyst_mode": True,
     "ai_auditor_on": False,
     "news_guard": True,
@@ -347,6 +344,12 @@ DEFAULT_SETTINGS = {
     "first_entry": "09:45",       # 🕘 isse pehle Auto entry nahi (shuru ki uthal-puthal)
     "max_trades_day": 6,
     "max_lots_auto": 5,
+    "min_conf": 50,               # 🎚️ Analyst ka trade tabhi jab bharosa itna % ya zyada (23 Dec: 32% par BANKNIFTY CALL −₹612)
+    "recovery_conf": 75,
+    "min_conf_auto": True,        # 🎚️ AUTO = 40-49% bharosa par bhi trade, agar bazaar saath ho (index EMA + NIFTY EMA + din ki chaal me 2 sahi)
+    "fast_cut_auto": True,        # ⚡ AUTO = turant-kaatna % / second bazaar ke haal + option bhav ke hisaab se
+    "fast_cut_pct": 1.0,          # ⚡ MANUAL: option itna % gire (apne low par) to turant bahar
+    "fast_cut_sec": 10,           # ⚡ MANUAL: entry ke itne second baad se          # ⏳ exit ke baad gap ke beech bhi trade — sirf itne % ya zyada bharose par
     "trend_day_on": True,         # 📏➡️ din ki chaal-rok ke baad bhi TREND ki disha me mazboot trade (Analyst 75%+, EMA saath, din 0.6%+) — aadhe risk par; ulti disha band
     "tg_alerts_on": True,         # 📨 har trade ki entry/exit Telegram par (Render par TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID chahiye)
     "day_loss_cap_on": True,      # 🛡️ AUTO = din ki Max Loss capital ke "day_loss_cap_pct"% se zyada nahi (aapki likhi seema upar ki had)
@@ -421,13 +424,13 @@ runtime = {
     "last_market_fetch_ts": 0.0,
     "market_source": "INIT",
     "logs": [{"time": now_ist().strftime("%H:%M:%S"), "level": "INFO", "msg": f"VajraTrade Pro AI {APP_VERSION} Ready ({'Firebase DB' if fs_db else 'Local DB'})."}],
-    "ticks": {"NIFTY": 25836.05, "BANKNIFTY": 63825.70, "FINNIFTY": 28337.15, "SENSEX": 84219.45},
-    "prev_ticks": {"NIFTY": 25836.05, "BANKNIFTY": 63825.70, "FINNIFTY": 28337.15, "SENSEX": 84219.45},
+    "ticks": {},          # asli feed aane tak khaali ("--") — pehle yahan purane likhe hue bhav the (nakli)
+    "prev_ticks": {},
     "tick_changes": {"NIFTY": 0.0, "BANKNIFTY": 0.0, "FINNIFTY": 0.0, "SENSEX": 0.0},
     "market_intel": {
         "gift_nifty": "--",
         "us_nasdaq": "--",
-        "india_vix": 14.0,
+        "india_vix": None,    # asli VIX aane tak khaali (pehle 14 likha tha — nakli)
         "crude_oil": "--",
         "usd_inr": "--",
         "sentiment": "NEUTRAL",
@@ -857,6 +860,14 @@ def get_effective_risk(s):
     if sent in ("BULLISH", "BEARISH"):
         return min(sl, 5.5), max(tgt, 18.0), 3.0
     return min(sl, 4.5), min(tgt, 14.0), 2.5
+
+
+def _idx_now(sym):
+    """Index ka sabse taaza bhav: Kotak live (websocket/2 sec, 5 sec tak taaza) — warna aam feed (15 sec).
+    Khule trade ke niyam (turant kaatna, nuksaan-seema, Smart Target, waapsi) isi se chalte hain."""
+    if time.time() - LIVE_IDX["at"] <= 5 and LIVE_IDX["ticks"].get(sym):
+        return float(LIVE_IDX["ticks"][sym])
+    return runtime["ticks"].get(sym)
 
 
 def get_index_spot_move_pct(inst):
@@ -2218,12 +2229,6 @@ def analyst_snapshot():
     return out
 
 
-def pick_analyst_trade(s):
-    """Sabse saaf signal wala index; koi saaf na ho to None (trade nahi)."""
-    picks = pick_analyst_trades(s)
-    return picks[0] if picks else None
-
-
 def pick_analyst_trades(s):
     """Saare saaf signal wale index, sabse mazboot pehle. Pehla capital/risk me fit na ho to Auto agla (sasta) try karta hai."""
     cands = []
@@ -2273,6 +2278,11 @@ def pick_analyst_trades(s):
             sd = None
             if not (s.get("bt_agent_on", True) and bt_study_get().get("res") and not bt_ok(sym, strategy)):
                 sd = strategy_direction(sym, strategy)   # Backtest Agent: haal me ghate wali strategy nahi
+            if sd and runtime.get("need_conf"):
+                # ⏳ nuksaan ke baad gap ke beech strategy ka signal bhi tabhi, jab Analyst usi disha me recovery-bharose (75%+) par ho
+                d2 = analyst_decision(sym)
+                if d2["dir"] != ("BULL" if sd > 0 else "BEAR") or int(d2.get("conf") or 0) < int(runtime["need_conf"]):
+                    continue
             if sd:
                 dec = {"dir": "BULL" if sd > 0 else "BEAR", "score": 1.0, "conf": 100, "why": STRATEGIES[strategy].split(" (")[0]}
             elif str(s.get("strategy_mode")) == "AUTO":
@@ -2281,6 +2291,12 @@ def pick_analyst_trades(s):
                 if dec["dir"] == "WAIT":
                     continue
                 if s.get("trend_guard_on", True) and _trend_against(dec["dir"], float(runtime["tick_changes"].get(sym) or 0), (ANALYST["idx"].get(sym) or {}).get("tech")):
+                    continue
+                gw = _analyst_gate(s, sym, dec)
+                if gw:
+                    if time.time() - runtime.get("gate_log_" + sym, 0) > 600:
+                        runtime["gate_log_" + sym] = time.time()
+                        add_log(f"🎚️ {sym}: {gw} — trade nahi.", "INFO")
                     continue
                 dec = dict(dec, why=dec["why"] + f" · {strategy} chup tha, Analyst ka signal")
             else:
@@ -2297,6 +2313,12 @@ def pick_analyst_trades(s):
                         add_log(f"📉 Trend guard: {sym} {tg} — Analyst {'TEZI' if dec['dir'] == 'BULL' else 'MANDI'} {dec['conf']}% hote hue bhi "
                                 f"{'CALL' if dec['dir'] == 'BULL' else 'PUT'} nahi (bazaar ke khilaaf daav).", "INFO")
                     continue
+            gw = _analyst_gate(s, sym, dec)
+            if gw:
+                if time.time() - runtime.get("gate_log_" + sym, 0) > 600:
+                    runtime["gate_log_" + sym] = time.time()
+                    add_log(f"🎚️ {sym}: {gw} — trade nahi.", "INFO")
+                continue
             if strategy == "ANALYST_EMA" and s.get("bt_agent_on", True) and bt_today_off(sym, "ANALYST_EMA"):
                 continue
             if strategy == "ANALYST_EMA":
@@ -2528,76 +2550,75 @@ def _confirm_entry(pid):
 def _confirm_entry_inner(pid):
     """Guardrail: order sach me bhara? COMPLETE → asli bhav; REJECTED → position hatao; 4s me na bhare → cancel.
     (pos-lock pakad kar bulayein)"""
-    if True:
-        with state_lock:
-            p = _find_pos(pid)
-            if not p:
-                return
-            orders = [dict(o) for o in p.get("live_orders") or []]
-            expected, sym = float(p.get("entry_expected") or 0), p["symbol"]
-        filled, cost, notes, unsure = 0, 0.0, [], not orders  # order ki jaankari hi nahi = pakka nahi (hatao mat)
-        if not orders:
-            notes.append("order ki jaankari nahi mili")
-        for o in orders:
-            br = _broker_by_id(o.get("bid"))
-            if not br or not o.get("oid") or o.get("oid") == "KOTAK_OK":
+    with state_lock:
+        p = _find_pos(pid)
+        if not p:
+            return
+        orders = [dict(o) for o in p.get("live_orders") or []]
+        expected, sym = float(p.get("entry_expected") or 0), p["symbol"]
+    filled, cost, notes, unsure = 0, 0.0, [], not orders  # order ki jaankari hi nahi = pakka nahi (hatao mat)
+    if not orders:
+        notes.append("order ki jaankari nahi mili")
+    for o in orders:
+        br = _broker_by_id(o.get("bid"))
+        if not br or not o.get("oid") or o.get("oid") == "KOTAK_OK":
+            unsure = True
+            notes.append(f"{o.get('name')}: order ID nahi mila")
+            continue
+        st = _poll_status(br, o["oid"], LIVE_FILL_WAIT, ("COMPLETE", "REJECTED", "CANCELLED"))
+        if st["status"] not in ("COMPLETE", "REJECTED", "CANCELLED"):
+            UniversalBrokerEngine.cancel_order(br, o["oid"])
+            st = _poll_status(br, o["oid"], 3.0, ("CANCELLED", "COMPLETE", "REJECTED"))
+            if st["status"] not in ("CANCELLED", "COMPLETE", "REJECTED"):
                 unsure = True
-                notes.append(f"{o.get('name')}: order ID nahi mila")
+                o["state"] = "UNKNOWN"
+                notes.append(f"{o.get('name')}: haal pakka nahi ({st['status']})")
                 continue
-            st = _poll_status(br, o["oid"], LIVE_FILL_WAIT, ("COMPLETE", "REJECTED", "CANCELLED"))
-            if st["status"] not in ("COMPLETE", "REJECTED", "CANCELLED"):
-                UniversalBrokerEngine.cancel_order(br, o["oid"])
-                st = _poll_status(br, o["oid"], 3.0, ("CANCELLED", "COMPLETE", "REJECTED"))
-                if st["status"] not in ("CANCELLED", "COMPLETE", "REJECTED"):
-                    unsure = True
-                    o["state"] = "UNKNOWN"
-                    notes.append(f"{o.get('name')}: haal pakka nahi ({st['status']})")
-                    continue
-                if st["status"] == "CANCELLED":
-                    notes.append(f"{o.get('name')}: {int(LIVE_FILL_WAIT)}s me nahi bhara — bacha order cancel")
-            if st["status"] == "REJECTED":
-                notes.append(f"{o.get('name')}: REJECT — {st.get('reason') or 'wajah nahi mili'}")
-            f = int(st.get("filled") or 0)
-            o.update(state=st["status"], filled=f, avg=st.get("avg"))
-            if f > 0:
-                filled += f
-                cost += f * float(st.get("avg") or expected)
-        with state_lock:
-            p = _find_pos(pid)
-            if not p:
-                return
-            p["live_orders"] = orders
-            if filled == 0 and unsure:
-                p["pend_ts"] = time.time()
-                if p.get("entry_state") == "UNCERTAIN":
-                    persist_engine_state_locked()
-                    return  # pehle hi bataya — guard har 15 sec phir dekhega
-                p["entry_state"] = "UNCERTAIN"
-                add_log(f"⚠️ LIVE entry {sym}: Kotak se pakka haal nahi mila ({'; '.join(notes)}). Kotak app me turant dekhein — "
-                        f"app ne Kotak par SL nahi lagaya (double/ulta order se bachne ke liye).", "ERROR")
+            if st["status"] == "CANCELLED":
+                notes.append(f"{o.get('name')}: {int(LIVE_FILL_WAIT)}s me nahi bhara — bacha order cancel")
+        if st["status"] == "REJECTED":
+            notes.append(f"{o.get('name')}: REJECT — {st.get('reason') or 'wajah nahi mili'}")
+        f = int(st.get("filled") or 0)
+        o.update(state=st["status"], filled=f, avg=st.get("avg"))
+        if f > 0:
+            filled += f
+            cost += f * float(st.get("avg") or expected)
+    with state_lock:
+        p = _find_pos(pid)
+        if not p:
+            return
+        p["live_orders"] = orders
+        if filled == 0 and unsure:
+            p["pend_ts"] = time.time()
+            if p.get("entry_state") == "UNCERTAIN":
                 persist_engine_state_locked()
-                return
-            if filled == 0:
-                runtime["open_positions"].remove(p)
-                runtime["last_exit_ts"] = time.time()
-                add_log(f"❌ LIVE entry {sym} nahi hui — {'; '.join(notes) or 'bhara nahi'}. App ne position hata di.", "WARN")
-                persist_engine_state_locked()
-                return
-            avg = round(cost / filled, 2)
-            old = _entry_px(p) or avg
-            ratio = avg / old if old else 1.0
-            p["qty"], p["entry_price"] = filled, avg
-            p["high_ltp"] = max(float(p.get("ltp") or avg), avg)
-            p["sl_price"] = round(float(p["sl_price"]) * ratio, 2)
-            p["target_price"] = round(float(p["target_price"]) * ratio, 2)
-            p["entry_state"], p["fill_checked"] = "FILLED", True
-            add_log(f"✅ LIVE entry pakki: {sym} x{filled} @ ₹{avg} (socha ₹{expected})" + (f" | {'; '.join(notes)}" if notes else ""), "SUCCESS")
-            if unsure:
-                add_log(f"⚠️ {sym}: kuch order ka haal pakka nahi — Kotak app me qty milayein.", "WARN")
-            _slip_account_locked(sym, expected, avg)
-            snap = dict(p)
+                return  # pehle hi bataya — guard har 15 sec phir dekhega
+            p["entry_state"] = "UNCERTAIN"
+            add_log(f"⚠️ LIVE entry {sym}: Kotak se pakka haal nahi mila ({'; '.join(notes)}). Kotak app me turant dekhein — "
+                    f"app ne Kotak par SL nahi lagaya (double/ulta order se bachne ke liye).", "ERROR")
             persist_engine_state_locked()
-        _sl_apply(pid, snap, float(snap["sl_price"]))
+            return
+        if filled == 0:
+            runtime["open_positions"].remove(p)
+            runtime["last_exit_ts"] = time.time()
+            add_log(f"❌ LIVE entry {sym} nahi hui — {'; '.join(notes) or 'bhara nahi'}. App ne position hata di.", "WARN")
+            persist_engine_state_locked()
+            return
+        avg = round(cost / filled, 2)
+        old = _entry_px(p) or avg
+        ratio = avg / old if old else 1.0
+        p["qty"], p["entry_price"] = filled, avg
+        p["high_ltp"] = max(float(p.get("ltp") or avg), avg)
+        p["sl_price"] = round(float(p["sl_price"]) * ratio, 2)
+        p["target_price"] = round(float(p["target_price"]) * ratio, 2)
+        p["entry_state"], p["fill_checked"] = "FILLED", True
+        add_log(f"✅ LIVE entry pakki: {sym} x{filled} @ ₹{avg} (socha ₹{expected})" + (f" | {'; '.join(notes)}" if notes else ""), "SUCCESS")
+        if unsure:
+            add_log(f"⚠️ {sym}: kuch order ka haal pakka nahi — Kotak app me qty milayein.", "WARN")
+        _slip_account_locked(sym, expected, avg)
+        snap = dict(p)
+        persist_engine_state_locked()
+    _sl_apply(pid, snap, float(snap["sl_price"]))
 
 
 def _sl_apply(pid, snap, trig):
@@ -2983,8 +3004,6 @@ PALTAV_IDX_PULL = 0.15    # index apni sabse achhi jagah se itna % ulta aaya
 PALTAV_GIVEBACK = 0.35    # option apne sabse ooche munafe ka itna hissa wapas de chuka
 ST_EXT_MIN = 5.0          # 🚀 target aage badhe to kam se kam itna % aage
 ST_LOCK = 0.7             # 🚀 target aage badhte waqt munafe ka itna hissa pakka (SL upar) — tezi me thoda gap
-ST_WIDE_TRAIL = 3.0       # 🌊 tezi jaari: trailing SL high se itna % neeche (chhoti girawat me book na ho)
-ST_WIDE_KEEP = 0.7        # 🌊 tezi jaari: munafe ka itna hissa pakka (baaki gap)
 ST_DIP_OK = 0.06          # 🌊 index apne high se itna % tak neeche = "thoda neeche, wapas jaane ki ummeed"
 ST_PULL_WEAK = 0.10       # 💰 tezi khatam: index high se itna % palta = palatne ka sanket (aam 0.15)
 ST_GIVE_WEAK = 0.25       # 💰 tezi khatam: munafa itna hissa ghata = sanket (aam 0.35)
@@ -2999,15 +3018,13 @@ UM_LOSS_CAP = {0: 0.2, 1: 0.2, 2: 0.35, 3: 0.5}  # 🎚️ nuksaan me ummeed →
 DAY_LOSS_CAP_PCT = 8.0    # 🛡️ din ki Max Loss capital ke itne % se zyada nahi (Risk Agent; aapki likhi seema upar ki had)
 UM_LOSS_MAX = 0.5         # 🎚️ har haal me ek trade Max Loss ke 50% par kat jaye (recovery ki seema bache)
 UM_NEAR_ENTRY = 0.03      # 🎚️ index entry se itna % ke andar = abhi saaf khilaaf nahi
-UM_FAST_AGE = 20          # 🎚️ "lete hi galat" — entry ke itne second baad se
-UM_FAST_LOSS = 0.5        # 🎚️ ...aur itna % nuksaan (spread/uchhal se kam par nahi)
-LC_MIN_LOSS = 1.5         # 🧯 trade kam se kam itna % nuksaan me ho (chhoti halchal par nahi)
-LC_HALF_SL = 0.5          # 🧯 nuksaan SL ki doori ka itna hissa paar kar chuka
+UM_FAST_WIN = 300         # 🎚️ ...entry ke pehle itne second tak ye niyam (option ke har-second bhav se)
+UM_FAST_LOW = 0.003       # 🎚️ ...aur option apne entry-ke-baad wale low ke itne % paas (laut nahi raha)
+UM_FAST_CONF = 80         # 🎚️ ...Analyst itna % ya zyada saath ho tabhi "ummeed" (55-79% par trade lete hi palta = galat)
 LC_IDX_CONFIRM = 0.02     # 🧯 index bhi entry se itna % khilaaf (sirf option ka uchhal/spread nahi, asli chaal)
-LC_NEAR_WORST = 0.02      # 🧯 index apne sabse bure star ke itne % paas = abhi bhi gir raha (laut nahi raha)
 
 
-def _exit_rules(p, s, trend_now, eff_tsl, now, open_ids, get_dec, log, idx_px=None):
+def _exit_rules(p, s, trend_now, eff_tsl, now, open_ids, get_dec, log, idx_px=None, regime=None):
     """Khule trade par SL/Lock/Trail/Smart exit/Target/Profit Run ke niyam — exit ki wajah (ya None).
     Asli PAPER/LIVE (monitor_positions_locked) aur GIFT Lab dono yahi ek function chalate hain."""
     entry = float(p["entry_price"])
@@ -3125,6 +3142,8 @@ def _exit_rules(p, s, trend_now, eff_tsl, now, open_ids, get_dec, log, idx_px=No
     #     din ki Max Loss ka 20% / 30% / 40% par kato; har haal me 50%. "Lete hi galat" (ummeed 0) → turant, lagbhag bina nuksaan.
     #     Index sach me khilaaf (0.05%+) ho tabhi — option ke spread/uchhal par nahi. Analyst atka ho (21 Dec "TEZI 97%") tab bhi bhav se pakadta hai.
     losscut = None
+    lo = p.get("low_ltp")
+    p["low_ltp"] = float(p["ltp"]) if lo is None else min(float(lo), float(p["ltp"]))
     if s.get("loss_cut_on", True) and p.get("strategy") != "Manual Order" and len(parts) == 3 and profit_pct < 0 \
             and p["ltp"] > float(p["sl_price"]):
         ml = abs(float(s.get("daily_max_loss", 500) or 500))
@@ -3137,16 +3156,31 @@ def _exit_rules(p, s, trend_now, eff_tsl, now, open_ids, get_dec, log, idx_px=No
             up = (float(idx_px) - float(p["idx_worst"])) / float(p["idx_worst"]) * 100 * (1 if is_ce else -1)
             if up >= ST_BOUNCE:
                 hl.append(f"{parts[0]} low se {round(up, 2)}% laut raha")
-        if adv < UM_NEAR_ENTRY:
+        age = now - float(p.get("open_ts") or now)
+        if adv < UM_NEAR_ENTRY and age > UM_FAST_WIN:   # pehle 5 min me "entry ke paas" ko ummeed nahi maante (index chaal abhi shuru hi hui)
             hl.append(f"{parts[0]} entry ke paas ({round(adv, 2)}%)")
         n = len(hl)
         cap = min(UM_LOSS_CAP[n], UM_LOSS_MAX) * ml
-        age = now - float(p.get("open_ts") or now)
-        if n == 0 and age >= UM_FAST_AGE and -profit_pct >= UM_FAST_LOSS:
+        at_low = float(p["ltp"]) <= p["low_ltp"] * (1 + UM_FAST_LOW)
+        # ⚡ Lete hi galat: pehle 5 min me "entry ke paas" ummeed nahi ginte (23 Dec isi chhed se ₹612 SL tak gaya).
+        #    Ummeed sirf: Analyst 80%+ saath, ya index sach me low se laut raha. Option ka bhav (har second) apne low par + niyam ka % nuksaan → turant.
+        if not p.get("fc"):
+            fp, fs, fw = _fast_cut_params(s, entry, regime or ("TREND" if trend_now else "MIXED"))
+            p["fc"] = {"pct": fp, "sec": fs, "why": fw}   # trade ke shuru me tay — beech me nahi badalta
+        fc = p["fc"]
+        fast_hope = [h for h in hl if "laut raha" in h] + ([f"Analyst {dd['dir']} {dd['conf']}%"] if same and dd["conf"] >= UM_FAST_CONF else [])
+        if float(fc["sec"]) <= age <= UM_FAST_WIN and not fast_hope and -profit_pct >= float(fc["pct"]) \
+                and at_low and adv >= 0:
             losscut = "TURANT KATA (UMMEED NAHI)"
-            log(f"🧯 {p['symbol']}: lete hi galat — ummeed 0/3 ({parts[0]} entry se {round(adv, 2)}% khilaaf, naya {'low' if is_ce else 'high'}, Analyst saath nahi) — "
+            log(f"🧯 {p['symbol']}: lete hi galat — {int(age)} sec me {round(profit_pct, 1)}%, option apne low par, {parts[0]} saath nahi "
+                f"(Analyst {dd['dir']} {dd['conf']}%) — ~₹{round(loss_r)} par turant bahar (SL tak jaata to ~₹"
+                f"{round((entry - float(p['sl_price'])) * int(p.get('qty') or 0) + RISK_CHARGES)}) [niyam {fc['pct']}% / {fc['sec']} sec — {fc['why']}].", "WARN")
+        elif n == 0 and age > UM_FAST_WIN and -profit_pct >= float(fc["pct"]):
+            losscut = "TURANT KATA (UMMEED NAHI)"
+            log(f"🧯 {p['symbol']}: ummeed 0/3 ({parts[0]} entry se {round(adv, 2)}% khilaaf, Analyst saath nahi) — "
                 f"{round(profit_pct, 1)}% (~₹{round(loss_r)}) par turant bahar.", "WARN")
-        elif (adv >= LC_IDX_CONFIRM and loss_r >= cap) or loss_r >= UM_LOSS_MAX * ml:
+        elif (loss_r >= cap and (adv >= LC_IDX_CONFIRM or at_low)) or loss_r >= UM_LOSS_MAX * ml:
+            # index na hila ho (ya feed der se) to bhi option apne low par = asli girawat → seema par kato (23 Dec ka chhed band)
             pc = int(round(min(UM_LOSS_CAP[n], UM_LOSS_MAX) * 100)) if loss_r < UM_LOSS_MAX * ml else int(UM_LOSS_MAX * 100)
             losscut = f"NUKSAAN SEEMA {pc}% (UMMEED {n}/3)"
             saved = round((float(p["ltp"]) - float(p["sl_price"])) * int(p.get("qty") or 0))
@@ -3209,30 +3243,22 @@ def monitor_positions_locked(s, brokers, mode):
 
     for p in runtime["open_positions"]:
         is_live = str(p.get("mode", mode)) == "LIVE"
-        if is_live or p.get("price_mode") == "REAL":
-            # LIVE aur "asli bhav" PAPER dono me Kotak ka asli option LTP (har 2s, Kotak par bojh kam)
-            real = None
-            if now - float(p.get("ltp_ts", 0)) >= 2.0 or p.get("price_src") == "NO_FEED":
-                real = get_live_option_ltp(brokers, p["symbol"])
-                if real:
-                    p["ltp_ts"] = now
+        # LIVE aur PAPER dono me Kotak ka asli option LTP (har 2s, Kotak par bojh kam). Nakli daam ka rasta hata diya.
+        real = None
+        if now - float(p.get("ltp_ts", 0)) >= 2.0 or p.get("price_src") == "NO_FEED":
+            real = get_live_option_ltp(brokers, p["symbol"])
             if real:
-                p["ltp"], p["price_src"] = real, "BROKER"
-            elif now - float(p.get("ltp_ts", 0)) > 10:
-                p["price_src"] = "NO_FEED"
-                if now - p.get("feed_warn_ts", 0) > 60:
-                    p["feed_warn_ts"] = now
-                    if is_live:
-                        add_log(f"LIVE {p['symbol']}: asli LTP nahi mil raha — SL broker app me khud lagayein.", "WARN")
-                    else:
-                        add_log(f"PAPER {p['symbol']}: Kotak se asli bhav nahi mil raha — position ruki hai (nakli daam se exit nahi karenge).", "WARN")
-        else:
-            inst, opt_type = infer_instrument_and_side(p.get("symbol"))
-            dir_mult = 1.0 if opt_type == "CE" else -1.0
-            opt_pct = (get_index_spot_move_pct(inst) * 3.5 * dir_mult) + random.uniform(-0.004, 0.004)
-            opt_pct = max(-0.025, min(0.025, opt_pct))
-            p["ltp"] = max(1.0, round(float(p["ltp"]) * (1.0 + opt_pct), 2))
-            p["price_src"] = "SIMULATED"
+                p["ltp_ts"] = now
+        if real:
+            p["ltp"], p["price_src"] = real, "BROKER"
+        elif now - float(p.get("ltp_ts", 0)) > 10:
+            p["price_src"] = "NO_FEED"
+            if now - p.get("feed_warn_ts", 0) > 60:
+                p["feed_warn_ts"] = now
+                if is_live:
+                    add_log(f"LIVE {p['symbol']}: asli LTP nahi mil raha — SL broker app me khud lagayein.", "WARN")
+                else:
+                    add_log(f"PAPER {p['symbol']}: Kotak se asli bhav nahi mil raha — position ruki hai (nakli daam se exit nahi karenge).", "WARN")
 
         entry = float(p["entry_price"])
         p["high_ltp"] = max(float(p.get("high_ltp", p["ltp"])), p["ltp"])
@@ -3250,7 +3276,8 @@ def monitor_positions_locked(s, brokers, mode):
                 dec_cache[sym] = analyst_decision(sym)
             return dec_cache[sym]
         reason = _exit_rules(p, s, trend_now, eff_tsl, now, open_ids, _get_dec, add_log,
-                             idx_px=runtime["ticks"].get(str(p.get("symbol", "")).split()[0]))
+                             idx_px=_idx_now(str(p.get("symbol", "")).split()[0]),
+                             regime=SMART["regime"] if now - SMART["at"] <= 900 else "MIXED")
 
         if reason and now - p.get("exit_failed_ts", 0) < 10:
             reason = None
@@ -3384,7 +3411,7 @@ def _build_entry_one(s, brokers, mode, symbol, qty, auto_lot=False):
             return None, "LIVE order roka: " + err
         if FUNDS.get("net") is not None and time.time() - FUNDS["at"] < 900 and FUNDS["net"] < entry * qty * 1.02:
             return None, f"LIVE order roka: Kotak me fund Rs.{FUNDS['net']} hai, chahiye ~Rs.{round(entry * qty)}."
-    elif s.get("paper_real_price", True):
+    else:
         # PAPER, par asli bazaar ka daam: Kotak scrip + Kotak LTP. Order nahi jata, paisa nahi lagta.
         info = live_contract(symbol)
         if not info:
@@ -3403,9 +3430,6 @@ def _build_entry_one(s, brokers, mode, symbol, qty, auto_lot=False):
         err = _spread_block(s, brokers, symbol)
         if err:
             return None, "PAPER (asli bhav): " + err
-    else:
-        cap = max(1000.0, float(s.get("daily_capital", 5000.0)))
-        entry = max(25.0, min(220.0, round((cap * 0.35) / max(1, qty), 2)))
     eff_sl, eff_tgt, _ = get_effective_risk(s)
     real_px = bool(info)
     return {
@@ -3729,6 +3753,57 @@ TD_MIN_CHG = 0.6   # 📏➡️ trend din: index din me kam se kam itna % ek dis
 TD_CONF = 75       # 📏➡️ ...aur Analyst usi disha me itna bharosa
 
 
+MIN_CONF_FLOOR = 40   # 🎚️ AUTO me bhi isse kam bharose par kabhi trade nahi (23 Dec: 32% → −₹612)
+
+
+def _fast_cut_params(s, entry, regime):
+    """⚡ Turant-kaatna: (option % girawat, kitne second baad, wajah). MANUAL = aapki setting; AUTO = bazaar + option bhav se."""
+    if not s.get("fast_cut_auto", True):
+        return float(s.get("fast_cut_pct", 1.0) or 1.0), int(s.get("fast_cut_sec", 10) or 10), "MANUAL"
+    pct, sec = {"RANGE": (0.8, 6), "TREND": (1.2, 10)}.get(regime, (1.0, 8))
+    why = [f"bazaar {regime or 'MIXED'}"]
+    vix = float(runtime["market_intel"].get("india_vix") or 14)
+    if vix >= 18:
+        pct += 0.3
+        why.append(f"VIX {round(vix, 1)} (zyada halchal)")
+    if entry < 100:
+        pct += 0.3
+        why.append("sasta option (spread bada)")
+    return round(min(2.0, pct), 2), sec, "AUTO: " + ", ".join(why)
+
+
+def _analyst_gate(s, sym, dec):
+    """🎚️ Analyst signal par trade se pehle: (1) bharosa kam se kam min_conf (gap ke beech recovery_conf)
+    (2) 🌐 poora bazaar (NIFTY) saaf ulta ja raha ho to kisi bhi index par uske khilaaf nahi. Lautata wajah (rok) ya None."""
+    base = int(s.get("min_conf", 50) or 50)
+    conf = int(dec.get("conf") or 0)
+    sup = []
+    if s.get("min_conf_auto", True) and MIN_CONF_FLOOR <= conf < base and not runtime.get("need_conf"):
+        # 🎚️ AUTO: kam bharosa par bhi — agar bazaar trade ke saath ho (3 me se 2)
+        up = dec["dir"] == "BULL"
+        for nm in (sym, "NIFTY") if sym != "NIFTY" else (sym,):
+            t = (ANALYST["idx"].get(nm) or {}).get("tech") or {}
+            if t.get("ema9") and t.get("ema21") and ((t["ema9"] > t["ema21"]) == up):
+                sup.append(f"{nm} EMA saath")
+        ch = float(runtime["tick_changes"].get(sym) or 0)
+        if (ch >= 0.2 if up else ch <= -0.2):
+            sup.append(f"{sym} din {round(ch, 2)}% saath")
+        if len(sup) >= 2:
+            base = MIN_CONF_FLOOR
+    need = max(base, int(runtime.get("need_conf") or 0))
+    if conf < need:
+        return f"Analyst {'TEZI' if dec['dir'] == 'BULL' else 'MANDI'} sirf {conf}% — {need}% se kam bharosa"
+    if len(sup) >= 2 and conf < int(s.get("min_conf", 50) or 50):
+        if time.time() - runtime.get("mc_log_" + sym, 0) > 600:
+            runtime["mc_log_" + sym] = time.time()
+            add_log(f"🎚️ AUTO: {sym} bharosa {conf}% ({base}-{int(s.get('min_conf', 50) or 50)} ke beech), par bazaar saath ({', '.join(sup)}) — trade chalega.", "INFO")
+    if s.get("trend_guard_on", True) and sym != "NIFTY":
+        mk = _trend_against(dec["dir"], float(runtime["tick_changes"].get("NIFTY") or 0), (ANALYST["idx"].get("NIFTY") or {}).get("tech"))
+        if mk:
+            return f"poora bazaar ulta: NIFTY {mk}"
+    return None
+
+
 def _trend_day_ok(day_chg, dec, tech):
     """📏➡️ Din ki chaal ausat se zyada ho chuki — par saaf TREND chal raha ho to usi disha ka trade chalega.
     Lautata "BULL"/"BEAR" (sirf is disha me) ya None (rok bani rahe)."""
@@ -3834,7 +3909,7 @@ def step_engine_locked():
         monitor_positions_locked(s, brokers, mode)
 
     # Intraday positions market close par band — Auto ON ho ya na ho (Overnight wali rehti hain)
-    if runtime["open_positions"] and not (mode == "PAPER" and s.get("allow_24x7")):
+    if runtime["open_positions"]:
         _open_now, _why_now = is_market_session(s)
         if _why_now == "CLOSED" and any(pos_hold(p) == "INTRADAY" for p in runtime["open_positions"]):
             n_intra = sum(1 for p in runtime["open_positions"] if pos_hold(p) == "INTRADAY")
@@ -3847,24 +3922,23 @@ def step_engine_locked():
             runtime["status_text"] = "STOPPED"
         return
 
-    bypass = (mode == "PAPER" and s.get("allow_24x7", True))
-    if not bypass:
-        is_open, why = is_market_session(s)
-        if why in ("PRE_OPEN", "WEEKEND"):
-            if runtime["status_text"] != "WAITING_FOR_MARKET_OPEN":
-                add_log(f"ARMED: Market band hai ({why}). Open ({s.get('market_open')} IST) ka wait...", "INFO")
-            runtime["running"] = False
-            runtime["status_text"] = "WAITING_FOR_MARKET_OPEN"
-            return
-        if why == "CLOSED":
-            if runtime["open_positions"]:
-                close_all_locked(mode, brokers, "MARKET CLOSE SQUAREOFF", keep_overnight=True)
-                add_log(f"Market Closed ({s.get('market_close')} IST). Positions squared-off.", "WARN")
-            runtime["running"] = False
-            runtime["auto_armed"] = False
-            runtime["status_text"] = "MARKET_CLOSED"
-            persist_engine_state_locked()
-            return
+    # bazaar band = koi entry nahi (24x7 nakli-bhav mode hata diya; abhyas ke liye GIFT Lab)
+    is_open, why = is_market_session(s)
+    if why in ("PRE_OPEN", "WEEKEND"):
+        if runtime["status_text"] != "WAITING_FOR_MARKET_OPEN":
+            add_log(f"ARMED: Market band hai ({why}). Open ({s.get('market_open')} IST) ka wait...", "INFO")
+        runtime["running"] = False
+        runtime["status_text"] = "WAITING_FOR_MARKET_OPEN"
+        return
+    if why == "CLOSED":
+        if runtime["open_positions"]:
+            close_all_locked(mode, brokers, "MARKET CLOSE SQUAREOFF", keep_overnight=True)
+            add_log(f"Market Closed ({s.get('market_close')} IST). Positions squared-off.", "WARN")
+        runtime["running"] = False
+        runtime["auto_armed"] = False
+        runtime["status_text"] = "MARKET_CLOSED"
+        persist_engine_state_locked()
+        return
 
     dl = _day_locked()
     if dl:
@@ -3972,7 +4046,7 @@ def step_engine_locked():
         return
     first_entry = str(s.get("first_entry", "09:45"))
     early = False
-    if now_ist().strftime("%H:%M") < first_entry and not s.get("allow_24x7"):
+    if now_ist().strftime("%H:%M") < first_entry:
         if s.get("early_entry_auto", True) and now_ist().strftime("%H:%M") >= str(s.get("early_from", EARLY_FROM)):
             early = True     # ⚡ sirf mazboot + saaf disha wala trade, aadhe risk par (neeche jaanch)
         else:
@@ -3981,17 +4055,20 @@ def step_engine_locked():
                 add_log(f"🕘 {first_entry} se pehle Auto entry nahi — shuru ki uthal-puthal me pichhle trade zyada kate (Master Agent).", "INFO")
             return
     last_entry = str(s.get("last_entry", "14:45"))
-    if now_ist().strftime("%H:%M") >= last_entry and not s.get("allow_24x7"):
+    if now_ist().strftime("%H:%M") >= last_entry:
         if now_ts - runtime.get("late_log", 0) > 900:
             runtime["late_log"] = now_ts
             add_log(f"🕒 {last_entry} ke baad nayi Auto entry nahi (Intraday 15:15 par band — itna kam samay = nuksaan ka khatra).", "INFO")
         return
     gap = float(s.get("reentry_gap_min", 5)) * 60
+    runtime["need_conf"] = 0
     if gap > 0 and now_ts - runtime.get("last_exit_ts", 0.0) < gap:
+        rc = int(s.get("recovery_conf", 75) or 75)
+        runtime["need_conf"] = rc     # ⏳ gap ke beech sirf mazboot (recovery) trade
         if now_ts - runtime.get("gap_log", 0) > 120:
             runtime["gap_log"] = now_ts
-            add_log(f"⏳ Pichhla trade abhi band hua — {int((gap - (now_ts - runtime['last_exit_ts'])) // 60) + 1} min baad agli entry (baar-baar trade se kharcha bachao).", "INFO")
-        return
+            add_log(f"⏳ Pichhla trade abhi band hua — {int((gap - (now_ts - runtime['last_exit_ts'])) // 60) + 1} min tak sirf mazboot "
+                    f"(Analyst {rc}%+) recovery trade, kamzor signal par intezaar.", "INFO")
     vs = vix_spike(s)
     if vs:
         if now_ts - runtime.get("vix_log", 0) > 600:
@@ -4505,16 +4582,7 @@ def api_chart():
         except Exception:
             continue
 
-    base = runtime["ticks"].get(sym, 2500.0)
-    step_sec = {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "1d": 86400}[interval]
-    now_t = int(time.time()) + 19800
-    candles, p = [], base * 0.992
-    for i in range(60, 0, -1):
-        o = round(p, 2)
-        c = round(o * (1 + random.uniform(-0.0025, 0.0028)), 2)
-        candles.append({"time": now_t - i * step_sec, "open": o, "high": round(max(o, c) * 1.001, 2), "low": round(min(o, c) * 0.999, 2), "close": c})
-        p = c
-    return jsonify({"ok": True, "symbol": sym, "candles": candles, "synthetic": True})
+    return jsonify({"ok": False, "error": f"{sym} ka chart data abhi nahi mila (Yahoo/NSE). Thodi der baad dobara kholein — nakli candle nahi dikhate."})
 
 
 @app.route("/api/auth/state", methods=["GET"])
@@ -5211,12 +5279,17 @@ _NUM_RULES = {
     "trade_risk_pct": (10, 100),
     "max_trades_day": (1, 30),
     "max_lots_auto": (1, 20),
+    "min_conf": (30, 90),
+    "recovery_conf": (50, 95),
+    "fast_cut_pct": (0.5, 3),
+    "fast_cut_sec": (3, 60),
     "day_loss_cap_pct": (1, 25),
     "day_giveback_pct": (10, 80),
 }
-_BOOL_KEYS = ("allow_24x7", "news_guard", "ai_dynamic_risk", "breakeven_lock", "paper_real_price", "ai_auditor_on", "analyst_mode", "bt_agent_on",
+_BOOL_KEYS = ("news_guard", "ai_dynamic_risk", "breakeven_lock", "ai_auditor_on", "analyst_mode", "bt_agent_on",
               "risk_agent_on", "budget_strike", "master_auto_on", "master_auto_apply", "live_cap_auto",
-              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on", "smart_target_on", "day_loss_cap_on", "tg_alerts_on", "trend_day_on")
+              "pyramid_on", "smart_exit_on", "profit_guard_on", "data_agent_on", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on", "smart_target_on", "day_loss_cap_on", "tg_alerts_on", "trend_day_on",
+              "min_conf_auto", "fast_cut_auto")
 
 
 @app.route("/api/settings", methods=["POST"])
@@ -5329,15 +5402,6 @@ def api_change_pin():
     return jsonify({"status": "OK", "msg": "PIN safaltapoorvak badal gaya!"})
 
 
-@app.route("/api/agent/signal", methods=["GET"])
-@auth_required
-def api_agent_signal():
-    with state_lock:
-        vix = runtime["market_intel"].get("india_vix") or 14.0
-        sig = VajraMultiRoleAgent.fast_market_signal(runtime["ticks"], runtime.get("tick_changes", {}), vix)
-        return jsonify({"ok": True, "signal": sig})
-
-
 # ---------------------------------------------------------------- AI AGENT: HEALTH CHECKS
 # Har check: id, area, status (OK/WARN/FAIL), detail, hint. Koi key, P&L ya client ID isme nahi jata.
 def _chk(out, cid, area, status, detail, hint=""):
@@ -5394,9 +5458,6 @@ def run_health_checks(client=None):
     if not is_open:
         _chk(out, "market_session", "Market Feed", "OK",
              f"NSE market band ({why}) — NIFTY {runtime['ticks'].get('NIFTY')} pichla band bhav hai, live nahi. Engine ruke bhav par entry nahi lega.")
-        if mode == "PAPER" and s.get("allow_24x7"):
-            _chk(out, "paper_24x7", "Engine", "WARN", "PAPER 24x7 ON hai aur market band hai — ruka bhav = nakli P&L",
-                 "Risk/Settings me 24x7 OFF karein. Purana P&L asli test nahi hai — Reset Day dabayein.")
     elif "NIFTY" not in PRICE_MOVE and now - APP_START_TS < 300:
         _chk(out, "price_wait", "Market Feed", "WARN", f"Server {int(now - APP_START_TS)}s pehle restart hua — NIFTY bhav hilne ka intezaar",
              "Deploy/restart ke baad 1-3 minute me apne aap ✅ ho jayega. Tab tak engine nayi entry nahi lega.")
@@ -5461,18 +5522,11 @@ def run_health_checks(client=None):
         _chk(out, "live_nofeed", "Safety", "FAIL", "Kisi LIVE position ka asli LTP nahi aa raha", "Broker app me SL khud lagayein.")
 
     if mode == "PAPER":
-        if not s.get("paper_real_price", True):
-            _chk(out, "paper_price", "Engine", "WARN", "PAPER nakli daam (formula + random) par chal raha hai — P&L asli jaisa nahi",
-                 "Risk tab me 'PAPER me Kotak ka asli option bhav' ON karein.")
-        elif not (k_on and SCRIP_STATUS.get("ok")):
+        if not (k_on and SCRIP_STATUS.get("ok")):
             _chk(out, "paper_price", "Engine", "WARN", "PAPER asli bhav ke liye Kotak ON + Scrip chahiye — tab tak nayi entry ruki",
                  "Demat tab me Kotak ON + Test Login karein.")
         else:
             _chk(out, "paper_price", "Engine", "OK", "PAPER trades Kotak ke asli option bhav par (order nahi jata)")
-    sim_open = [p for p in runtime.get("open_positions", []) if p.get("mode") == "PAPER" and p.get("price_mode") != "REAL"]
-    if sim_open:
-        _chk(out, "paper_sim_open", "Engine", "WARN", f"{len(sim_open)} khuli PAPER position nakli daam wali hai",
-             "Ye purani hain — Exit karke Reset Day karein.")
 
     # 6. Settings sanity
     cap, ml = float(s.get("daily_capital", 0) or 0), float(s.get("daily_max_loss", 0) or 0)
@@ -5924,9 +5978,9 @@ LAB_SET_DEF = {"on": False, "auto_entry": True}
 # Lab ki APNI setting (shuru me asli ki copy, phir alag). Lab me badlo — asli par asar nahi; asli badlo — Lab nahi badlega.
 LAB_CFG_NUM = ("daily_capital", "daily_profit_target", "daily_max_loss", "stop_loss_pct", "target_pct", "trailing_sl_pct",
                "max_open_positions", "cool_losses", "cool_minutes", "reentry_gap_min", "range_exhaust_pct", "vix_spike_pct",
-               "trade_risk_pct", "day_giveback_pct", "max_trades_day", "max_lots_auto", "day_loss_cap_pct")
+               "trade_risk_pct", "day_giveback_pct", "max_trades_day", "max_lots_auto", "day_loss_cap_pct", "min_conf", "recovery_conf", "fast_cut_pct", "fast_cut_sec")
 LAB_CFG_BOOL = ("risk_agent_on", "analyst_mode", "pyramid_on", "smart_exit_on", "breakeven_lock", "bt_agent_on", "budget_strike", "news_guard",
-                "profit_guard_on", "static_guard", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on", "smart_target_on", "day_loss_cap_on", "trend_day_on")
+                "profit_guard_on", "static_guard", "trend_guard_on", "early_entry_auto", "best_pick_auto", "loss_cut_on", "smart_target_on", "day_loss_cap_on", "trend_day_on", "min_conf_auto", "fast_cut_auto")
 LAB_CFG_HM = ("last_entry", "expiry_cutoff", "market_close", "first_entry", "early_from")
 LAB_ONLY_DEF = {"static_guard": True}   # 🧪 sirf Lab ka prayog: 10:30 ke baad Asia/FII/Max Pain tabhi gine jab bhav (EMA/Momentum) bhi saath ho
 LAB_CFG_KEYS = LAB_CFG_NUM + LAB_CFG_BOOL + LAB_CFG_HM + ("strategy_mode",)
@@ -6101,7 +6155,7 @@ def _lab_brain(now, g):
 
 
 def _lab_pick(b):
-    """pick_analyst_trade ka NIFTY wala hissa (wahi kram, wahi rok)."""
+    """pick_analyst_trades ka NIFTY wala hissa (wahi kram, wahi rok)."""
     eff, vhm, dc = b["eff"], b["hm"], b["dc"]
     if not eff.get("analyst_mode", True):
         if abs(b["chg"]) < 0.05:
@@ -6137,7 +6191,7 @@ def _lab_pick(b):
         if sd:
             dec = {"dir": "BULL" if sd > 0 else "BEAR", "conf": 100, "why": STRATEGIES[strategy].split(" (")[0]}
             label = strategy
-        elif str(eff.get("strategy_mode")) == "AUTO" and b["dec"]["dir"] != "WAIT" and not (
+        elif str(eff.get("strategy_mode")) == "AUTO" and b["dec"]["dir"] != "WAIT" and int(b["dec"].get("conf") or 0) >= int(eff.get("min_conf", 50) or 50) and not (
                 eff.get("trend_guard_on", True) and _trend_against(b["dec"]["dir"], b["chg"], b["tech"])):
             dec = dict(b["dec"], why=b["dec"].get("why", "") + f" · {strategy} chup tha, Analyst ka signal")   # 🔀 asli niyam
             label = "Analyst"
@@ -6147,6 +6201,8 @@ def _lab_pick(b):
         dec = b["dec"]
         if dec["dir"] == "WAIT":
             return None, f"Super Analyst: WAIT ({dec.get('why', '')})"
+        if int(dec.get("conf") or 0) < (MIN_CONF_FLOOR if eff.get("min_conf_auto", True) and b["regime"] == "TREND" else int(eff.get("min_conf", 50) or 50)):
+            return None, f"🎚️ Analyst sirf {dec.get('conf', 0)}% — {eff.get('min_conf', 50)}% se kam bharosa (asli niyam)"
         if eff.get("trend_guard_on", True):
             tg = _trend_against(dec["dir"], b["chg"], b["tech"])
             if tg:
@@ -6249,7 +6305,7 @@ def _lab_tick(g, now, dt, moving):
         p["ltp"] = round(max(0.5, float(p["prem0"]) + float(p.get("delta", LAB_DELTA)) * (g - float(p["g0"])) * side - float(p["th"])), 2)
         p["high_ltp"] = max(float(p["high_ltp"]), p["ltp"])
         p["pnl"] = round((p["ltp"] - float(p["entry_price"])) * int(p["qty"]), 2)
-        reason = _exit_rules(p, eff, trend_now, eff_tsl, now, open_ids, lambda sym: b["dec"], _lab_log, idx_px=b["spot"])
+        reason = _exit_rules(p, eff, trend_now, eff_tsl, now, open_ids, lambda sym: b["dec"], _lab_log, idx_px=b["spot"], regime=b["regime"])
         if reason:
             _lab_close(p, reason, now)
     # ---- Lab din ka 15:15 = asli market close: Intraday band, nayi entry nahi
@@ -6322,8 +6378,8 @@ def _lab_tick(g, now, dt, moving):
         _lab_log_every("late", 900, f"🕒 Lab ghadi {b['hm']} — {last_entry} ke baad nayi entry nahi (asli niyam).")
         return
     gap = float(eff.get("reentry_gap_min", 5)) * 60
-    if gap > 0 and now - LAB["last_exit_ts"] < gap:
-        return
+    if gap > 0 and now - LAB["last_exit_ts"] < gap and int((b["dec"] or {}).get("conf") or 0) < int(eff.get("recovery_conf", 75) or 75):
+        return   # ⏳ gap ke beech sirf mazboot recovery trade (asli niyam)
     vs = vix_spike(eff)
     if vs:
         _lab_log_every("vix", 600, f"⚡ VIX 30 min me {vs}% uchhla — nayi entry ruki.", "WARN")
