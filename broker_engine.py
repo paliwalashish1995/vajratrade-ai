@@ -710,12 +710,6 @@ class UniversalBrokerEngine:
             return {"ok": True, "msg": "cancel bheja"}
         return {"ok": False, "msg": str(resp.get("emsg") or f"HTTP {r.status_code}")[:100]}
 
-    @staticmethod
-    def get_order_fill(broker: dict, order_id: str):
-        """LIVE order ka asli bharav bhav (avgPrc). Na mile to None (kuch nahi rukta)."""
-        st = UniversalBrokerEngine.order_status(broker, order_id)
-        return st["avg"] if st["status"] == "COMPLETE" and st["avg"] > 0 else None
-
 
 # ======================================================================== KOTAK LIVE WEBSOCKET FEED
 # Kotak Neo "native_batch" market-data websocket (Kotak ki official developer guide ke hisaab se).
