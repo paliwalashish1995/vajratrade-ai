@@ -100,24 +100,6 @@ class VajraMultiRoleAgent:
     Privacy: kisi bhi AI ko koi Demat, P&L ya user data nahi jata — sirf technical counts.
     """
 
-    # ------------------------------------------------------------ MARKET READ (LOCAL)
-    @staticmethod
-    def fast_market_signal(ticks: dict, tick_changes: dict, vix: float = 14.0) -> dict:
-        best_inst, best_score, best_chg = "NIFTY", -1.0, 0.0
-        for inst in ("NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX"):
-            chg = float((tick_changes or {}).get(inst) or 0.0)
-            if abs(chg) > best_score:
-                best_score, best_inst, best_chg = abs(chg), inst, chg
-        direction = "BULLISH (CE)" if best_chg >= 0 else "BEARISH (PE)"
-        if float(vix or 14.0) >= 20.0:
-            execution_mode = "CAUTIOUS / SMALL SIZE"
-        elif best_score >= 0.25:
-            execution_mode = "MOMENTUM ACTIVE"
-        else:
-            execution_mode = "RANGE / SELECTIVE"
-        return {"best_index": best_inst, "direction": direction,
-                "momentum_pct": round(best_chg, 2), "execution_mode": execution_mode}
-
     # ------------------------------------------------------------ AUDIT
     @staticmethod
     def _sanitized(meta: dict) -> dict:
