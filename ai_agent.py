@@ -383,7 +383,7 @@ class VajraMultiRoleAgent:
             "You are an Indian index-options market data analyst. Explain what the DATA below shows, in simple Hinglish "
             "(Hindi in Roman script). Do not give guaranteed predictions or personal investment advice; describe bias, key levels and risks. "
             "Be concise. Do not think aloud.\n\n"
-            f"Index data:\n" + "\n".join(lines) + "\n"
+            "Index data:\n" + "\n".join(lines) + "\n"
             f"FII net: {fii.get('fii')} cr, DII net: {fii.get('dii')} cr ({fii.get('date')})\n"
             f"India VIX: {ctx.get('vix')}, GIFT NIFTY: {ctx.get('gift')}\n"
             f"Day change %: {ctx.get('chg')}\nNews: {ctx.get('news')}\n"
