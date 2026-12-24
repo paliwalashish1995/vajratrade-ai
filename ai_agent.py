@@ -95,8 +95,8 @@ _GEMINI_MODELS = {"names": None, "at": 0.0}
 
 class VajraMultiRoleAgent:
     """
-    Role 1 (100% Local): Market momentum read.
-    Role 2: Technical health audit (Gemini / Vertex / Claude, warna offline report) + guarded Auto-Commit.
+    Technical health audit (Gemini / Vertex / Claude, warna offline report), Market View (Analyst data ka saar),
+    Feature Advisor, Code Builder + guarded Auto-Commit (PIN ke saath).
     Privacy: kisi bhi AI ko koi Demat, P&L ya user data nahi jata — sirf technical counts.
     """
 
@@ -143,7 +143,7 @@ class VajraMultiRoleAgent:
         oks = "\n".join(f"- {c['area']} / {c['id']}: {c['detail']}" for c in p["checks"][:30])
         return (
             "You are a senior Python engineer reviewing the core of an Indian index-options auto-trading Flask app "
-            "(PAPER and LIVE modes, NSE hours 09:15-15:30 IST Mon-Fri, prices from Yahoo/NSE). "
+            "(PAPER and LIVE modes, NSE hours 09:15-15:30 IST Mon-Fri, option prices from Kotak Neo, index from Kotak/Yahoo/NSE). "
             "All automatic health checks passed, so look for HIDDEN LOGIC BUGS in the code below: trades on stale or "
             "frozen prices, trading outside market hours, wrong P&L math, race conditions, missing stop-loss/exit, "
             "double orders, exceptions that silently stop the loop. Do NOT give trading or investment advice. "
@@ -420,9 +420,8 @@ class VajraMultiRoleAgent:
         if not data or not data.get("ideas"):
             return {"ok": True, "report": "💡 Feature Advisor (AI nahi mila: " + str(txt)[:80] + ")\n\nLocal sujhav:\n"
                     "• Futures OI build-up (long/short build-up) — NSE derivatives data\n"
-                    "• Expiry-day alag niyam (theta tez) — expiry ke din chhota target\n"
-                    "• Telegram par har trade ka alert — pehle se OTP bot hai\n"
-                    "• Signal Scoreboard ke hisaab se kamzor signal apne aap band"}
+                    "• Option chain me IV badlav (IV crush/spike) ka sanket\n"
+                    "• Har din ke trade ka saaf report (kaunsa niyam kitni baar chala, kitna bachaya)"}
         out = [f"💡 {label} — Naye fetcher/suvidha ke sujhav:"]
         for i, it in enumerate(data["ideas"][:6], 1):
             out.append(f"\n{i}. {it.get('title', '')}  [{it.get('effort', '?')}]\n   Kyon: {it.get('why', '')}"
@@ -431,7 +430,6 @@ class VajraMultiRoleAgent:
         return {"ok": True, "report": "\n".join(out), "ideas": [{"title": it.get("title", ""), "why": it.get("why", "")} for it in data["ideas"][:6]]}
 
     # ------------------------------------------------------------ CODE BUILDER (sujhav -> badlav)
-    @staticmethod
     @staticmethod
     def pick_files(task: str, files: dict) -> dict:
         """🛠️ Kaam ke liye kaun-kaun si file badalni padegi — AI tay kare (ek ya zyada). files = {path: kaam ka varnan}.
