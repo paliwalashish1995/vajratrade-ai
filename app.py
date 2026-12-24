@@ -36,7 +36,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.5.5"
+APP_VERSION = "v4.5.7"
 APP_START_TS = time.time()
 BOOT_GRACE = 90   # 🔄 restart ke baad itne sec nayi Auto entry nahi
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -1724,6 +1724,18 @@ def smart_loop():
             smart_on = str(s.get("strategy_mode")) == "AUTO"
             if (smart_on or s.get("risk_agent_on", True)) and is_market_session(s)[0]:
                 st, rg, why = smart_decide()
+                # 🧷 Tehrav: bazaar ki halat 2 baar lagatar (≈4 min) nayi dikhe tabhi badlo — seema ke paas har 2 min
+                #    MIXED→RANGE→TREND palatne se Max Loss / gap / max trade baar-baar badal rahe the (24 Dec 13:21-13:33)
+                old_rg = SMART.get("regime")
+                if rg != old_rg and old_rg not in ("--", "SHURUAAT", None) and rg != "SHURUAAT" \
+                        and time.time() - float(SMART.get("at") or 0) <= 600:
+                    if SMART.get("pend") != rg:
+                        SMART["pend"] = rg
+                        st, rg, why = SMART["strategy"], old_rg, SMART["why"]
+                    else:
+                        SMART["pend"] = None
+                else:
+                    SMART["pend"] = None
                 if smart_on and (st != SMART["strategy"] or rg != SMART["regime"]):
                     with state_lock:
                         add_log(f"🧠 Smart AUTO: bazaar {rg} → {STRATEGIES.get(st, 'WAIT — trade nahi').split(' (')[0].split(' —')[0]} ({why})", "INFO")
@@ -2185,6 +2197,23 @@ def _analyst_combine(v, why):
     conf = int(abs(score) * 100 * (0.5 + 0.5 * ev))
     top = [why[k] + (" (ulta)" if w.get(k, 0.5) < 0 else "") for k in sorted(v, key=lambda k: -abs(v[k] * w.get(k, 0.5))) if v[k] and k in why and w.get(k, 0.5) != 0][:3]
     return {"dir": direction, "score": score, "conf": conf, "votes": v, "why": ", ".join(top) or "Saaf signal nahi"}
+
+
+def _wait_why(sym):
+    """WAIT kyon: kaunse sanket TEZI, kaunse MANDI (wazan ke saath) — log me saaf dikhe, andaza na lagana pade."""
+    d = ANALYST["idx"].get(sym)
+    if not d or time.time() - d.get("at", 0) > 900:
+        return f"({sym}: Analyst data purana)"
+    v, _ = _votes(sym, d, ANALYST.get("fii") or {})
+    w = signal_weights()
+    dec = _analyst_combine(v, {})
+    up = [k for k in v if v[k] * w.get(k, 0.5) > 0]
+    dn = [k for k in v if v[k] * w.get(k, 0.5) < 0]
+    live = {SIG_FAMILY.get(k, k) for k in v if w.get(k, 0.5) != 0}
+    side = up if dec["score"] > 0 else dn
+    fam, need = len({SIG_FAMILY.get(k, k) for k in side}), (2 if len(live) <= 6 else 3)
+    return (f"[{sym}: score {dec['score']:+.2f} (trade ke liye ±0.30) · saath sanket {fam}/{need} | TEZI: {', '.join(up) or '-'} | "
+            f"MANDI: {', '.join(dn) or '-'} | chup: {len(v) - len(up) - len(dn)}]")
 
 
 def _score_pending():
@@ -4307,7 +4336,7 @@ def step_engine_locked():
                     nm = STRATEGIES.get(sm, "WAIT — trade nahi").split(" (")[0].split(" —")[0] if sm != "WAIT" else "WAIT"
                     add_log(f"Smart AUTO ({nm}): abhi is strategy ka signal nahi — trade nahi liya.", "INFO")
                 else:
-                    add_log("Super Analyst: abhi koi saaf signal nahi (sab WAIT) — trade nahi liya.", "INFO")
+                    add_log("Super Analyst: abhi koi saaf signal nahi (sab WAIT) — trade nahi liya. " + _wait_why("NIFTY"), "INFO")
             runtime["last_entry_ts"] = now_ts
             return
     else:
@@ -5058,9 +5087,9 @@ def api_option_chain():
     except (TypeError, ValueError):
         n = 6
     hit = _chain_cache.get((inst, n))
-    if hit and time.time() - hit[0] < 3.0:
+    if hit and time.time() - hit[0] < 1.5:
         return jsonify(hit[1])
-    spot = float(runtime["ticks"].get(inst) or 0)
+    spot = float(_idx_now(inst) or 0)   # ⚡ Kotak live index (websocket) — warna aam feed
     if spot <= 0:
         return jsonify({"ok": False, "error": "Spot bhav nahi mila. Sync Feed karein."}), 400
     step = STEP_MAP[inst]
