@@ -468,6 +468,14 @@ class UniversalBrokerEngine:
         out, now = {}, time.time()
         need = {}
         for sym, info in infos.items():
+            try:
+                KotakFeed.want(info["seg"], info["token"], cap=150)   # ⚡ websocket par subscribe — agli baar har tick ka bhav turant
+                ws = KotakFeed.ltp(info["token"], 3.0)
+            except Exception:
+                ws = None
+            if ws:
+                out[sym] = ws
+                continue
             hit = _ltp_cache.get(info["token"])
             if hit and now - hit[0] < 2.0:
                 out[sym] = hit[1]
@@ -833,10 +841,11 @@ class KotakFeed:
     _thread = None
 
     @classmethod
-    def want(cls, seg, token):
+    def want(cls, seg, token, cap=200):
+        """cap: option chain 150 tak hi le — baaki jagah khule trade ke contract ke liye bachi rahe."""
         if seg and token:
             with cls._lock:
-                if len(cls._want) < 200:
+                if len(cls._want) < cap:
                     cls._want.add(f"{seg}|{token}")
 
     @classmethod
