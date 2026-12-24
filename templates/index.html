@@ -237,7 +237,7 @@
       <button id="btnAuto" class="btn btn-green" onclick="toggleAuto()">▶ ARM AUTO-MODE (ON)</button>
       <label class="chk-row" style="margin-top:10px;">
         <input id="autopilotToggle" type="checkbox" checked onchange="toggleAutopilotMode()">
-        <b>🚀 Autopilot Smooth + Fast</b> (Smart UI & Fast Execution)
+        <b>🔄 Screen tez refresh</b> (har 1.5 sec, warna 2.5 sec) — sirf screen; trading/engine par koi asar nahi
       </label>
       <div class="grid2" style="margin-top:8px;">
         <button id="btnSettingsToggle" class="btn btn-blue" onclick="switchTab('risk')">🛡️ Risk Settings</button>
@@ -358,17 +358,16 @@
     </div>
     <div class="card">
       <div class="card-title">
-        <span id="pcrTitle">📊 Momentum Meter (PCR Estimate)</span>
-        <span id="pcrBadge" class="badge badge-a">SIDEWAYS</span>
+        <span id="pcrTitle">📊 NIFTY PCR (NSE asli OI)</span>
+        <span id="pcrBadge" class="badge badge-a">--</span>
       </div>
       <div style="display:flex; justify-content:space-between; font-size:12px; font-weight:700;">
-        <span class="pos-green">PUT OI (Bulls): <span id="bullPct">50%</span></span>
-        <span>PCR: <b id="pcrVal">1.00</b></span>
-        <span class="pos-red">CALL OI (Bears): <span id="bearPct">50%</span></span>
+        <span class="pos-green">PUT OI: <span id="bullPct">--</span></span>
+        <span>PCR: <b id="pcrVal">--</b></span>
+        <span class="pos-red">CALL OI: <span id="bearPct">--</span></span>
       </div>
       <div class="pcr-bar-wrap"><div id="pcrBarBull" class="pcr-bar-bull" style="width:50%;"></div></div>
-      <div id="pcrHint" class="muted">NIFTY momentum se bana andaza (asli Option OI data nahi).</div>
-      <div class="muted" style="margin-top:4px; font-size:11px;">▲ Ye sirf andaza hai — asli PCR NSE option chain se check karein.</div>
+      <div id="pcrHint" class="muted">NSE option chain se asli PCR aa raha hai...</div>
     </div>
 
     <div class="card">
@@ -382,7 +381,7 @@
       <div id="anAi" class="ai-box hidden"></div>
       <details style="margin-top:10px;"><summary class="muted" style="cursor:pointer;">📊 Signal Scoreboard (kaunsa signal kitna sahi)</summary>
         <div id="anBoard" class="muted" style="margin-top:6px;">--</div>
-        <div class="muted" style="font-size:11px; margin-top:4px;">Har 15 min har signal ka andaza asli bhav se jaancha jata hai. 20 jaanch ke baad jo 50% se kam sahi ho, uska vote apne aap band.</div>
+        <div class="muted" style="font-size:11px; margin-top:4px;">Har 15 min har signal ka andaza asli bhav se jaancha jata hai. 20 jaanch ke baad wazan jeet% se: ~50% sahi = wazan 0 (sikka), 55%+ = zyada wazan; 100 jaanch ke baad 45% ya kam = 🔄 ulta padha jaata hai. Naye signal 30 jaanch tak wazan 0.</div>
       </details>
     </div>
 
@@ -397,7 +396,7 @@
       <div id="raBox" class="ra-box hidden">--</div>
       <div class="ag-row"><div class="ag-t"><b>💼 LIVE capital (Kotak fund)</b><small>AUTO = Risk Agent bazaar dekh kar Kotak fund ka 20-50% lagaye (TREND 50%, MIXED 40%, RANGE 30%, VIX/nuksaan par kam) · MANUAL = aapki likhi rakam (0 = poora fund)</small></div><label class="sw"><input id="setLiveAuto" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>📈 Munafe me lot badhao (Pyramid)</b><small>Trade +10% munafe me, bazaar TREND aur Analyst usi disha me ho to 1 lot aur — sirf tab jab pehle lot ka pakka munafa naye lot ke poore SL se zyada ho (dono milakar nuksaan nahi). Ek trade me ek hi baar</small></div><label class="sw"><input id="setPyr" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
-      <div class="ag-row"><div class="ag-t"><b>💰 Munafa bachao (Paltav-Exit + din ka guard)</b><small>Trade +8% dekh chuka ho aur bazaar palatne ke 2 sanket (Analyst ulta · index wapas · munafa ⅓ gira) → wahin book. Din ka munafa sabse upar se tay % wapas gaya → sab band, din band</small></div><label class="sw"><input id="setProfitGuard" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
+      <div class="ag-row"><div class="ag-t"><b>💰 Munafa bachao (Paltav-Exit + din ka guard)</b><small>Trade munafa dekh chuka ho aur bazaar palatne ke 2 sanket (Analyst ulta · index wapas · munafa ka hissa gira) → wahin book. Din ka guard: aaj BOOK hua munafa apne top se tay % ghate → nayi Auto entry band (khule trade apne niyam se chalte rahenge)</small></div><label class="sw"><input id="setProfitGuard" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>📏➡️ Trend din (chaal-rok me chhoot)</b><small>AUTO = index ausat chaal paar kar chuka ho tab bhi, agar saaf TREND hai (din 0.6%+ ek disha, Analyst usi disha 75%+, EMA saath) to SIRF trend ki disha ka trade — aadhe risk par; ulti disha band rahegi. MANUAL = chaal-rok ke baad koi entry nahi (purana)</small></div><label class="sw"><input id="setTrendDay" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>📨 Telegram par trade alert</b><small>ON = har entry / exit (strike, lot, bhav, SL, target, kyon, P&L) aapke Telegram par. Wahi bot jo OTP bhejta hai (Render par TELEGRAM_BOT_TOKEN + TELEGRAM_CHAT_ID). Lab ke trade nahi jaate. 🛡️ Guard har 6 ghante jaanchta hai: token chalu + sirf aapki private chat — gadbad ho to alert khud band<br><span id="tgStat" class="muted">--</span> <button class="btn btn-dark btn-sm" style="padding:2px 8px; margin-top:4px;" onclick="tgCheck()">🔍 Abhi jaancho</button></small></div><label class="sw"><input id="setTg" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
       <div class="ag-row"><div class="ag-t"><b>🎚️ Bharosa seema AUTO</b><small>AUTO = "Kam se kam bharosa" se neeche (40% tak) bhi trade, jab bazaar saath ho: index ka EMA, NIFTY ka EMA, index ki din ki chaal — 3 me se 2 sahi. 40% se kam par kabhi nahi. MANUAL = sirf likha % ya upar</small></div><label class="sw"><input id="setMinConfAuto" type="checkbox" onchange="autoSaveToggle(this)"><span></span></label></div>
@@ -450,7 +449,7 @@
         <div><label>⚡ Turant kaatna: kitne second baad (MANUAL)</label><input id="setFcSec" type="number" min="3" max="60" class="inp"></div>
         <div><label>🛡️ Din ki Max Loss = capital ka % (AUTO)</label><input id="setDayCapPct" type="number" min="1" max="25" step="0.5" class="inp"></div>
         <div><label>🛡️ 1 trade ka max risk (% Max Loss)</label><input id="setTradeRisk" type="number" min="10" max="100" step="5" class="inp"></div>
-        <div><label>💰 Din ka munafa kitna % wapas = band</label><input id="setGiveback" type="number" min="10" max="80" step="5" class="inp"></div>
+        <div><label>💰 Book hua munafa top se kitna % ghate = nayi entry band</label><input id="setGiveback" type="number" min="10" max="80" step="5" class="inp"></div>
         <div><label>📏 Din ki chaal % (iske baad entry nahi, 0=band)</label><input id="setRangeEx" type="number" min="0" max="200" class="inp"></div>
         <div><label>⚠️ Max Slippage % (LIVE)</label><input id="setMaxSlip" type="number" step="0.5" min="0.5" max="20" class="inp"></div>
         <div><label>Max Bid-Ask Spread (%)</label><input id="setSpread" type="number" step="0.5" min="0.5" max="20" class="inp"></div>
@@ -616,7 +615,7 @@
       <details><summary style="cursor:pointer; font-weight:700; padding:4px 2px;">🧩 Services <span class="muted" style="font-weight:400;">— APK Update, Kotak Neo, Render, cron-job, GitHub ›</span></summary>
       <div style="margin-top:8px;">
     <div class="sub-panel">
-      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.4.4</span></div>
+      <div class="card-title"><span>📲 APK Version & Update</span><span class="badge badge-b">App: v4.5.1</span></div>
       <div class="grid2">
         <button class="btn btn-blue" onclick="downloadLatestApk()">⬇️ Update APK</button>
         <button class="btn btn-dark" onclick="checkAppUpdate()">🔄 Check Update</button>
@@ -700,7 +699,7 @@
         <div><label class="muted" style="font-size:11px;">Turant kaatna second (MANUAL)</label><input id="lc_fast_cut_sec" type="number" step="1"></div>
         <div><label class="muted" style="font-size:11px;">Din me max Auto trade</label><input id="lc_max_trades_day" type="number" step="1"></div>
         <div><label class="muted" style="font-size:11px;">1 trade max risk (% Max Loss)</label><input id="lc_trade_risk_pct" type="number" step="5"></div>
-        <div><label class="muted" style="font-size:11px;">Munafa % wapas = band</label><input id="lc_day_giveback_pct" type="number" step="5"></div>
+        <div><label class="muted" style="font-size:11px;">Book hua munafa % ghate = nayi entry band</label><input id="lc_day_giveback_pct" type="number" step="5"></div>
         <div style="display:flex; align-items:flex-end;"><button class="btn btn-blue" style="width:100%;" onclick="labCfgSaveBoxes()">💾 Lab save</button></div>
       </div>
       <div id="labEff" class="muted" style="font-size:11px; line-height:1.5; margin-top:8px;">--</div>
@@ -742,7 +741,7 @@
     <div class="card">
       <div class="row-item" onclick="openProfSection('acct')" style="cursor:pointer;">
         <div><div id="profName" style="font-weight:800; font-size:17px;">Trader</div><div class="muted">Account details ›</div></div>
-        <span id="verBadge" class="badge badge-g">v4.4.4</span>
+        <span id="verBadge" class="badge badge-g">v4.5.1</span>
       </div>
       <div class="tile4">
         <div onclick="switchTab('risk')"><span>🛡️</span>Risk</div>
@@ -765,7 +764,7 @@
       <div class="menu-row" onclick="openProfSection('fb')"><span>📝 Submit feedback<br><small class="muted">Kami ya sujhav likh kar rakhein</small></span><b>›</b></div>
       <div class="menu-row" onclick="logout()" style="color:#fca5a5;"><span>🚪 Logout</span><b>›</b></div>
     </div>
-    <div class="prof-foot"><span>App Version <span id="footVer">v4.4.4</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
+    <div class="prof-foot"><span>App Version <span id="footVer">v4.5.1</span></span><a onclick="openReport('chg')">Brokerage & Charges</a></div>
   </div>
   <div id="ps-acct" class="psec hidden">
     <div class="ps-back" onclick="openProfSection(null)">← Profile <span class="muted">/ Account details</span></div>
@@ -821,7 +820,7 @@
         <details><summary>Trade kyon nahi ho raha?</summary><p>Home tab ka Live Log dekhein — har rok ki wajah wahan likhi hoti hai: market band, signal kam, Cooling-off, exit ke baad gap, VIX, expiry cutoff, capital kam, ya Kotak bhav nahi mila.</p></details>
         <details><summary>PAPER aur LIVE me fark?</summary><p>PAPER me Kotak ka asli bhav lekar trade sirf likha jata hai, paisa nahi lagta. LIVE me asli order Kotak me jata hai — LIVE ke liye PIN chahiye. Pehle 3-5 din PAPER ke nateeje dekhein.</p></details>
         <details><summary>P&L me kharcha kyon ghatta hai?</summary><p>Har trade par STT, exchange charge, GST, stamp duty (aur Overnight par brokerage) lagta hai. App andaza ghatata hai taaki PAPER ka munafa asli jaisa dikhe. Dar Profile → Brokerage & Charges me.</p></details>
-        <details><summary>Naya code kaise lagayein?</summary><p>🧠 AI Tools tab → Code Update → 📁 file chunein → Commit → PIN. 3-4 min baad app band karke dobara kholein (cache saaf karne ki zaroorat nahi). LIVE trade khuli ho to commit nahi hoga — server restart me SL nigrani rukti hai.</p></details>
+        <details><summary>Naya code kaise lagayein?</summary><p>🧠 AI Tools tab → Code Update → 📁 file chunein → Commit → PIN. 5-7 min baad (Render Free plan) app band karke dobara kholein (cache saaf karne ki zaroorat nahi). LIVE trade khuli ho to commit nahi hoga — server restart me SL nigrani rukti hai.</p></details>
         <details><summary>LIVE me SL kaise lagta hai?</summary><p>Entry pakki hote hi app Kotak par SL-M (na chale to SL-L) order lagata hai. Munafa badhne par app SL upar khiskata hai to Kotak ka SL bhi upar jata hai. App khud exit kare to pehle Kotak ka SL hatata hai, phir SELL — kabhi double SELL nahi. Server ruk bhi jaye to Kotak ka SL laga rehta hai.</p></details>
         <details><summary>App atak jaye / bhav na aaye?</summary><p>Upar 🔄 dabayein. Phir bhi na chale to Live Log copy karke bhejein. Render free plan par server kabhi so jata hai — cron-job.org chalu rakhein.</p></details>
       </div>
@@ -873,24 +872,24 @@
     <div class="card">
       <div id="appSettingsPanel">
       <div class="card-title" style="margin-bottom:6px;">
-        <span>🛡️ App Security, Privacy & Fetcher</span>
-        <span id="hsfBadge" class="badge badge-g">HIGH SEC FETCHER ON</span>
+        <span>🛡️ App Security & Privacy</span>
+        <span class="badge badge-g">HAMESHA CHALU</span>
       </div>
-      <div class="muted" style="margin-bottom:8px; color:#6ee7b7;">App & Data Safety Only: Market feed, price & trade signals par koi prbhav nahi padega.</div>
-      <label class="chk-row"><input id="setHighSecFetcher" type="checkbox" checked onchange="toggleHighSecFetcher()"><b>⚡ High Security Fetcher</b> (Auto-retry, no-cache & verified request header)</label>
-      <label class="chk-row"><input id="setDataSecurity" type="checkbox" checked onchange="saveAppPrefs()"><b>🔐 Data Security</b> (HttpOnly session cookie & protected local state)</label>
-      <label class="chk-row"><input id="setPrivacyShield" type="checkbox" checked onchange="saveAppPrefs()"><b>🕵️ Privacy Shield</b> (Zero Demat/P&L data shared with external auditor)</label>
-      <div class="muted" style="margin:4px 0 8px;">🔐 Broker Key Encryption: <b id="encStatus">--</b></div>
-      <label class="chk-row"><input id="setPermControl" type="checkbox" checked onchange="saveAppPrefs()"><b>🔑 Permission Control</b> (Active broker permission status: <b id="permSummary">Checking...</b>)</label>
+      <div class="muted" style="margin-bottom:8px;">Ye suraksha hamesha chalu rehti hai (inhe band karne ka switch nahi — pehle ke switch sirf dikhawa the, kuch badalte nahi the):</div>
+      <div class="muted" style="margin:6px 0;">✅ <b>Login session</b>: HttpOnly + Secure cookie, 24 ghante; har badlav wali request par app ka apna header zaroori</div>
+      <div class="muted" style="margin:6px 0;">✅ <b>AI ko data</b>: sirf health jaanch + code — koi PIN, key, Demat ya P&L nahi</div>
+      <div class="muted" style="margin:6px 0;">✅ <b>Telegram</b>: app sirf bhejta hai, padhta nahi; sandesh me PIN/key apne aap chhupti hai</div>
+      <div class="muted" style="margin:6px 0;">🔐 <b>Broker key encryption</b>: <b id="encStatus">--</b></div>
+      <div class="muted" style="margin:6px 0;">🔑 <b>Demat permission</b>: <b id="permSummary">Checking...</b></div>
       <label class="chk-row hidden"><input id="setNotifAlert" type="checkbox" checked onchange="toggleNotifAlert()"><b>🔔 Notification & Voice Alerts</b> (Order, Exit & Refresh alerts)</label>
       <label class="hidden">App Language / भाषा (Synced)</label>
       <select id="setLangQuick" class="hidden" onchange="syncLangEverywhere(this.value)" style="margin-bottom:8px;">
         <option value="en">English</option>
         <option value="hi">Hinglish / हिंदी</option>
       </select>
-      <div id="hsfStatusBox" class="muted" style="margin:8px 0 10px; color:#93c5fd;">High Security Fetcher Active: Market feed & API responses verified.</div>
+      <div id="hsfStatusBox" class="muted" style="margin:8px 0 10px; color:#93c5fd;">Server connection jaanchne ke liye neeche dabayein.</div>
       <div class="grid2">
-        <button class="btn btn-dark btn-sm" style="width:100%;" onclick="runHighSecFetchCheck()">🛡️ Verify Fetcher</button>
+        <button class="btn btn-dark btn-sm" style="width:100%;" onclick="runHighSecFetchCheck()">🛡️ Connection jaancho</button>
         <button class="btn btn-red btn-sm" style="width:100%;" onclick="logout()">🔒 Lock App Now</button>
       </div>
     </div>
@@ -922,7 +921,7 @@
 </div>
 
 <script>
-const APP_VERSION = "v4.4.4";
+const APP_VERSION = "v4.5.1";
 const APK_RELEASE_URL = "https://github.com/paliwalashish1995/vajratrade-ai/releases/latest";
 const LOT_MAP = { NIFTY: 65, BANKNIFTY: 30, FINNIFTY: 60, SENSEX: 20 };
 const TABS = ["auto", "watch", "chart", "lab", "tools", "profile", "risk", "demat"];
@@ -930,7 +929,7 @@ const NAV_TABS = ["auto", "watch", "chart", "lab", "tools", "profile"];
 let IDLE_LOCK_MS = 15 * 60 * 1000;
 try { const m = Number(localStorage.getItem("vt_idle_min")); if ([5, 15, 30, 60].includes(m)) IDLE_LOCK_MS = m * 60 * 1000; } catch (e) {}
 let activeTab = "auto";
-let isRegMode = false, currentMode = "PAPER", isArmed = false, isAutopilot = true, riskLoaded = false, pollTimer = null, prevNifty = null, pinResolver = null;
+let isRegMode = false, currentMode = "PAPER", isArmed = false, isAutopilot = true, riskLoaded = false, pollTimer = null, pinResolver = null;
 let chartObj = null, candleSeries = null;
 let openTradesCache = [], closedTradesCache = [], latestStatusData = null;
 let touchStartX = 0, touchStartY = 0, touchTracking = false, swipeLocked = false, suppressClickUntil = 0;
@@ -963,7 +962,6 @@ function getLotSizeForSymbol(sym) {
 }
 
 async function singleFetch(url, method="GET", body=null, timeoutMs=15000) {
-  const strict = readPrefs().highSecFetcher !== false;
   const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
   const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   const opt = {
@@ -972,8 +970,7 @@ async function singleFetch(url, method="GET", body=null, timeoutMs=15000) {
     cache: "no-store",
     headers: {
       "Content-Type": "application/json",
-      "X-Requested-With": "VajraTrade",
-      "X-Vajra-Fetcher": strict ? "HIGH-SEC" : "STD"
+      "X-Requested-With": "VajraTrade"
     }
   };
   if (ctrl) opt.signal = ctrl.signal;
@@ -1424,7 +1421,7 @@ function renderBtStudy(d) {
 }
 async function loadBtStudy() { const r = await api("/api/bt-study"); if (r.ok) renderBtStudy(r.data); }
 async function runBtStudy() {
-  $("btaOut").textContent = "⏳ 3 index × 3 strategy × 2 samay — 20-40 second...";
+  $("btaOut").textContent = "⏳ 3 index × 3 strategy × 3 samay (55/10/3 din) — 20-40 second...";
   const r = await api("/api/bt-study/run", "POST", {}, 90000);
   if (r.ok && r.data.ok) loadBtStudy();
   else $("btaOut").textContent = (r.data && r.data.error) || "Study nahi hui";
@@ -1583,13 +1580,7 @@ function exportReport(copyOnly) {
 }
 function syncLangEverywhere(lang) { applyLang(lang); }
 function saveAppPrefs() {
-  const prefs = {
-    highSecFetcher: $("setHighSecFetcher").checked,
-    dataSecurity: $("setDataSecurity").checked,
-    privacyShield: $("setPrivacyShield").checked,
-    permControl: $("setPermControl").checked,
-    notifAlert: $("setNotifAlert").checked
-  };
+  const prefs = { notifAlert: $("setNotifAlert").checked };
   try {
     localStorage.setItem("vt_app_prefs", JSON.stringify(prefs));
     localStorage.setItem("vt_voice", prefs.notifAlert ? "1" : "0");
@@ -1598,18 +1589,11 @@ function saveAppPrefs() {
 }
 function toggleNotifAlert() { $("voiceToggle").checked = $("setNotifAlert").checked; saveAppPrefs(); }
 function syncVoiceFromProfile() { $("setNotifAlert").checked = $("voiceToggle").checked; saveAppPrefs(); }
-function toggleHighSecFetcher() {
-  const on = $("setHighSecFetcher").checked;
-  const badge = $("hsfBadge");
-  if (badge) { badge.textContent = on ? "HIGH SEC FETCHER ON" : "STANDARD FETCHER"; badge.className = "badge " + (on ? "badge-g" : "badge-a"); }
-  setText("hsfStatusBox", on ? "High Security Fetcher Active: Auto-retry, no-cache & verified request header." : "Standard Fetcher Active.");
-  saveAppPrefs();
-}
 async function runHighSecFetchCheck() {
   const start = performance.now();
   const res = await api("/api/status");
   const ms = Math.round(performance.now() - start);
-  setText("hsfStatusBox", res.ok ? `✅ Fetcher Verified (${ms}ms) • Feed: ${res.data.market_source || "--"} • Encryption: ${res.data.encryption || "--"}` : `⚠️ Fetcher check failed — ${res.data.error || "session ya network check karein."}`);
+  setText("hsfStatusBox", res.ok ? `✅ Server se juda (${ms}ms) • Feed: ${res.data.market_source || "--"} • Encryption: ${res.data.encryption || "--"}` : `⚠️ Server tak nahi pahunch paye — ${res.data.error || "session ya network check karein."}`);
 }
 async function doChangePin(oldId, newId) {
   const old_pin = $(oldId).value, new_pin = $(newId).value;
@@ -1621,15 +1605,10 @@ async function doChangePin(oldId, newId) {
 }
 function changePin() { return doChangePin("oldPin", "newPin"); }
 function initAppPrefs() {
-  let prefs = { highSecFetcher: true, dataSecurity: true, privacyShield: true, permControl: true, notifAlert: localStorage.getItem("vt_voice") !== "0" };
+  let prefs = { notifAlert: localStorage.getItem("vt_voice") !== "0" };
   prefs = { ...prefs, ...readPrefs() };
-  $("setHighSecFetcher").checked = !!prefs.highSecFetcher;
-  $("setDataSecurity").checked = !!prefs.dataSecurity;
-  $("setPrivacyShield").checked = !!prefs.privacyShield;
-  $("setPermControl").checked = !!prefs.permControl;
   $("setNotifAlert").checked = !!prefs.notifAlert;
   $("voiceToggle").checked = !!prefs.notifAlert;
-  toggleHighSecFetcher();
 }
 
 function openTradeDetail(tradeId, isClosed) {
@@ -1689,7 +1668,7 @@ function toggleAutopilotMode() {
   isAutopilot = $("autopilotToggle").checked;
   try { localStorage.setItem("vt_autopilot", isAutopilot ? "1" : "0"); } catch (e) {}
   startPollingLoop(); refreshStatus();
-  speakAlert(isAutopilot ? "Autopilot mode enabled" : "Autopilot mode paused");
+  speakAlert(isAutopilot ? "Screen fast refresh on" : "Screen normal refresh");
 }
 async function manualAppRefresh() {
   const btn = $("btnRefresh");
@@ -1703,25 +1682,25 @@ async function manualAppRefresh() {
 }
 
 function updatePcrMeter(d) {
-  let pcr = d.pcr ? num(d.pcr) : null;
+  // Sirf NSE option chain ka ASLI PCR. Pehle data na ho to bhav ki chaal se "PCR" bana kar dikhate the (nakli) — ab "--".
+  const pcr = d.pcr ? num(d.pcr) : null;
+  const badge = $("pcrBadge");
+  setText("pcrTitle", "📊 NIFTY PCR (NSE asli OI)");
   if (!pcr) {
-    const cur = num(d.ticks && d.ticks.NIFTY);
-    if (prevNifty && cur) {
-      const diff = (cur - prevNifty) / prevNifty * 100;
-      pcr = Math.max(0.55, Math.min(1.65, Number((1.0 + diff * 18).toFixed(2))));
-    } else { pcr = 1.00; }
-    if (cur) prevNifty = cur;
+    setText("pcrVal", "--"); setText("bullPct", "--"); setText("bearPct", "--");
+    $("pcrBarBull").style.width = "50%";
+    badge.textContent = "DATA NAHI"; badge.className = "badge badge-a";
+    setText("pcrHint", "Asli PCR (NSE option chain) abhi nahi mila — andaze ka PCR nahi dikhate.");
+    return;
   }
-  setText("pcrTitle", d.pcr ? "📊 NIFTY PCR (NSE asli OI)" : "📊 Momentum Meter (PCR Estimate)");
   const bullPct = Math.round((pcr / (1 + pcr)) * 100);
   setText("pcrVal", pcr.toFixed(2));
   setText("bullPct", bullPct + "%");
   setText("bearPct", (100 - bullPct) + "%");
   $("pcrBarBull").style.width = bullPct + "%";
-  const badge = $("pcrBadge");
-  if (pcr >= 1.15) { badge.textContent = "BULLISH (CE)"; badge.className = "badge badge-g"; setText("pcrHint", "Momentum upar ki taraf (andaza)."); }
-  else if (pcr <= 0.85) { badge.textContent = "BEARISH (PE)"; badge.className = "badge badge-r"; setText("pcrHint", "Momentum neeche ki taraf (andaza)."); }
-  else { badge.textContent = "SIDEWAYS"; badge.className = "badge badge-a"; setText("pcrHint", "Range-bound — breakout ka wait karein (andaza)."); }
+  if (pcr >= 1.2) { badge.textContent = "PUT OI zyada"; badge.className = "badge badge-g"; setText("pcrHint", "PUT writing zyada — aam taur par tezi ka sanket (Analyst isko ek vote ki tarah ginta hai)."); }
+  else if (pcr <= 0.8) { badge.textContent = "CALL OI zyada"; badge.className = "badge badge-r"; setText("pcrHint", "CALL writing zyada — aam taur par mandi ka sanket (Analyst isko ek vote ki tarah ginta hai)."); }
+  else { badge.textContent = "SANTULIT"; badge.className = "badge badge-a"; setText("pcrHint", "PCR beech me — OI se saaf disha nahi."); }
 }
 
 function applyLang(lang) {
@@ -2162,7 +2141,8 @@ function lockBadge(p) {
   if (["SXL", "STALE"].includes(p.lock_tier)) out.push('<span class="badge badge-a">🧠 Jaldi exit</span>');
   else if (p.lock_tier === "SX") out.push('<span class="badge badge-g">🧠 80% munafa pakka</span>');
   if (p.run) out.push('<span class="badge badge-g">🚀 Profit Run</span>');
-  else if (/^K(\d+)/.test(p.lock_tier || "")) out.push(`<span class="badge badge-g">💰 ${String(p.lock_tier).slice(1)}% munafa pakka</span>`);
+  else if (/^[KU](\d+)/.test(p.lock_tier || "")) out.push(`<span class="badge badge-g">${String(p.lock_tier)[0] === "U" ? "🎚️" : "💰"} ${String(p.lock_tier).slice(1)}% munafa pakka</span>`);
+  else if (/^ST\d+/.test(p.lock_tier || "")) out.push(`<span class="badge badge-g">🚀 Smart Target #${String(p.lock_tier).slice(2)}</span>`);
   else if (num(p.sl_price) >= num(p.entry_price) && num(p.entry_price) > 0) out.push('<span class="badge badge-g">🔒 No-Loss</span>');
   if (p.mode === "LIVE" && p.entry_state === "FILLED") out.push(p.broker_sl && (p.sl_orders || []).length
     ? `<span class="badge badge-b">🛡️ Kotak SL ₹${money(p.broker_sl)}</span>` : '<span class="badge badge-r">⚠️ Kotak SL nahi</span>');
@@ -2252,9 +2232,12 @@ async function refreshStatus() {
       const fd = d.feed_diag || {};
       warns.push(`⚠️ Market feed ${d.feed_age_sec}s purana hai — nayi entry ruki hai. (Yahoo: ${fd.yahoo || "--"} | NSE: ${fd.nse || "--"} | Step: ${fd.stage || "--"} | Restart: ${fd.restarts || 0})`);
     }
-    if (openTradesCache.some(p => p.price_src === "NO_FEED")) warns.push(openTradesCache.some(p => p.price_src === "NO_FEED" && (p.sl_orders || []).length)
-      ? "⚠️ Kisi LIVE position ka asli price nahi mil raha — Kotak par SL laga hua hai, phir bhi Kotak app me nazar rakhein."
-      : "⚠️ Kisi LIVE position ka asli price nahi mil raha — Kotak par SL nahi laga, Kotak app me SL lagayein.");
+    const nf = openTradesCache.filter(p => p.price_src === "NO_FEED");
+    if (nf.length) warns.push(!nf.some(p => p.mode === "LIVE")
+      ? "⚠️ Kisi PAPER position ka Kotak bhav nahi mil raha — position ruki hai (nakli daam se exit nahi karte)."
+      : (nf.some(p => p.mode === "LIVE" && (p.sl_orders || []).length)
+        ? "⚠️ Kisi LIVE position ka asli price nahi mil raha — Kotak par SL laga hua hai, phir bhi Kotak app me nazar rakhein."
+        : "⚠️ Kisi LIVE position ka asli price nahi mil raha — Kotak par SL nahi laga, Kotak app me SL lagayein."));
     if (openTradesCache.some(p => p.entry_state === "UNCERTAIN")) warns.push("⚠️ Ek LIVE entry ka haal Kotak se pakka nahi mila — Kotak app ki Positions turant dekhein.");
     if (d.engine_owner === false) warns.push("⚠️ Server multi-worker par hai. Render start command me --workers 1 rakhein.");
     const lw = $("liveWarn");
@@ -2292,7 +2275,7 @@ async function refreshStatus() {
     const gd = d.guard || {};
     if (gd.tg) { window.__tgGuard = gd.tg; tgShow(gd.tg); }
     setHtmlIfChanged("guardTxt", gd.day_lock ? `<span class="pos-red">🔐 Aaj Auto band: ${esc(gd.day_lock)}</span>`
-      : `🛡️ Agla trade max risk ₹${money(Math.max(0, gd.room || 0))}` + (gd.on && gd.day_peak >= 1000 ? ` · 💰 din ka top ₹${money(gd.day_peak)} (${gd.giveback}% wapas = band)` : ""));
+      : `🛡️ Agla trade max risk ₹${money(Math.max(0, gd.room || 0))}` + (gd.stop ? ` · ${esc(gd.stop)}` : (gd.on && gd.day_peak >= 1000 ? ` · 💰 book hua top ₹${money(gd.day_peak)} (${gd.giveback}% ghate = nayi entry band)` : "")));
     if ($("daStat")) setHtmlIfChanged("daStat", Object.keys(gd.data_stats || {}).length ? Object.entries(gd.data_stats).map(([k, v]) =>
       `<span class="${(gd.data_blocks || {})[k] ? "pos-red" : (v.net >= 0 ? "pos-green" : "")}">${k}: ${v.n} trade, jeet ${v.win}%, ₹${money(v.net)}${(gd.data_blocks || {})[k] ? " ⛔ band" : ""}</span>`).join(" · ")
       : "Abhi data nahi (Auto trade hone par banega)");
@@ -2787,7 +2770,7 @@ initAuth();
 
 // ================= 🌙 GIFT 24×7 Lab — asli system ki nakal (apna alag API /api/lab — Home/PAPER/LIVE se koi lena-dena nahi)
 let labChartObj = null, labSeries = null, labData = null, labCandleAt = 0, labBusy = false;
-const LAB_TIER = { BE: "🔒 No-Loss", K50: "💰 50% pakka", K60: "💰 60% pakka", K70: "💰 70% pakka", K75: "💰 75% pakka", SX: "🧠 Smart 80%", SXL: "🧠 Jaldi exit", STALE: "🧠 Ruka trade", RUN: "🚀 Profit Run" };
+const LAB_TIER = { BE: "🔒 No-Loss", K50: "💰 50% pakka", K60: "💰 60% pakka", K70: "💰 70% pakka", K75: "💰 75% pakka", U70: "🎚️ 70% pakka", U75: "🎚️ 75% pakka", SX: "🧠 Smart 80%", SXL: "🧠 Jaldi exit", STALE: "🧠 Ruka trade", RUN: "🚀 Profit Run", ST1: "🚀 Smart Target", ST2: "🚀 Smart Target #2", ST3: "🚀 Smart Target #3" };
 const LAB_VOTE = { pcr: "PCR", oi_chg: "OI", max_pain: "Max Pain", sr_zone: "S/R", ema: "EMA", rsi: "RSI", fii: "FII", news: "News", momentum: "Momentum", heavy: "Heavy", orb: "ORB", breadth: "A/D", sector: "Sector", mtf: "15m+1h", asia: "Asia" };
 async function loadLab() {
   if (labBusy) return; labBusy = true;
@@ -2847,11 +2830,12 @@ function renderLab(d) {
     el.disabled = locked; el.style.opacity = locked ? 0.55 : 1;
     if (document.activeElement !== el) el.value = locked && e[k] !== undefined && e[k] !== null ? e[k] : (c[k] ?? ""); });
   $("labEff").innerHTML = `<b>Abhi Lab me chal raha${d.agent ? " (Agent ke baad)" : ""}:</b> ${esc(e.strategy_mode || "ANALYST")} • SL ${e.stop_loss_pct}% • Target ${e.target_pct}% • Trail ${e.trailing_sl_pct}% • Gap ${e.reentry_gap_min} min • ${e.cool_losses} haar → ${e.cool_minutes} min rok • Ek saath ${e.max_open_positions} • Aakhri entry ${e.last_entry} • Max Loss ${inr(e.daily_max_loss)} • Target ${inr(e.daily_profit_target)}` +
-    (br.rwhy && br.rwhy.length ? `<br>Kyon: ${esc(br.rwhy.join("; "))}` : "");
+    (br.rwhy && br.rwhy.length ? `<br>Kyon: ${esc(br.rwhy.join("; "))}` : "") +
+    `<br><span class="muted">ℹ️ Lab niyam har 15 sec jaanchta hai (asli app har 1 sec) — tez jhatke me Lab ka munafa-lock der se lagta hai, isliye Lab ka nateeja asli se kharab dikh sakta hai.</span>`;
   const st = [];
   if (!s.on) st.push("Lab BAND — AUTO trade nahi");
   else if (!s.auto_entry) st.push("Trade MANUAL — Lab khud trade nahi lega");
-  if (d.halt) st.push("🛑 Is Lab din ka Max Loss / Target poora — AUTO band");
+  if (d.halt_why) st.push((d.halt ? "🛑 Lab AUTO is din band — " : "") + esc(d.halt_why));
   if (d.cool_left > 0) st.push("🧊 Cooling-off " + Math.ceil(d.cool_left / 60) + " min");
   if (d.gap_left > 0) st.push("⏳ Gap " + Math.ceil(d.gap_left / 60) + " min");
   $("labState").innerHTML = st.length ? st.map(x => `<span class="pos-red">${x}</span>`).join(" • ") : "✅ Lab AUTO taiyar";
