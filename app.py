@@ -36,7 +36,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.5.7"
+APP_VERSION = "v4.5.8"
 APP_START_TS = time.time()
 BOOT_GRACE = 90   # 🔄 restart ke baad itne sec nayi Auto entry nahi
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -3797,8 +3797,9 @@ SAME_IDX_PROFIT = 3.0  # usi index me doosra strike tabhi jab pehla trade itne %
 
 
 def _win_prob(conf, sym):
-    """Jeet ka andaza: Analyst bharosa (50%→45%, 100%→70%) + aapke apne 10 din ka us index ka jeet % (Data Agent, 5+ trade ho to)."""
-    p = 0.45 + 0.25 * max(0.0, min(100.0, float(conf or 0)) - 50.0) / 50.0
+    """Jeet ka andaza: Analyst bharosa (40%→40%, 50%→45%, 100%→70%) + aapke apne 10 din ka us index ka jeet % (Data Agent, 5+ trade ho to).
+    (pehle 50% se kam bharosa bhi 45% gina jaata tha — 40% wala trade 50% jaisa bada lagta tha, 24 Dec FINNIFTY PE 2 lot)"""
+    p = 0.45 + 0.25 * (max(0.0, min(100.0, float(conf or 0))) - 50.0) / 50.0
     st = (_DATA_AGENT.get("stats") or {}).get(sym) or {}
     if int(st.get("n") or 0) >= 5:
         p = 0.5 * p + 0.5 * float(st.get("win") or 0) / 100.0
@@ -3936,9 +3937,12 @@ def _best_pick(s, brokers, mode, picks, room, inv_open, cap_total, early):
             if float(pl["entry"]) < BUDGET_MIN_PREMIUM:
                 continue
             room_i = room * (0.5 if inst in (runtime.get("trend_day") or {}) else 1.0)   # 📏➡️ trend din = aadha risk
+            low = conf < int(s.get("min_conf", 50) or 50)   # 🎚️ 40-49% (sirf bazaar-saath ki chhoot se aaya) = kamzor daav
+            if low:
+                room_i *= 0.5
             if lk is not None:
                 room_i = min(room_i, lk)
-            r, wn = _best_lots(pl, k, room_i, inv_open, cap_total, pw, mv, int(s.get("max_lots_auto", 5) or 5), fund=fund)
+            r, wn = _best_lots(pl, k, room_i, inv_open, cap_total, pw, mv, 1 if low else int(s.get("max_lots_auto", 5) or 5), fund=fund)
             if not r:
                 tried.append(f"{sym.split()[1]}: {wn}")
                 continue
