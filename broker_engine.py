@@ -428,7 +428,7 @@ class UniversalBrokerEngine:
 
     @staticmethod
     def get_index_ltp(broker: dict) -> dict:
-        """Chart ke liye index ka live bhav Kotak se (har 2 sec). Sirf dikhane ke liye — trading isse nahi badalti."""
+        """Index ka live bhav Kotak se (har 2 sec) — chart + khule trade ke niyam (app.py _idx_now) isi se chalte hain."""
         names = {"NIFTY": "nse_cm|Nifty 50", "BANKNIFTY": "nse_cm|Nifty Bank",
                  "FINNIFTY": "nse_cm|Nifty Fin Service", "SENSEX": "bse_cm|SENSEX"}
         login = UniversalBrokerEngine._login_for(broker)
