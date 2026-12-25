@@ -36,7 +36,7 @@ except ImportError:
     Fernet = None
     InvalidToken = Exception
 
-APP_VERSION = "v4.5.8"
+APP_VERSION = "v4.5.9"
 APP_START_TS = time.time()
 BOOT_GRACE = 90   # 🔄 restart ke baad itne sec nayi Auto entry nahi
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -508,6 +508,23 @@ def map_yahoo_symbol(sym):
 YAHOO_PREV = {}   # yahoo symbol -> pichhle din ka close
 
 
+def _yahoo_close_after_hours(res):
+    """Bazaar band hone ke 10 min baad: aaj ki din-candle ka close = exchange ka ASLI close (BSE/NSE aakhri 30 min ka ausat).
+    Yahoo ka regularMarketPrice aakhri tick hota hai — 24 Dec SENSEX: tick 82141.19, asli close 82179.20 (Kotak ₹38 alag dikh raha tha)."""
+    try:
+        meta = res.get("meta") or {}
+        rmt, off = meta.get("regularMarketTime"), int(meta.get("gmtoffset") or 0)
+        if not rmt or time.time() - float(rmt) < 600:
+            return None
+        ts = res.get("timestamp") or []
+        cl = (((res.get("indicators") or {}).get("quote") or [{}])[0] or {}).get("close") or []
+        if ts and cl and cl[-1] and (int(ts[-1]) + off) // 86400 == (int(rmt) + off) // 86400:
+            return float(cl[-1])
+    except Exception:
+        pass
+    return None
+
+
 def _yahoo_prev_close(res):
     """📅 Pichhle KAROBARI DIN ka close. ⚠️ range=5d me Yahoo ka "chartPreviousClose" 5 din PEHLE ka close hota hai
     (24 Dec: NIFTY asli -0.34% tha, app -1.3% dikha raha tha — Trend guard, din ki chaal, Asia, Heavyweights sab galat).
@@ -539,7 +556,7 @@ def fetch_yahoo_quote(symbol):
             if r.status_code == 200:
                 res = r.json()["chart"]["result"][0]
                 meta = res["meta"]
-                price = meta.get("regularMarketPrice")
+                price = _yahoo_close_after_hours(res) or meta.get("regularMarketPrice")
                 if price and float(price) > 0:
                     FEED_DIAG["yahoo"] = "OK"
                     prev = _yahoo_prev_close(res)
@@ -638,6 +655,17 @@ def _num(v):
     try:
         return float(str(v).replace(",", "").replace("%", "").strip())
     except (TypeError, ValueError):
+        return None
+
+
+def _gift_nifty_ref():
+    """GIFT kis NIFTY bhav se tulna ho (Kotak jaisa): bazaar band = NIFTY ka aakhri close; bazaar chalu = kal ka close.
+    (NSE IX ka apna % GIFT ke apne pichhle settlement se hota hai — 25 Dec: NSE IX −0.04%, NIFTY close se +0.30%)"""
+    try:
+        if is_market_session(db_get("settings", DEFAULT_SETTINGS))[0]:
+            return (runtime.get("prev_close") or {}).get("NIFTY")
+        return float(runtime["ticks"].get("NIFTY") or 0) or None
+    except Exception:
         return None
 
 
@@ -4977,6 +5005,7 @@ def api_status():
                       "fresh": FUNDS.get("net") is not None and time.time() - float(FUNDS.get("ok_at", 0)) < 900},
             "nifty_frozen_sec": int(min(price_frozen_secs("NIFTY"), 999999)),
             "gift": {"ltp": GIFT["ltp"], "pct": GIFT["pct"], "chg": GIFT["chg"], "ts": GIFT["ts"], "msg": GIFT["msg"],
+                     "nifty_ref": _gift_nifty_ref(),
                      "fresh": bool(GIFT["ltp"]) and time.time() - GIFT["at"] < 1200},
             "live_idx": LIVE_IDX["ticks"] if time.time() - LIVE_IDX["at"] < 15 else {},
             "ws": ({"state": KotakFeed.status.get("state"), "msg": KotakFeed.status.get("msg"), "ticks": KotakFeed.status.get("ticks", 0),
